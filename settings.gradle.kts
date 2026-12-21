@@ -20,6 +20,10 @@ rootProject.name = "ebbflow"
 // optional Baseline integration, but Ebbflow never requires it to build or capture EEG.
 include(":core-eeg-community")
 
+// The rhythm core: records over time, the Baseline file (baseline/1), change detection and the
+// signal graph. Pure JVM, so it is tested without the Android SDK.
+include(":core-rhythm")
+
 // Android application: BLE activation, RFCOMM streaming, foreground service, Room
 // storage, and the Compose UI. The Android Gradle Plugin needs the Android SDK at
 // configuration time, so :app is included only when local.properties declares an

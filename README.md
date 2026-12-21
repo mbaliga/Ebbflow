@@ -1,8 +1,14 @@
 # Ebbflow
 
-Ebbflow is the open, local-first EEG acquisition application. It owns device connection,
-signal-quality checks, explicit raw-data capture, EEG features, probes, and opt-in ambient,
-music, and neurofeedback experiences.
+Ebbflow is the open, local-first rhythm app: a time series of your signals (steps, heart, sleep,
+phone use, EEG and records from other apps) that shows your rhythm, when it changes and how your
+signals move together. Baseline defines your normal; Ebbflow sees the change over time.
+
+- `:core-rhythm` holds the record (append-only observations), the Baseline file format
+  (`baseline/1`, see [docs/BASELINE_FORMAT.md](docs/BASELINE_FORMAT.md)), change detection, the
+  signal graph and the personal-data-repo export. Pure JVM, tested without the Android SDK.
+
+It also owns EEG device connection, signal-quality checks and explicit raw-data capture.
 
 The application builds and captures data without a proprietary dependency:
 
@@ -17,7 +23,7 @@ the default UI reports packet integrity, clipping, flatlining, and usable-channe
 ## Build
 
 ```bash
-./gradlew :core-eeg-community:test
+./gradlew :core-eeg-community:test :core-rhythm:test
 ```
 
 With Android SDK 35 configured in `local.properties`:
