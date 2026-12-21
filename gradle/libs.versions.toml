@@ -6,14 +6,16 @@ serialization = "1.7.3"
 # Android / app stack. The :app module needs the Android SDK to build; CI only
 # builds :core-eeg-community (pure JVM). Versions are pinned to a set known to be mutually
 # compatible with Gradle 8.14.3 (AGP 8.7.x requires Gradle >= 8.9).
-agp = "8.7.3"
+agp = "8.9.1"
 ksp = "2.1.0-1.0.29"
 coreKtx = "1.15.0"
-activityCompose = "1.9.3"
-composeBom = "2024.12.01"
+activityCompose = "1.10.0"
+composeBom = "2025.05.01"
 lifecycle = "2.8.7"
-coroutines = "1.9.0"
-room = "2.6.1"
+coroutines = "1.10.1"
+room = "2.7.1"
+healthConnect = "1.1.0"
+work = "2.10.1"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
@@ -50,3 +52,10 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+
+# Health Connect, background sync
+androidx-health-connect = { module = "androidx.health.connect:connect-client", version.ref = "healthConnect" }
+androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+
+# Hyle, from the submodule at ./hyle through includeBuild (PT D-A); AGP must equal Hyle's (PT D-Q)
+hyle = { module = "com.asystemofcells:hyle", version = "0.2.1" }

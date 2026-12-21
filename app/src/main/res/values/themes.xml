@@ -6,7 +6,7 @@
       manifest and to set a sensible window background / no action bar. Basing it
       on a platform theme avoids pulling in AppCompat/Material XML dependencies.
     -->
-    <style name="Theme.Ebbflow" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.Ebbflow" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ebb_background</item>
         <item name="android:statusBarColor">@color/ebb_background</item>
     </style>

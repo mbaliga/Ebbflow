@@ -42,7 +42,8 @@ class RhythmEngine(
         return RhythmSnapshot(
             baseline = baseline,
             changes = detector.detect(active, selected),
-            graph = graphs.build(active, today.minusDays(graphDays - 1L), today.minusDays(1)),
+            // The graph covers the signals the person chose, so a hundred apps never crowd out sleep and heart.
+            graph = graphs.build(active.filter { it.key in selected }, today.minusDays(graphDays - 1L), today.minusDays(1)),
             today = todays,
         )
     }

@@ -34,6 +34,9 @@ include(":core-rhythm")
 val androidSdkAvailable = file("local.properties").let { it.exists() && it.readText().contains("sdk.dir") }
 
 if (androidSdkAvailable) {
+    // Hyle, the design system, from the `hyle` git submodule (PT D-A: submodule + includeBuild).
+    // `git submodule update --init` fetches it; CI checks it out with submodules.
+    includeBuild("hyle")
     include(":app")
 } else {
     println("[ebbflow] No sdk.dir in local.properties — skipping :app.")

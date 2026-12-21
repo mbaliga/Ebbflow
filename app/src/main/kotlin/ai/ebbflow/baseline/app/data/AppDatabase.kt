@@ -7,9 +7,14 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [SignalQualitySample::class], version = 2, exportSchema = true)
+@Database(
+    entities = [SignalQualitySample::class, ObservationRow::class, BaselineRow::class, LabelRow::class],
+    version = 3,
+    exportSchema = true,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun signalQualitySampleDao(): SignalQualitySampleDao
+    abstract fun rhythmDao(): RhythmDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -19,7 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "ebbflow.db",
-            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
 
         /** Preserve bring-up history while retiring the unvalidated focus columns. */
@@ -41,6 +46,31 @@ abstract class AppDatabase : RoomDatabase() {
                         SELECT id, timestampMs, 0.0, 0.0, 0.0, meanUv FROM focus_samples""".trimIndent(),
                 )
                 db.execSQL("DROP TABLE focus_samples")
+            }
+        }
+
+        /** The rhythm record: observations, Baseline files and labels. Nothing existing changes. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `observations` (
+                        `id` TEXT NOT NULL, `key` TEXT NOT NULL, `atMs` INTEGER NOT NULL,
+                        `untilMs` INTEGER, `value` REAL NOT NULL, `unit` TEXT NOT NULL,
+                        `res` TEXT NOT NULL, `src` TEXT NOT NULL, `device` TEXT,
+                        `privacy` TEXT NOT NULL, `algo` TEXT, `zone` TEXT NOT NULL,
+                        `retractedAtMs` INTEGER, `supersedes` TEXT, PRIMARY KEY(`id`))""".trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_observations_key_atMs` ON `observations` (`key`, `atMs`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_observations_src` ON `observations` (`src`)")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `baselines` (
+                        `id` TEXT NOT NULL, `untilDate` TEXT NOT NULL, `createdAtMs` INTEGER NOT NULL,
+                        `json` TEXT NOT NULL, PRIMARY KEY(`id`))""".trimIndent(),
+                )
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `labels` (
+                        `key` TEXT NOT NULL, `label` TEXT NOT NULL, PRIMARY KEY(`key`))""".trimIndent(),
+                )
             }
         }
     }

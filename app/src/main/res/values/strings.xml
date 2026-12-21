@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ebbflow</string>
+    <string name="app_name">Ebbflow</string>
+    <string name="tagline">Find your rhythm</string>
     <string name="streaming_channel_name">EEG streaming</string>
-    <string name="streaming_notification_title">ebbflow is streaming EEG</string>
+    <string name="streaming_notification_title">Ebbflow is recording EEG</string>
 </resources>

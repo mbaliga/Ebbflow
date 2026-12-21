@@ -1,0 +1,97 @@
+package ai.ebbflow.baseline.app.ui
+
+import ai.ebbflow.baseline.app.rhythm.RhythmState
+import ai.ebbflow.rhythm.Band
+import ai.ebbflow.rhythm.NormalStatus
+import ai.ebbflow.rhythm.Series
+import ai.ebbflow.rhythm.Signals
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HyleTitle
+import com.asystemofcells.hyle.theme.LocalHyleColors
+import java.time.LocalDate
+import java.time.LocalTime
+
+/** Today against your normal, signal by signal: where you are, your usual range, and when in the day. */
+@Composable
+fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit) {
+    val c = LocalHyleColors.current
+    val snap = state.snapshot
+    LazyColumn(Modifier.fillMaxWidth()) {
+        item {
+            HyleTitle("Your rhythm")
+            Text(
+                "Find your rhythm. Today, against your own normal.",
+                style = MaterialTheme.typography.bodyMedium, color = c.textMid,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+            )
+        }
+        if (snap == null || snap.baseline.signals.isEmpty()) {
+            item {
+                HyleCard(Modifier.padding(16.dp)) {
+                    Body("Nothing is recorded yet. Connect Health Connect or Usage Access, and your rhythm starts to fill in from the last month.")
+                    Spacer(Modifier.padding(6.dp))
+                    HyleButton(text = "Connect a source", onClick = onOpenSources)
+                }
+            }
+            return@LazyColumn
+        }
+        val today = LocalDate.now()
+        val ordered = snap.baseline.signals.sortedWith(compareBy({ it.category.ordinal }, { it.key }))
+        items(ordered, key = { it.key }) { normal ->
+            val value = snap.today[normal.key]
+            val trail = Series.daily(state.observations, normal.key).filterKeys { !it.isBefore(today.minusDays(27)) }
+            HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(state.labelOf(normal.key), style = MaterialTheme.typography.titleMedium, color = c.textHigh)
+                    Text(
+                        value?.let { formatValue(it, normal.unit) } ?: "no reading today",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (value == null) c.textMid else c.textHigh,
+                    )
+                }
+                Text(
+                    buildString {
+                        append("Usually ${formatValue(normal.low, normal.unit)} to ${formatValue(normal.high, normal.unit)}")
+                        if (value != null) append(when (normal.band(value)) {
+                            Band.BELOW -> ", today below"
+                            Band.ABOVE -> ", today above"
+                            Band.WITHIN -> ", today within"
+                        })
+                        if (normal.status == NormalStatus.TOO_FEW_DAYS) append(" (from ${normal.n} days so far)")
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = c.textMid,
+                )
+                Spacer(Modifier.padding(4.dp))
+                BandBar(normal, value)
+                DayTrail(trail, normal)
+                if (normal.hourly.isNotEmpty()) {
+                    Spacer(Modifier.padding(2.dp))
+                    HourStrip(normal.hourly, LocalTime.now().hour)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        listOf("0", "6", "12", "18", "24").forEach {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = c.textMid)
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.width(1.dp).padding(bottom = 80.dp)) }
+    }
+}
