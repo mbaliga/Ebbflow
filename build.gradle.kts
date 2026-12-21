@@ -1,11 +1,13 @@
 plugins {
-    // kotlin.jvm (used by :core-eeg-community) and kotlin.android (used by :app) are the same
-    // underlying Kotlin Gradle plugin artifact, so both must be declared here with a
-    // single version to reconcile them on the shared plugin classpath; otherwise the
-    // second module to request it fails with "already on the classpath with an
-    // unknown version". The Android-only plugins (AGP, KSP, Compose compiler) are
-    // declared in :app instead, so SDK-less builds never resolve them.
+    // Every plugin is declared once here, so they all share one classloader. The Kotlin Android plugin
+    // must see AGP's classes when :app applies it; with AGP only in :app's own classloader it fails with
+    // "Could not generate a decorated class for type KotlinAndroidTarget" (first CI build, 2026-12-21).
+    // Resolving a plugin needs no Android SDK; only :app applies the Android ones, and :app is included
+    // only when local.properties has sdk.dir.
+    alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
+    alias(libs.plugins.ksp) apply false
 }
