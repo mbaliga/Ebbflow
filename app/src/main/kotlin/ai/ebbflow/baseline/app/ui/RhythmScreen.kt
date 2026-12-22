@@ -77,13 +77,13 @@ fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit, onSample: () -> 
                 }
                 Text(
                     buildString {
-                        append("Usually ${formatValue(normal.low, normal.unit)} to ${formatValue(normal.high, normal.unit)}")
+                        append(usualRange(normal.low, normal.high, normal.center, normal.unit, normal.n))
                         if (value != null) append(when (normal.band(value)) {
                             Band.BELOW -> ", today below"
                             Band.ABOVE -> ", today above"
                             Band.WITHIN -> ", today within"
                         })
-                        if (normal.status == NormalStatus.TOO_FEW_DAYS) append(" (from ${normal.n} days so far)")
+                        if (normal.status == NormalStatus.TOO_FEW_DAYS && normal.n >= 3 && normal.low != normal.high) append(" (from ${plural(normal.n, "day")} so far)")
                     },
                     style = MaterialTheme.typography.bodySmall, color = c.textMid,
                 )

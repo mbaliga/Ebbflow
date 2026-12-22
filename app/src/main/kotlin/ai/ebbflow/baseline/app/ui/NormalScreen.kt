@@ -52,8 +52,9 @@ fun NormalScreen(state: RhythmState, onSelect: (String, Boolean) -> Unit, onSave
                 )
                 if (normal != null && key in state.selected) {
                     Text(
-                        "Median ${formatValue(normal.center, normal.unit)}, usually ${formatValue(normal.low, normal.unit)} to " +
-                            "${formatValue(normal.high, normal.unit)}, from ${normal.n} days" +
+                        if (normal.n < 3 || normal.low == normal.high) usualRange(normal.low, normal.high, normal.center, normal.unit, normal.n) + " (still learning)"
+                        else "Median ${formatValue(normal.center, normal.unit)}, usually ${formatValue(normal.low, normal.unit)} to " +
+                            "${formatValue(normal.high, normal.unit)}, from ${plural(normal.n, "day")}" +
                             if (normal.status == NormalStatus.TOO_FEW_DAYS) " (still learning)" else "",
                         style = MaterialTheme.typography.bodySmall, color = c.textMid,
                         modifier = Modifier.padding(start = 32.dp, end = 20.dp, bottom = 6.dp),
@@ -62,10 +63,19 @@ fun NormalScreen(state: RhythmState, onSelect: (String, Boolean) -> Unit, onSave
             }
         }
         item { SectionLabel("Baseline files") }
+        if (current == null) {
+            item {
+                Text(
+                    "No Baseline file yet. The first one is written once a signal you chose has readings.",
+                    style = MaterialTheme.typography.bodySmall, color = c.textMid,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+        }
         if (current != null) {
             item {
                 HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Body("Current: ${current.window.from} to ${current.window.until}, ${current.signals.size} signals")
+                    Body("Current: ${current.window.from} to ${current.window.until}, ${plural(current.signals.size, "signal")}")
                     Spacer(Modifier.padding(4.dp))
                     HyleButton(text = "Save this Baseline file", onClick = onSaveBaseline, secondary = true)
                 }
@@ -73,7 +83,7 @@ fun NormalScreen(state: RhythmState, onSelect: (String, Boolean) -> Unit, onSave
         }
         items(state.baselineHistory.drop(1), key = { it.id }) { file ->
             Text(
-                "${file.window.from} to ${file.window.until}, ${file.signals.size} signals",
+                "${file.window.from} to ${file.window.until}, ${plural(file.signals.size, "signal")}",
                 style = MaterialTheme.typography.bodySmall, color = c.textMid,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )

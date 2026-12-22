@@ -139,7 +139,7 @@ fun SourcesScreen(state: RhythmState, act: SourceActions) {
                     Body("You are looking at sample data. Your own record is kept apart: it is not shown, changed or exported while samples are on.", mid = true)
                 } else {
                     Body(
-                        "${"%,d".format(state.observations.size)} readings across ${state.available.size} signals." +
+                        "${plural(state.observations.size, "reading")} across ${plural(state.available.size, "signal")}." +
                             (state.lastSyncMs?.let { " Last read ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))}." } ?: ""),
                         mid = true,
                     )
@@ -150,7 +150,7 @@ fun SourcesScreen(state: RhythmState, act: SourceActions) {
                 HyleButton(
                     text = "Export my record", onClick = act.export,
                     enabled = !state.sample && state.observations.isNotEmpty(),
-                    disabledReason = if (state.sample) "Sample data is never exported" else "Nothing recorded yet",
+                    disabledReason = if (state.sample) "Sample data is never exported" else null,
                 )
                 Spacer(Modifier.padding(2.dp))
                 Text(
@@ -172,7 +172,7 @@ fun SourcesScreen(state: RhythmState, act: SourceActions) {
     }
 }
 
-private fun readings(n: Long): String = if (n > 0) " ${"%,d".format(n)} readings in your record." else ""
+private fun readings(n: Long): String = if (n > 0) " ${plural(n, "reading")} in your record." else ""
 
 @Composable
 private fun SourceCard(title: String, detail: String, action: Pair<String, () -> Unit>?, withdraw: (() -> Unit)? = null) {

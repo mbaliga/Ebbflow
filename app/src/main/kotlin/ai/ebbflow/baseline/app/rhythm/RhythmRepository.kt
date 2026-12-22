@@ -128,10 +128,17 @@ class RhythmRepository private constructor(private val context: Context) {
             val off = off()
 
             if (SourceIds.HEALTH !in off) runCatching {
-                val since = prefs.getLong(K_HC, 0L).takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).minus(Duration.ofDays(1)) }
-                    ?: now.minus(Duration.ofDays(30))
-                store(health.read(since, now))
-                prefs.edit().putLong(K_HC, now.toEpochMilli()).apply()
+                // Watches and apps often write Health Connect late (a night's sleep after the morning
+                // sync), so the last week is read again every time; the same reading keeps one copy.
+                // When the person allows something new, the whole last month is read for it.
+                val grants = health.granted().filter { it in HealthConnectSource.PERMISSIONS }.sorted().joinToString(",")
+                if (grants.isNotEmpty()) {
+                    val last = prefs.getLong(K_HC, 0L)
+                    val since = if (last == 0L || grants != prefs.getString(K_HC_GRANTS, "")) now.minus(Duration.ofDays(30))
+                    else Instant.ofEpochMilli(last).minus(Duration.ofDays(HC_REREAD_DAYS))
+                    store(health.read(since, now))
+                    prefs.edit().putLong(K_HC, now.toEpochMilli()).putString(K_HC_GRANTS, grants).apply()
+                }
             }.onFailure { Log.w(TAG, "Health Connect read skipped: ${it.message}") }
 
             if (SourceIds.USAGE !in off) runCatching {
@@ -319,6 +326,8 @@ class RhythmRepository private constructor(private val context: Context) {
         const val VERSION = "0.2.0-beta"
         private const val TAG = "Rhythm"
         private const val K_HC = "hc.last"
+        private const val K_HC_GRANTS = "hc.grants"
+        private const val HC_REREAD_DAYS = 7L
         private const val K_USAGE = "usage.lastHour"
         private const val K_EEG = "eeg.last"
         private const val K_SYNC = "sync.last"

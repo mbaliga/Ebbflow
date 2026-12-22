@@ -46,6 +46,18 @@ fun Body(text: String, modifier: Modifier = Modifier, mid: Boolean = false) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = if (mid) c.textMid else c.textHigh, modifier = modifier)
 }
 
+/** "1 day", "3 days", "1,204 readings". */
+fun plural(n: Number, one: String, many: String = one + "s"): String =
+    "%,d %s".format(n.toLong(), if (n.toLong() == 1L) one else many)
+
+/**
+ * The usual range in words. With only a few days, or a range that has not opened up yet, it says what
+ * has been seen so far instead of pretending to know a range.
+ */
+fun usualRange(low: Double, high: Double, center: Double, unit: String, days: Int): String =
+    if (days < 3 || low == high) "So far ${formatValue(center, unit)}, from ${plural(days, "day")}"
+    else "Usually ${formatValue(low, unit)} to ${formatValue(high, unit)}"
+
 /** Readable value in the signal's own unit. */
 fun formatValue(value: Double, unit: String): String = when (unit) {
     "min" -> if (value >= 90) "${(value / 60).toInt()} h ${(value % 60).roundToInt()} min" else "${value.roundToInt()} min"

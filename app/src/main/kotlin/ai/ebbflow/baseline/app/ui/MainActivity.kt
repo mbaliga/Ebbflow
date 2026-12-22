@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,7 +41,7 @@ import com.asystemofcells.hyle.cells.HyleBannerAction
 import com.asystemofcells.hyle.cells.HyleBannerTone
 import com.asystemofcells.hyle.cells.HyleButtonTone
 import com.asystemofcells.hyle.cells.HyleConfirmAction
-import com.asystemofcells.hyle.cells.HyleConfirmDialog
+import com.asystemofcells.hyle.cells.HyleConfirmContent
 import com.asystemofcells.hyle.cells.HyleConfirmSpec
 import com.asystemofcells.hyle.cells.HyleMark
 import com.asystemofcells.hyle.cells.HyleStatusRole
@@ -158,13 +160,17 @@ class MainActivity : ComponentActivity() {
                 } }
                 withdrawing?.let { (id, title) ->
                     val n = state.sources.counts[id] ?: 0L
-                    HyleConfirmDialog(
+                    // Hyle's confirmation, on an opaque surface in a real dialog window: the glass scrim of
+                    // HyleConfirmDialog let the screen behind show through the text on the emulator.
+                    Dialog(onDismissRequest = { withdrawing = null }) {
+                    Box(Modifier.background(c.raised, RoundedCornerShape(12.dp)).padding(4.dp)) {
+                    HyleConfirmContent(
                         spec = HyleConfirmSpec(
                             title = "Withdraw what $title recorded?",
                             body = "Its readings leave your rhythm, your normal, the changes and the graph, and Ebbflow stops reading it. " +
                                 "Your exported record still lists them as withdrawn, so the history stays honest.",
                             safe = HyleConfirmAction("Keep them"),
-                            risky = HyleConfirmAction("Withdraw ${"%,d".format(n)} readings"),
+                            risky = HyleConfirmAction("Withdraw ${plural(n, "reading")}"),
                             riskyTone = HyleButtonTone.DANGER_OUTLINE,
                             facts = listOf(
                                 "You can connect it again later; what is withdrawn now stays withdrawn.",
@@ -173,8 +179,11 @@ class MainActivity : ComponentActivity() {
                             ),
                         ),
                         onSafe = { withdrawing = null },
+                        onNeutral = { withdrawing = null },
                         onRisky = { vm.withdraw(id); withdrawing = null },
                     )
+                    }
+                    }
                 }
             }
         }

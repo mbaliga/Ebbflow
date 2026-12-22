@@ -41,7 +41,7 @@ class RhythmViewModel(app: Application) : AndroidViewModel(app) {
 
     fun withdraw(id: String) = viewModelScope.launch {
         val n = repo.withdraw(id)
-        _message.value = "Withdrew $n readings. Ebbflow will not read this source until you connect it again."
+        _message.value = "Withdrew ${plural(n, "reading")}. Ebbflow will not read this source until you connect it again."
     }
 
     fun reconnect(id: String) = viewModelScope.launch { repo.reconnect(id); repo.sync() }

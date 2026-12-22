@@ -191,7 +191,11 @@ fun GraphScreen(state: RhythmState) {
                                 state.labelOf(node.id),
                                 TextStyle(fontSize = 11.sp, color = c.textHigh.copy(alpha = alpha)),
                             )
-                            drawText(text, topLeft = Offset(p.x + cell * 1.4f, p.y - text.size.height / 2f))
+                            // Labels sit right of their cell, or left of it near the right edge, so none is cut off.
+                            val w = text.size.width.toFloat()
+                            val x = if (p.x + cell * 1.4f + w <= size.width) p.x + cell * 1.4f
+                            else (p.x - cell * 1.4f - w).coerceAtLeast(0f)
+                            drawText(text, topLeft = Offset(x, p.y - text.size.height / 2f))
                         }
                     }
             }

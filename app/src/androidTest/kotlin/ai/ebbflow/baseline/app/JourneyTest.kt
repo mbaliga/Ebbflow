@@ -156,7 +156,7 @@ class JourneyTest {
         val realAfterSync = realCount()
         note("real record after first read: $realAfterSync readings, sources ${repo.state.value.sources.counts}")
         scenario.recreate()
-        waitText("Your rhythm")
+        waitText("Sources")
         everyView("real-sparse")
 
         // 4. Export the real record: the same call the button makes, then the button itself.
@@ -184,7 +184,7 @@ class JourneyTest {
                 tap("Withdraw its readings")
                 shot("withdraw-confirm")
                 compose.onAllNodes(
-                    hasText("Withdraw", substring = true) and hasText("readings", substring = true) and
+                    hasText("Withdraw ", substring = true) and hasText("reading", substring = true) and
                         !hasText("its readings", substring = true),
                 ).onFirst().performClick()
                 waitText("Withdrew")
@@ -197,21 +197,21 @@ class JourneyTest {
 
         // 6. Sparse sample data: two weeks with gaps.
         runBlocking { repo.enterSample(days = 14, density = 0.6) }
-        waitText("SAMPLE")
+        waitText("Made-up data")
         everyView("sample-sparse")
 
         // 7. Months of sample data.
         runBlocking { repo.enterSample(days = 120) }
-        waitText("SAMPLE")
+        waitText("Made-up data")
         everyView("sample-months")
         val sampleExport = runCatching { runBlocking { repo.export(java.io.ByteArrayOutputStream()) } }
         assertTrue("export refused for samples", sampleExport.isFailure)
 
         // 8. Restart while samples are shown: the banner comes back with them.
-        scenario.recreate(); waitText("SAMPLE"); shot("sample-after-recreate")
+        scenario.recreate(); waitText("Made-up data"); shot("sample-after-recreate")
         scenario.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        waitText("SAMPLE"); shot("sample-after-relaunch")
+        waitText("Made-up data"); shot("sample-after-relaunch")
 
         // 9. Samples never reach the person's record.
         val realRows = runBlocking { AppDatabase.get(ctx).rhythmDao().all() }
@@ -242,7 +242,7 @@ class JourneyTest {
         waitText("Your rhythm")
         shot("light-rhythm")
         runBlocking { repo.enterSample(days = 120) }
-        waitText("SAMPLE")
+        waitText("Made-up data")
         tab("Rhythm"); shot("light-sample-rhythm")
         tab("Constellation"); shot("light-sample-constellation")
         runBlocking { repo.leaveSample() }
