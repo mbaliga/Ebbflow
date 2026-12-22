@@ -110,6 +110,8 @@ class GraphBuilder(
         return SignalGraph(nodes.sortedBy { it.id }, edges, window, candidates.size)
     }
 
+    private val PRODUCERS = setOf("eeg", "liftoff", "runout", "bocal")
+
     /**
      * Pairs that move together by construction (distance is counted from steps; an app's minutes are part
      * of phone use). Showing them would be true and useless, so they are not tested.
@@ -122,6 +124,9 @@ class GraphBuilder(
         val appKey = { k: String -> k.startsWith(Signals.APP_MINUTES_PREFIX) }
         if ((appKey(a) && b == "screen.minutes") || (appKey(b) && a == "screen.minutes")) return true
         if (appKey(a) && appKey(b)) return true
+        // Two counts from one app (minutes and sessions of the same listening) move together by construction.
+        val app = { k: String -> k.substringBefore('.').takeIf { it in PRODUCERS || Signals.isDeclared(k) } }
+        if (app(a) != null && app(a) == app(b)) return true
         return false
     }
 

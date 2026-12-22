@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ebb_background">#FF101418</color>
-    <color name="ic_launcher_background">#FF101418</color>
-    <color name="ebb_accent">#FF4FC3F7</color>
+    <!-- Hyle ink: the one dark ground (#07070A per the Oct 2026 palette ruling). -->
+    <color name="ebb_background">#FF07070A</color>
+    <color name="ic_launcher_background">#FF07070A</color>
+    <color name="ebb_accent">#FF8E7BFF</color>
 </resources>

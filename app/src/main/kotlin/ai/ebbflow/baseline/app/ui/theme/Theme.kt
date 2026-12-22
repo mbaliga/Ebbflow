@@ -5,26 +5,44 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import com.asystemofcells.hyle.RadiantHues
+import com.asystemofcells.hyle.theme.LocalHyleColors
+import com.asystemofcells.hyle.theme.LocalHyleRoles
+import com.asystemofcells.hyle.theme.darkHyleColors
+import com.asystemofcells.hyle.theme.darkHyleRoles
+import com.asystemofcells.hyle.theme.lightHyleColors
+import com.asystemofcells.hyle.theme.lightHyleRoles
 
-private val Accent = Color(0xFF4FC3F7)
+/** Radium: Hyle's glow for what is of-here, computed on this phone. Ebbflow computes everything here. */
+val Radium = Color(RadiantHues.RADIUM)
 
-private val DarkColors = darkColorScheme(
-    primary = Accent,
-    background = Color(0xFF101418),
-    surface = Color(0xFF181D23),
-)
-
-private val LightColors = lightColorScheme(primary = Color(0xFF0277BD))
-
-/** Minimal Material 3 theme for the bring-up UI. */
+/**
+ * Ebbflow wears Hyle: Hyle's colours and roles are provided to every Hyle component, and Material 3
+ * (used only for text styles and the odd platform widget) is mapped onto the same palette.
+ */
 @Composable
 fun EbbflowTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        content = content,
-    )
+    val hyle = if (darkTheme) darkHyleColors() else lightHyleColors()
+    val roles = if (darkTheme) darkHyleRoles() else lightHyleRoles()
+    val scheme = if (darkTheme) {
+        darkColorScheme(
+            primary = hyle.violet, onPrimary = hyle.onViolet, background = hyle.ink, onBackground = hyle.textHigh,
+            surface = hyle.ink, onSurface = hyle.textHigh, surfaceVariant = hyle.raised, onSurfaceVariant = hyle.textMid,
+            outline = hyle.outline, error = hyle.error,
+        )
+    } else {
+        lightColorScheme(
+            primary = hyle.violet, onPrimary = hyle.onViolet, background = hyle.ink, onBackground = hyle.textHigh,
+            surface = hyle.ink, onSurface = hyle.textHigh, surfaceVariant = hyle.raised, onSurfaceVariant = hyle.textMid,
+            outline = hyle.outline, error = hyle.error,
+        )
+    }
+    CompositionLocalProvider(LocalHyleColors provides hyle, LocalHyleRoles provides roles) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }

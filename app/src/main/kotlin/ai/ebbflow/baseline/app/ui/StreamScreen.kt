@@ -1,6 +1,11 @@
 package ai.ebbflow.baseline.app.ui
 
+import ai.ebbflow.baseline.app.model.StreamPhase
+import ai.ebbflow.baseline.app.model.StreamState
+import ai.ebbflow.baseline.app.ui.theme.Radium
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,27 +13,38 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import ai.ebbflow.baseline.app.model.StreamPhase
-import ai.ebbflow.baseline.app.model.StreamState
+import com.asystemofcells.hyle.cells.HyleBanner
+import com.asystemofcells.hyle.cells.HyleBannerTone
+import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HyleButtonTone
+import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HyleStatuses
+import com.asystemofcells.hyle.cells.HyleTitle
+import com.asystemofcells.hyle.theme.LocalHyleColors
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * Single-screen bring-up UI: a start/stop control, the live connection phase, the
- * acquisition quality, and enough diagnostics (battery, packet stats, latest
- * channel µV) to confirm the end-to-end pipeline is working on real hardware.
+ * The EEG recorder, in Hyle. It shows how well the headset is recording (usable channels, clipping,
+ * flat lines) and the raw channel levels, and nothing more: Ebbflow does not estimate focus, mood or any
+ * other state of mind from EEG. Each recorded minute becomes `eeg.minutes` and `eeg.usable` in the rhythm.
  */
 @Composable
 fun StreamScreen(
@@ -36,155 +52,180 @@ fun StreamScreen(
     persistedCount: Int,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val c = LocalHyleColors.current
     val streaming = state.phase == StreamPhase.STREAMING
-    val busy = state.phase in setOf(
-        StreamPhase.SCANNING,
-        StreamPhase.ACTIVATING,
-        StreamPhase.CONNECTING_RFCOMM,
-    )
+    val busy = state.phase in setOf(StreamPhase.SCANNING, StreamPhase.ACTIVATING, StreamPhase.CONNECTING_RFCOMM)
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("ebbflow", style = MaterialTheme.typography.headlineMedium)
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Box(Modifier.padding(start = 8.dp, top = 8.dp)) {
+            HyleButton(text = "Back to sources", onClick = onBack, tone = HyleButtonTone.TEXT)
+        }
+        HyleTitle("EEG recorder")
         Text(
-            "MW75 EEG acquisition",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            "MW75 Neuro. Ebbflow records how well the headset is picking up signal. It does not guess focus, mood or anything else about your mind.",
+            style = MaterialTheme.typography.bodyMedium, color = c.textMid,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
         )
 
-        StatusCard(state)
-        SignalQualityCard(state)
-
-        if (streaming || state.validPackets > 0) {
-            DiagnosticsCard(state, persistedCount)
-        }
-
-        if (busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Button(
-                onClick = onStart,
-                enabled = !streaming && !busy,
-                modifier = Modifier.weight(1f),
-            ) { Text("Start") }
-            OutlinedButton(
-                onClick = onStop,
-                enabled = streaming || busy,
-                modifier = Modifier.weight(1f),
-            ) { Text("Stop") }
+        HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(state.phase.label(), style = MaterialTheme.typography.titleMedium, color = c.textHigh)
+                    Text(
+                        listOfNotNull(state.deviceName ?: "No headset connected", state.batteryPercent?.let { "battery $it%" }).joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall, color = c.textMid,
+                    )
+                }
+                PhaseDot(state.phase)
+            }
+            if (busy) {
+                Spacer(Modifier.padding(4.dp))
+                Body("Keep the headset on and close to the phone.", mid = true)
+            }
+            Spacer(Modifier.padding(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HyleButton(text = "Start recording", onClick = onStart, enabled = !streaming && !busy, modifier = Modifier.weight(1f))
+                HyleButton(text = "Stop", onClick = onStop, enabled = streaming || busy, secondary = true, modifier = Modifier.weight(1f))
+            }
         }
 
         state.message?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            HyleBanner(
+                tone = HyleBannerTone.ERROR, status = HyleStatuses.FAILED, body = it,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
         }
-    }
-}
 
-@Composable
-private fun StatusCard(state: StreamState) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LabeledValue("Status", state.phase.label())
-            LabeledValue("Device", state.deviceName ?: "—")
-            LabeledValue("Battery", state.batteryPercent?.let { "$it%" } ?: "—")
-        }
-    }
-}
-
-@Composable
-private fun SignalQualityCard(state: StreamState) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Signal quality", style = MaterialTheme.typography.labelLarge)
-            val usable = state.usableChannelsFraction
+        SectionLabel("Signal quality")
+        HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                QualityRing(state.usableChannelsFraction, state.qualityLabel)
+                Spacer(Modifier.padding(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Fact("Usable channels", state.usableChannelsFraction?.let { "${(it * 100).roundToInt()}%" })
+                    Fact("Clipped samples", state.clippedSamplesFraction?.let { "%.1f%%".format(it * 100) })
+                    Fact("Flat channels", state.flatlineChannelsFraction?.let { "${(it * 100).roundToInt()}%" })
+                }
+            }
+            Spacer(Modifier.padding(4.dp))
             Text(
-                state.qualityLabel?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "—",
-                style = MaterialTheme.typography.displayLarge,
-            )
-            LinearProgressIndicator(
-                progress = { (usable ?: 0.0).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            usable?.let { LabeledValue("Usable channels", "%.0f%%".format(it * 100)) }
-            state.clippedSamplesFraction?.let {
-                LabeledValue("Clipped samples", "%.1f%%".format(it * 100))
-            }
-            state.flatlineChannelsFraction?.let {
-                LabeledValue("Flatline channels", "%.0f%%".format(it * 100))
-            }
-            Text(
-                "Acquisition integrity only. This does not estimate focus or mental state.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
+                "Recording quality only. A usable channel is one that is neither clipped nor flat.",
+                style = MaterialTheme.typography.bodySmall, color = c.textMid,
             )
         }
-    }
-}
 
-@Composable
-private fun DiagnosticsCard(state: StreamState, persistedCount: Int) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LabeledValue("Valid packets", state.validPackets.toString())
-            LabeledValue("Invalid packets", state.invalidPackets.toString())
-            LabeledValue("Error rate", "%.2f%%".format(state.errorRatePercent))
-            LabeledValue("Samples stored", state.samplesPersisted.toString())
-            LabeledValue("Read back from DB", persistedCount.toString())
-            if (state.latestChannelsUv.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text("Latest channels (µV)", style = MaterialTheme.typography.labelMedium)
-                state.latestChannelsUv.forEachIndexed { i, v -> ChannelBar(i, v) }
+        if (state.latestChannelsUv.isNotEmpty()) {
+            SectionLabel("Channels now")
+            HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                ChannelBars(state.latestChannelsUv)
+                Text(
+                    "Each bar is one channel's latest reading, up to ±100 µV.",
+                    style = MaterialTheme.typography.bodySmall, color = c.textMid,
+                )
             }
         }
+
+        if (streaming || state.validPackets > 0) {
+            SectionLabel("This session")
+            HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Fact("Packets received", "%,d".format(state.validPackets))
+                Fact("Packets dropped", "%,d (%.2f%%)".format(state.invalidPackets, state.errorRatePercent))
+                Fact("Quality samples kept", "%,d".format(state.samplesPersisted))
+                Fact("Recent samples on this phone", "%,d".format(persistedCount))
+            }
+        }
+        Spacer(Modifier.padding(bottom = 40.dp))
     }
 }
 
 @Composable
-private fun ChannelBar(index: Int, microvolts: Double) {
-    // Normalise to a coarse ±100 µV range just for a visual sense of activity.
-    val magnitude = (abs(microvolts) / 100.0).toFloat().coerceIn(0f, 1f)
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("CH%02d".format(index + 1), style = MaterialTheme.typography.labelSmall)
-        LinearProgressIndicator(progress = { magnitude }, modifier = Modifier.weight(1f))
-        Text("%+.1f".format(microvolts), style = MaterialTheme.typography.labelSmall)
-    }
-}
-
-@Composable
-private fun LabeledValue(label: String, value: String) {
+private fun Fact(label: String, value: String?) {
+    val c = LocalHyleColors.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
+        Text(value ?: "none yet", style = MaterialTheme.typography.bodyMedium, color = if (value == null) c.textMid else c.textHigh)
+    }
+}
+
+/** A filled dot while recording, a ring while connecting, nothing lit when idle. Shape, not hue, carries it. */
+@Composable
+private fun PhaseDot(phase: StreamPhase) {
+    val c = LocalHyleColors.current
+    Canvas(Modifier.size(18.dp)) {
+        when (phase) {
+            StreamPhase.STREAMING -> drawCircle(Radium, size.minDimension / 2)
+            StreamPhase.SCANNING, StreamPhase.ACTIVATING, StreamPhase.CONNECTING_RFCOMM ->
+                drawCircle(c.violet, size.minDimension / 2 - 2f, style = Stroke(3f))
+            StreamPhase.ERROR -> {
+                drawLine(c.error, Offset(3f, 3f), Offset(size.width - 3f, size.height - 3f), 3f)
+                drawLine(c.error, Offset(size.width - 3f, 3f), Offset(3f, size.height - 3f), 3f)
+            }
+            else -> drawCircle(c.outline, size.minDimension / 2 - 2f, style = Stroke(2f))
+        }
+    }
+}
+
+/** Share of usable channels as an arc in radium: computed here, on this phone, from this headset. */
+@Composable
+private fun QualityRing(usable: Double?, label: String?) {
+    val c = LocalHyleColors.current
+    val share = (usable ?: 0.0).toFloat().coerceIn(0f, 1f)
+    val word = label?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Waiting"
+    Box(
+        Modifier.size(112.dp).semantics {
+            contentDescription = "Signal quality $word" + (usable?.let { ", ${(it * 100).roundToInt()} percent of channels usable" } ?: "")
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 10.dp.toPx()
+            val inset = stroke / 2
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(c.outline, 135f, 270f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            if (usable != null) {
+                drawArc(Radium, 135f, 270f * share, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+        }
+        Text(word, style = MaterialTheme.typography.titleMedium, color = c.textHigh, textAlign = TextAlign.Center)
+    }
+}
+
+/** One bar per channel around a centre line: up for positive microvolts, down for negative. */
+@Composable
+private fun ChannelBars(channels: List<Double>) {
+    val c = LocalHyleColors.current
+    Canvas(
+        Modifier.fillMaxWidth().height(96.dp).semantics {
+            contentDescription = "Latest level on ${channels.size} channels, " +
+                channels.joinToString { "%+.0f".format(it) } + " microvolts"
+        },
+    ) {
+        val n = channels.size
+        val w = size.width / n
+        val mid = size.height / 2
+        drawLine(c.outline, Offset(0f, mid), Offset(size.width, mid), 1.dp.toPx())
+        channels.forEachIndexed { i, uv ->
+            val share = (abs(uv) / 100.0).toFloat().coerceIn(0f, 1f)
+            val h = (mid - 4.dp.toPx()) * share
+            val top = if (uv >= 0) mid - h else mid
+            drawRoundRect(
+                if (share >= 1f) c.error else c.violet,
+                topLeft = Offset(i * w + w * 0.2f, top), size = Size(w * 0.6f, maxOf(h, 2f)),
+                cornerRadius = CornerRadius(2f),
+            )
+        }
     }
 }
 
 private fun StreamPhase.label(): String = when (this) {
-    StreamPhase.IDLE -> "Idle"
-    StreamPhase.SCANNING -> "Scanning…"
-    StreamPhase.ACTIVATING -> "Activating EEG…"
-    StreamPhase.CONNECTING_RFCOMM -> "Connecting…"
-    StreamPhase.STREAMING -> "Streaming"
+    StreamPhase.IDLE -> "Not recording"
+    StreamPhase.SCANNING -> "Looking for the headset"
+    StreamPhase.ACTIVATING -> "Turning on EEG"
+    StreamPhase.CONNECTING_RFCOMM -> "Connecting"
+    StreamPhase.STREAMING -> "Recording"
     StreamPhase.STOPPED -> "Stopped"
-    StreamPhase.ERROR -> "Error"
+    StreamPhase.ERROR -> "Something went wrong"
 }
