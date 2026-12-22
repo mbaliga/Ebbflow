@@ -81,6 +81,30 @@ class JourneyTest {
         compose.waitUntil(ms) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     }.onFailure { note("did not see '$text' within ${ms}ms") }
 
+    /** Leaves a system screen (Health Connect, Settings, the file picker) and comes back to Ebbflow. */
+    private fun backToApp() {
+        dismissSystemDialogs()
+        repeat(4) {
+            if (device.currentPackageName == pkg) return@repeat
+            device.pressBack(); Thread.sleep(1200); dismissSystemDialogs()
+        }
+        if (device.currentPackageName != pkg) {
+            note("system screen did not return to Ebbflow; bringing it to the front")
+            ctx.startActivity(
+                android.content.Intent(ctx, MainActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            )
+            Thread.sleep(2000)
+        }
+    }
+
+    /** The emulator's own apps sometimes stall ("Pixel Launcher isn't responding"); wait for them. */
+    private fun dismissSystemDialogs() {
+        device.findObject(androidx.test.uiautomator.By.text("Wait"))?.let {
+            note("dismissed a system 'not responding' dialog"); it.click(); Thread.sleep(800)
+        }
+    }
+
     private fun tab(label: String) {
         compose.onAllNodesWithText(label).onLast().performClick()
         compose.waitForIdle()
@@ -113,6 +137,7 @@ class JourneyTest {
 
     @Test fun journey() {
         shell("cmd uimode night yes")
+        shell("settings put global hide_error_dialogs 1")
         note("device: ${android.os.Build.MODEL} API ${android.os.Build.VERSION.SDK_INT}")
         note("health connect: ${HealthConnectSource(ctx).status()}")
 
@@ -127,16 +152,18 @@ class JourneyTest {
         runCatching {
             tap("Connect")
             Thread.sleep(3500)
+            dismissSystemDialogs()
             shot("health-connect-asks")
-            device.pressBack(); Thread.sleep(1500)
+            backToApp()
             waitText("Sources")
             shot("health-connect-declined")
         }.onFailure { note("health connect permission screen: ${it.message}") }
         runCatching {
             tap("Turn on Usage Access")
             Thread.sleep(2500)
+            dismissSystemDialogs()
             shot("usage-access-settings")
-            device.pressBack(); Thread.sleep(1500)
+            backToApp()
             waitText("Sources")
         }.onFailure { note("usage access screen: ${it.message}") }
         scrollTo("Your other apps"); shot("other-apps-not-installed")
@@ -148,6 +175,7 @@ class JourneyTest {
         )
         grants.forEach { p -> shell("pm grant $pkg $p").takeIf { it.isNotBlank() }?.let { note("pm grant $p: $it") } }
         shell("appops set $pkg GET_USAGE_STATS allow")
+        backToApp()
         val zone = ZoneId.systemDefault()
         runCatching { runBlocking { seedHealthConnect(zone) } }
             .onSuccess { note("health connect: seeded 10 days") }
@@ -173,8 +201,9 @@ class JourneyTest {
             tab("Sources"); scrollTo("Export my record")
             tap("Export my record")
             Thread.sleep(3000)
+            dismissSystemDialogs()
             shot("export-save-dialog")
-            device.pressBack(); Thread.sleep(1500)
+            backToApp()
         }.onFailure { note("export button: ${it.message}") }
 
         // 5. Withdraw one source, after the confirmation.
