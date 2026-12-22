@@ -18,14 +18,35 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
+        @Volatile private var sample: AppDatabase? = null
 
+        /** The person's own record. */
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
-                "ebbflow.db",
+                NAME,
             ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
+
+        /**
+         * Sample data lives in its own file, so a made-up reading can never sit in the person's record,
+         * be exported with it, or survive leaving sample mode.
+         */
+        fun sample(context: Context): AppDatabase = sample ?: synchronized(this) {
+            sample ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, SAMPLE_NAME)
+                .build().also { sample = it }
+        }
+
+        /** Closes and deletes the sample file. The person's record is not touched. */
+        fun dropSample(context: Context) = synchronized(this) {
+            sample?.close()
+            sample = null
+            context.applicationContext.deleteDatabase(SAMPLE_NAME)
+        }
+
+        const val NAME = "ebbflow.db"
+        const val SAMPLE_NAME = "ebbflow-sample.db"
 
         /** Preserve bring-up history while retiring the unvalidated focus columns. */
         val MIGRATION_1_2 = object : Migration(1, 2) {

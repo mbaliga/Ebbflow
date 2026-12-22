@@ -16,6 +16,10 @@ when it changes.
   Health Connect.
 - **Usage Access**, if you turn it on: which app was in the foreground and for how long.
 - **An MW75 Neuro headset**, if you connect one: signal quality per minute.
+- **Liftoff, Runout and Bocal**, if they are on your phone and you allow each one: hourly totals of
+  how you used them (apps opened, searches run and returns home in Liftoff; minutes listened and
+  sessions in Runout; minutes practised and sessions in Bocal). Never app names, songs, searches,
+  instruments or recordings. Ebbflow never writes to those apps.
 
 ## Where it goes
 
@@ -35,10 +39,19 @@ diagnose anything and is not a medical device.
 "Export my record" writes everything as a zip to a place you choose. That is the only way your data
 leaves Ebbflow, and only you can start it.
 
+## Sample data
+
+"Explore with sample data" shows a made-up record. It is kept in a separate file, marked as sample
+on every screen, never exported, and deleted when you leave it. Your own record is not changed while
+it is shown.
+
 ## Stopping
 
-You can remove Ebbflow's access in Health Connect or in Usage Access settings at any time.
-Uninstalling Ebbflow deletes its record from your phone.
+On the Sources screen, "Withdraw its readings" removes everything one source recorded from your
+rhythm, normal, changes and graph, and stops Ebbflow reading that source. The export keeps them,
+marked as withdrawn. You can also remove Ebbflow's access in Health Connect, in Usage Access
+settings or in each app's permissions at any time. Uninstalling Ebbflow deletes its record from
+your phone.
 
 ## Health Connect
 

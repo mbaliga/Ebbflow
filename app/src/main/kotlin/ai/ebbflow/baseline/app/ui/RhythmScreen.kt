@@ -29,7 +29,7 @@ import java.time.LocalTime
 
 /** Today against your normal, signal by signal: where you are, your usual range, and when in the day. */
 @Composable
-fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit) {
+fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit, onSample: () -> Unit) {
     val c = LocalHyleColors.current
     val snap = state.snapshot
     LazyColumn(Modifier.fillMaxWidth()) {
@@ -44,9 +44,18 @@ fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit) {
         if (snap == null || snap.baseline.signals.isEmpty()) {
             item {
                 HyleCard(Modifier.padding(16.dp)) {
-                    Body("Nothing is recorded yet. Connect Health Connect or Usage Access, and your rhythm starts to fill in from the last month.")
+                    Body(
+                        if (state.syncing) "Reading your sources…"
+                        else "Nothing is recorded yet. Connect Health Connect or Usage Access, and your rhythm starts to fill in from the last month.",
+                    )
                     Spacer(Modifier.padding(6.dp))
                     HyleButton(text = "Connect a source", onClick = onOpenSources)
+                    if (!state.sample) {
+                        Spacer(Modifier.padding(4.dp))
+                        HyleButton(text = "Explore with sample data", onClick = onSample, secondary = true)
+                        Spacer(Modifier.padding(2.dp))
+                        Body("A made-up record, kept apart from yours, so you can see what Ebbflow shows after a few months.", mid = true)
+                    }
                 }
             }
             return@LazyColumn

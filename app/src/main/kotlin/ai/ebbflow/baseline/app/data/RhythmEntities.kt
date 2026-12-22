@@ -44,6 +44,8 @@ data class ObservationRow(
     }
 }
 
+data class SourceCount(val src: String, val n: Long)
+
 /** Every Baseline file ever written. Kept: a newer one supersedes, never replaces. */
 @Entity(tableName = "baselines")
 data class BaselineRow(
@@ -68,6 +70,19 @@ interface RhythmDao {
 
     @Query("SELECT * FROM observations ORDER BY atMs")
     suspend fun all(): List<ObservationRow>
+
+    /** For readings a source may serve again with a grown value (an app's current hour): newest wins. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(rows: List<ObservationRow>)
+
+    @Query("SELECT id FROM observations WHERE id IN (:ids) AND retractedAtMs IS NOT NULL")
+    suspend fun retractedAmong(ids: List<String>): List<String>
+
+    @Query("SELECT src, COUNT(*) AS n FROM observations WHERE retractedAtMs IS NULL GROUP BY src")
+    suspend fun countsBySource(): List<SourceCount>
+
+    @Query("SELECT MAX(atMs) FROM observations WHERE src = :src")
+    suspend fun latestAt(src: String): Long?
 
     @Query("SELECT COUNT(*) FROM observations")
     fun countFlow(): Flow<Long>

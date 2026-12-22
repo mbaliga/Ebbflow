@@ -72,21 +72,47 @@ object Signals {
     val EEG_MINUTES = SignalKind("eeg.minutes", "EEG recorded", "min", Category.MIND, DailyRollup.SUM)
     val EEG_USABLE = SignalKind("eeg.usable", "EEG usable channels", "fraction", Category.MIND, DailyRollup.MEAN)
 
+    // The constellation: what A System of Cells apps share through rhythm-feed/1 (Shared-Libraries-asoc
+    // docs/RHYTHM_FEED.md). Hourly totals only; never names, titles, searches or content.
+    val LIFTOFF_HOME_RETURNS = SignalKind("liftoff.home.returns", "Home screen returns", "count", Category.DEVICE, DailyRollup.SUM)
+    val LIFTOFF_LAUNCHES = SignalKind("liftoff.launches", "Apps launched", "count", Category.DEVICE, DailyRollup.SUM)
+    val LIFTOFF_SEARCHES = SignalKind("liftoff.searches", "Searches", "count", Category.DEVICE, DailyRollup.SUM)
+    val RUNOUT_LISTENING = SignalKind("runout.listening.minutes", "Listening", "min", Category.CONTEXT, DailyRollup.SUM)
+    val RUNOUT_SESSIONS = SignalKind("runout.sessions", "Listening sessions", "count", Category.CONTEXT, DailyRollup.SUM)
+    val BOCAL_PRACTICE = SignalKind("bocal.practice.minutes", "Practice", "min", Category.PRACTICE, DailyRollup.SUM)
+    val BOCAL_SESSIONS = SignalKind("bocal.sessions", "Practice sessions", "count", Category.PRACTICE, DailyRollup.SUM)
+
     val builtIn: List<SignalKind> = listOf(
         STEPS, DISTANCE, ACTIVE_ENERGY, EXERCISE_MINUTES,
         HEART_RATE, RESTING_HEART_RATE, HRV,
         SLEEP_MINUTES, SLEEP_MIDPOINT,
         SCREEN_MINUTES, APP_SESSIONS,
         EEG_MINUTES, EEG_USABLE,
+        LIFTOFF_HOME_RETURNS, LIFTOFF_LAUNCHES, LIFTOFF_SEARCHES,
+        RUNOUT_LISTENING, RUNOUT_SESSIONS,
+        BOCAL_PRACTICE, BOCAL_SESSIONS,
     )
 
     private val byKey = builtIn.associateBy { it.key }
+
+    /** Kinds that another app declared about itself (its rhythm feed's signals table). */
+    private val declared = java.util.concurrent.ConcurrentHashMap<String, SignalKind>()
+
+    /**
+     * Records a kind another app declared. Built-in keys keep their built-in meaning, so a producer can
+     * add signals but never change what `steps` or `sleep.minutes` mean.
+     */
+    fun declare(kind: SignalKind) {
+        if (kind.key !in byKey && !kind.key.startsWith(APP_MINUTES_PREFIX)) declared[kind.key] = kind
+    }
+
+    fun isDeclared(key: String): Boolean = declared.containsKey(key)
 
     /**
      * Resolves a key to its kind. Unknown keys get a neutral, summed kind in [Category.OTHER]; per-app
      * usage keys (`app.minutes:<package>`) are summed minutes in [Category.DEVICE].
      */
-    fun kindOf(key: String, unit: String = "value"): SignalKind = byKey[key] ?: when {
+    fun kindOf(key: String, unit: String = "value"): SignalKind = byKey[key] ?: declared[key] ?: when {
         key.startsWith(APP_MINUTES_PREFIX) ->
             SignalKind(key, key.removePrefix(APP_MINUTES_PREFIX), "min", Category.DEVICE, DailyRollup.SUM)
         else -> SignalKind(key, key, unit, Category.OTHER, DailyRollup.SUM)

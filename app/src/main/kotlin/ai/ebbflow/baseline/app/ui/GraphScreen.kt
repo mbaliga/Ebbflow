@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -116,6 +118,10 @@ fun GraphScreen(state: RhythmState) {
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .padding(8.dp)
+                    .semantics {
+                        contentDescription = "Constellation of ${graph.nodes.size} signals and ${graph.edges.size} links. " +
+                            "Each link is written out below."
+                    }
                     .pointerInput(Unit) {
                         detectDragGestures { _, drag ->
                             yaw += drag.x / 300f

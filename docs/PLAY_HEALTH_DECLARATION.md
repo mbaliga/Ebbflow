@@ -35,6 +35,9 @@ Connect allows by default.
 
 - **Usage Access (PACKAGE_USAGE_STATS):** core feature (phone use as part of the person's rhythm),
   disclosed on the Sources screen before the person opens the setting.
+- **Rhythm feed permissions** (`com.bos.sphere`, `com.runout.app`, `com.asoc.bocal` and `.beta`
+  `…permission.READ_RHYTHM_FEED`): custom permissions defined by the developer's own apps, requested
+  in-app one app at a time from the Sources screen. Hourly usage totals only; read on the device.
 - **Foreground service (connected device):** used only while recording from the EEG headset.
 - **Privacy policy URL:** must point to `docs/PRIVACY.md`'s text hosted on a public page, matching the
   in-app page.

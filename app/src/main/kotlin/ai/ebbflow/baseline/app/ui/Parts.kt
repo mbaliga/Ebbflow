@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import java.time.LocalDate
@@ -113,7 +115,10 @@ fun DayTrail(days: Map<LocalDate, Double>, normal: SignalNormal?, modifier: Modi
 fun HourStrip(hourly: List<Double?>, nowHour: Int, modifier: Modifier = Modifier) {
     val c = LocalHyleColors.current
     if (hourly.size != 24 || hourly.all { it == null }) return
-    Canvas(modifier.fillMaxWidth().height(24.dp)) {
+    val busiest = hourly.withIndex().filter { it.value != null }.sortedByDescending { it.value }.take(3).map { it.index }.sorted()
+    Canvas(modifier.fillMaxWidth().height(24.dp).semantics {
+        contentDescription = "Across the day, most of it happens around " + busiest.joinToString { "$it:00" }
+    }) {
         val max = hourly.filterNotNull().maxOrNull()?.takeIf { it > 0 } ?: 1.0
         val w = size.width / 24
         hourly.forEachIndexed { h, v ->

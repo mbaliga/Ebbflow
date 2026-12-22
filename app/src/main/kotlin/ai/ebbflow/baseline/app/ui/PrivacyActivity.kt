@@ -46,15 +46,17 @@ class PrivacyActivity : ComponentActivity() {
             "What Ebbflow is" to
                 "Ebbflow keeps a record of your own signals over time (steps, heart rate, heart rate variability, sleep, exercise, phone use and, if you have one, an EEG headset) so you can see your rhythm, your normal, and when it changes.",
             "What it reads" to
-                "From Health Connect, only what you allow: steps, distance, active calories, exercise sessions, heart rate, resting heart rate, heart rate variability and sleep sessions. From Usage Access, if you turn it on: which app was in the foreground and for how long. From an MW75 Neuro headset, if you connect one: signal quality per minute. Ebbflow never writes to Health Connect.",
+                "From Health Connect, only what you allow: steps, distance, active calories, exercise sessions, heart rate, resting heart rate, heart rate variability and sleep sessions. From Usage Access, if you turn it on: which app was in the foreground and for how long. From an MW75 Neuro headset, if you connect one: signal quality per minute. From Liftoff, Runout and Bocal, if they are on this phone and you allow each one: hourly totals of how you used them (apps opened, minutes listened, minutes practised), never names, songs, searches or recordings. Ebbflow never writes to Health Connect or to those apps.",
             "Where it goes" to
                 "Nowhere. Ebbflow has no internet permission, so it cannot send anything anywhere. Your record is stored only on this phone and is excluded from cloud backup and device transfer.",
             "What it works out" to
                 "Your normal for each signal you choose (the Baseline file), the stretches of days when a signal changed, and which signals tend to move together. All of it is worked out on this phone. A link between two signals means they moved together, never that one caused the other. Ebbflow does not diagnose anything and is not a medical device.",
             "Taking it with you" to
                 "Export my record writes everything as a zip to a place you choose. That is the only way your data leaves Ebbflow, and only you can start it.",
+            "Sample data" to
+                "Explore with sample data shows a made-up record. It is kept in a separate file, marked as sample on every screen, never exported, and deleted when you leave it. Your own record is not changed while it is shown.",
             "Stopping" to
-                "You can remove Ebbflow's access in Health Connect or in Usage Access settings at any time. Uninstalling Ebbflow deletes its record from this phone.",
+                "On the Sources screen, Withdraw its readings removes everything one source recorded from your rhythm, normal, changes and graph, and stops Ebbflow reading it. You can also remove Ebbflow's access in Health Connect, in Usage Access settings or in each app's permissions at any time. Uninstalling Ebbflow deletes its record from this phone.",
             "Contact" to
                 "Use the developer contact on Ebbflow's Play Store page.",
         )

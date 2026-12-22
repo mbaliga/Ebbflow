@@ -2,6 +2,7 @@ package ai.ebbflow.baseline.app.ui
 
 import ai.ebbflow.baseline.app.bluetooth.BluetoothPermissions
 import ai.ebbflow.baseline.app.ingest.HealthConnectSource
+import ai.ebbflow.baseline.app.rhythm.SourceIds
 import ai.ebbflow.baseline.app.ui.theme.EbbflowTheme
 import android.content.Intent
 import android.net.Uri
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,6 +34,17 @@ import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.asystemofcells.hyle.cells.HyleBanner
+import com.asystemofcells.hyle.cells.HyleBannerAction
+import com.asystemofcells.hyle.cells.HyleBannerTone
+import com.asystemofcells.hyle.cells.HyleButtonTone
+import com.asystemofcells.hyle.cells.HyleConfirmAction
+import com.asystemofcells.hyle.cells.HyleConfirmDialog
+import com.asystemofcells.hyle.cells.HyleConfirmSpec
+import com.asystemofcells.hyle.cells.HyleMark
+import com.asystemofcells.hyle.cells.HyleStatusRole
+import com.asystemofcells.hyle.cells.HyleStatusSpec
+import com.asystemofcells.hyle.cells.HyleStatuses
 import com.asystemofcells.hyle.cells.HyleTabBar
 import com.asystemofcells.hyle.cells.HyleTabSpec
 import com.asystemofcells.hyle.theme.LocalHyleColors
@@ -46,8 +60,11 @@ class MainActivity : ComponentActivity() {
             val vm: RhythmViewModel = viewModel()
             val eegVm: StreamViewModel = viewModel()
             val state by vm.state.collectAsStateWithLifecycle()
+            val message by vm.message.collectAsStateWithLifecycle()
             var tab by rememberSaveable { mutableIntStateOf(0) }
             var recorder by rememberSaveable { mutableStateOf(false) }
+            // A withdrawal waiting for the person's yes: source id to its name.
+            var withdrawing by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
 
             LifecycleResumeEffect(Unit) {
                 vm.refreshSources()
@@ -63,13 +80,35 @@ class MainActivity : ComponentActivity() {
             val saveBaseline = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
                 if (uri != null) vm.saveBaseline(uri)
             }
+            val feedPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                vm.sync()
+            }
             val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
                 if (grants.values.all { it }) eegVm.start()
             }
 
             EbbflowTheme {
                 val c = LocalHyleColors.current
-                Box(Modifier.fillMaxSize().background(c.ink).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().background(c.ink).safeDrawingPadding()) { Column(Modifier.fillMaxSize()) {
+                    if (state.sample && !recorder) {
+                        HyleBanner(
+                            tone = HyleBannerTone.WARNING,
+                            status = HyleStatusSpec(HyleMark.MODIFIED_TILDE, "SAMPLE DATA", "SAMPLE", HyleStatusRole.WARNING, "sample data"),
+                            body = "Made-up data, to explore Ebbflow. Your own record is kept apart and is not shown.",
+                            actions = listOf(HyleBannerAction("Leave sample data", { vm.leaveSample() })),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    message?.let { line ->
+                        HyleBanner(
+                            tone = HyleBannerTone.NEUTRAL,
+                            status = HyleStatuses.DONE,
+                            body = line,
+                            actions = listOf(HyleBannerAction("OK", { vm.messageShown() })),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (recorder) {
                         BackHandler { recorder = false; vm.sync() }
                         val eeg by eegVm.state.collectAsStateWithLifecycle()
@@ -82,33 +121,60 @@ class MainActivity : ComponentActivity() {
                                 else bluetooth.launch(BluetoothPermissions.required())
                             },
                             onStop = eegVm::stop,
+                            onBack = { recorder = false; vm.sync() },
                         )
                     } else Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when (tab) {
-                                0 -> RhythmScreen(state, onOpenSources = { tab = 4 })
+                                0 -> RhythmScreen(state, onOpenSources = { tab = 4 }, onSample = { vm.enterSample() })
                                 1 -> ChangesScreen(state)
                                 2 -> GraphScreen(state)
                                 3 -> NormalScreen(state, onSelect = vm::select, onSaveBaseline = {
                                     saveBaseline.launch("baseline-${state.baselineHistory.firstOrNull()?.window?.until ?: LocalDate.now()}.json")
                                 })
-                                else -> SourcesScreen(
-                                    state = state,
-                                    onConnectHealth = { healthPermissions.launch(HealthConnectSource.PERMISSIONS) },
-                                    onInstallHealth = {
-                                        startActivity(Intent(Intent.ACTION_VIEW,
-                                            Uri.parse("market://details?id=com.google.android.apps.healthdata")))
+                                else -> SourcesScreen(state, SourceActions(
+                                    connectHealth = { healthPermissions.launch(HealthConnectSource.PERMISSIONS) },
+                                    installHealth = {
+                                        runCatching {
+                                            startActivity(Intent(Intent.ACTION_VIEW,
+                                                Uri.parse("market://details?id=com.google.android.apps.healthdata")))
+                                        }
                                     },
-                                    onOpenUsage = { startActivity(vm.repo.usageSource.settingsIntent()) },
-                                    onOpenEeg = { recorder = true },
-                                    onSync = vm::sync,
-                                    onExport = { exportZip.launch("ebbflow-${LocalDate.now()}.repo.zip") },
-                                    onPrivacy = { startActivity(Intent(this@MainActivity, PrivacyActivity::class.java)) },
-                                )
+                                    openUsage = { runCatching { startActivity(vm.repo.usageSource.settingsIntent()) } },
+                                    openEeg = { recorder = true },
+                                    allowFeed = { pkg -> feedPermission.launch(vm.repo.feedSource.permissionFor(pkg)) },
+                                    withdraw = { id, title -> withdrawing = id to title },
+                                    reconnect = { vm.reconnect(it) },
+                                    sync = { vm.sync() },
+                                    export = { exportZip.launch("ebbflow-${LocalDate.now()}.repo.zip") },
+                                    sample = { vm.enterSample(); tab = 0 },
+                                    privacy = { startActivity(Intent(this@MainActivity, PrivacyActivity::class.java)) },
+                                ))
                             }
                         }
                         HyleTabBar(tabs = TABS, selected = tab, onSelect = { tab = it }, position = "BOTTOM")
                     }
+                    }
+                } }
+                withdrawing?.let { (id, title) ->
+                    val n = state.sources.counts[id] ?: 0L
+                    HyleConfirmDialog(
+                        spec = HyleConfirmSpec(
+                            title = "Withdraw what $title recorded?",
+                            body = "Its readings leave your rhythm, your normal, the changes and the graph, and Ebbflow stops reading it. " +
+                                "Your exported record still lists them as withdrawn, so the history stays honest.",
+                            safe = HyleConfirmAction("Keep them"),
+                            risky = HyleConfirmAction("Withdraw ${"%,d".format(n)} readings"),
+                            riskyTone = HyleButtonTone.DANGER_OUTLINE,
+                            facts = listOf(
+                                "You can connect it again later; what is withdrawn now stays withdrawn.",
+                                if (id == SourceIds.HEALTH) "Health Connect keeps its own copy. Change what it shares in Health Connect." else
+                                    "The app keeps its own data. This only changes Ebbflow's record.",
+                            ),
+                        ),
+                        onSafe = { withdrawing = null },
+                        onRisky = { vm.withdraw(id); withdrawing = null },
+                    )
                 }
             }
         }

@@ -30,6 +30,15 @@
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!--
+      Rhythm feeds from A System of Cells apps (rhythm-feed/1). Each app defines its own dangerous
+      permission; Ebbflow asks for it in-app, app by app, and reads nothing from an app until it is granted.
+    -->
+    <uses-permission android:name="com.bos.sphere.permission.READ_RHYTHM_FEED" />
+    <uses-permission android:name="com.runout.app.permission.READ_RHYTHM_FEED" />
+    <uses-permission android:name="com.asoc.bocal.permission.READ_RHYTHM_FEED" />
+    <uses-permission android:name="com.asoc.bocal.beta.permission.READ_RHYTHM_FEED" />
+
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -39,6 +48,15 @@
     <queries>
         <!-- Health Connect's provider app (Android 13 and below). -->
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- The apps whose rhythm feeds Ebbflow can read (Liftoff, Runout, Bocal and its beta). -->
+        <package android:name="com.bos.sphere" />
+        <package android:name="com.runout.app" />
+        <package android:name="com.asoc.bocal" />
+        <package android:name="com.asoc.bocal.beta" />
+        <provider android:authorities="com.bos.sphere.rhythmfeed" />
+        <provider android:authorities="com.runout.app.rhythmfeed" />
+        <provider android:authorities="com.asoc.bocal.rhythmfeed" />
+        <provider android:authorities="com.asoc.bocal.beta.rhythmfeed" />
         <!-- App names for usage rows: launchable apps only, not every installed package. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
