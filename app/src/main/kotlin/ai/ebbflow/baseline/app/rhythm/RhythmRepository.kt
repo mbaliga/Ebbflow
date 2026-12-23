@@ -43,11 +43,9 @@ import ai.ebbflow.rhythm.Why
 import ai.ebbflow.rhythm.ZipSink
 import android.content.Context
 import android.util.Log
-import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -562,13 +560,13 @@ class RhythmRepository private constructor(private val context: Context) {
         check(!sampleMode) { "Leave sample data first" }
         withContext(Dispatchers.IO) {
             var state: EbbflowState? = null
-            val summary = db.withTransaction {
+            val summary = db.runInTransaction<RepoImport.Summary> {
                 plain(open(), passphrase).use { input ->
                     RepoImport().read(input, object : RepoImport.Keeper {
-                        override fun readings(rows: List<Observation>) = runBlocking { dao.insertAll(rows.map(ObservationRow::of)); Unit }
-                        override fun baseline(file: BaselineFile) = runBlocking {
+                        override fun readings(rows: List<Observation>) { dao.insertAllNow(rows.map(ObservationRow::of)) }
+                        override fun baseline(file: BaselineFile) {
                             val made = runCatching { java.time.OffsetDateTime.parse(file.at).toInstant().toEpochMilli() }.getOrDefault(0L)
-                            dao.insertBaseline(BaselineRow(file.id, file.window.until, made, file.toJson()))
+                            dao.insertBaselineNow(BaselineRow(file.id, file.window.until, made, file.toJson()))
                         }
                         override fun state(s: EbbflowState) { state = s }
                     })

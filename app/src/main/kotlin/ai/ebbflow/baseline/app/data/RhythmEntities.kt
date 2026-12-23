@@ -99,6 +99,10 @@ interface RhythmDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(rows: List<ObservationRow>): List<Long>
 
+    /** The same, for a restore: it runs as one transaction on one thread, so it must not suspend. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertAllNow(rows: List<ObservationRow>): List<Long>
+
     /** For readings a source may serve again with a grown value (an app's current hour): newest wins. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(rows: List<ObservationRow>)
@@ -185,6 +189,9 @@ interface RhythmDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertBaseline(row: BaselineRow)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertBaselineNow(row: BaselineRow)
 
     @Query("SELECT * FROM baselines ORDER BY untilDate DESC, createdAtMs DESC")
     suspend fun baselines(): List<BaselineRow>
