@@ -26,7 +26,7 @@ class ViewsTest {
         assertEquals(Place.HIGHEST, row.place); assertEquals("Highest of 11", row.tag); assertEquals("6,000", row.text)
         assertEquals("Many steps", t.headline)
         assertTrue(row.aloud.contains("next to 10 mondays"), row.aloud)
-        assertEquals(Place.LOW, l.analyse().views.today(like = Like(Like.By.WEEK_PART)).rows.single { it.key == "steps" }.place.let { if (it == Place.LOWEST) Place.LOW else it })
+        assertEquals(Place.USUAL, l.analyse().views.today(like = Like(Like.By.WEEK_PART)).rows.single { it.key == "steps" }.place)
     }
 
     @Test fun aMorningIsComparedWithMornings() {
