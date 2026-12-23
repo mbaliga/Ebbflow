@@ -41,7 +41,7 @@ release() {
   }
   adb shell am start -W -n "$APP_ID/ai.ebbflow.baseline.app.ui.MainActivity"; sleep 6
   press Samples || return 1; sleep 15; adb exec-out screencap -p > journey/screens/90-release-today.png
-  for r in Time Habits Graph; do press "$r" || return 1; sleep 4; adb exec-out screencap -p > "journey/screens/9$((++n))-release-$r.png"; done
+  for r in Time Habits Graph; do n=$((n + 1)); press "$r" || return 1; sleep 4; adb exec-out screencap -p > "journey/screens/9$n-release-$r.png"; done
   adb shell am force-stop "$APP_ID"; adb shell am start -W -n "$APP_ID/ai.ebbflow.baseline.app.ui.MainActivity" | tee journey/release-start.txt; sleep 5
   adb logcat -d -b crash > journey/release-crash.txt; ! grep -q "$APP_ID" journey/release-crash.txt
 }

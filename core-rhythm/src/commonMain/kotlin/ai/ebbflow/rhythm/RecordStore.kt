@@ -42,6 +42,9 @@ interface RecordStore {
     fun latestAt(src: String): Long?
 
     fun settled(): List<Resolved>
+
+    /** What opening the record takes, all of it at once. A store that can read side by side does that here. */
+    fun opening(): Opening = Opening(settled(), plainDays(), plainSources())
     /** Puts [rows] in the place of everything settled on [days]. */
     fun settle(days: Collection<Long>, rows: List<Resolved>)
 
@@ -64,6 +67,7 @@ interface RecordStore {
     fun clear()
 
     data class Seen(val key: String, val ref: SourceRef, val day: Long)
+    class Opening(val settled: List<Resolved>, val days: List<DayTotal>, val sources: List<KeySource>)
     data class DayTotal(val key: String, val day: Long, val sum: Double, val mean: Double, val last: Double, val unit: String)
     data class KeySource(val key: String, val src: String, val days: Int)
 }
