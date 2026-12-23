@@ -51,6 +51,8 @@ data class Observation(
     val zone: String,
     @SerialName("retracted") val retractedAtMs: Long? = null,
     val supersedes: String? = null,
+    /** Who withdrew it: [Reconcile.BY_PERSON], or [Reconcile.BY_SOURCE] when the source no longer has it. */
+    @SerialName("retracted_by") val retractedBy: String? = null,
 ) {
     init {
         require(id.isNotBlank()) { "id is required" }

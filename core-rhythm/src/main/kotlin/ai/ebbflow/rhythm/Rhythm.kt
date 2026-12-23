@@ -27,6 +27,7 @@ class RhythmEngine(
     private val detector = ChangeDetector(minReferenceDays = minDays)
     private val graphs = GraphBuilder(minDays = minDays)
 
+    /** From readings: builds the day table first. For tests and small records. */
     fun analyse(
         observations: List<Observation>,
         selected: Collection<String>,
@@ -34,16 +35,30 @@ class RhythmEngine(
         zone: ZoneId,
         now: Instant,
         previous: BaselineFile? = null,
+    ): RhythmSnapshot = observations.activeOnly().let { analyse(DayTable.of(it), it, selected, today, zone, now, previous) }
+
+    /**
+     * From day totals, so a long record costs days and not readings. [recent] is the last [windowDays]
+     * days of readings of the selected signals, for the hours of the day.
+     */
+    fun analyse(
+        table: DayTable,
+        recent: List<Observation>,
+        selected: Collection<String>,
+        today: LocalDate,
+        zone: ZoneId,
+        now: Instant,
+        previous: BaselineFile? = null,
     ): RhythmSnapshot {
-        val active = observations.activeOnly()
+        val chosen = table.only(selected)
         // Normal is described from complete days, so today's half-day never drags it down.
-        val baseline = calculator.compute(active, selected, today.minusDays(1), now, zone, previous?.id)
-        val todays = selected.mapNotNull { key -> Series.daily(active, key)[today]?.let { key to it } }.toMap()
+        val baseline = calculator.compute(chosen, recent, selected, today.minusDays(1), now, zone, previous?.id)
+        val todays = selected.mapNotNull { key -> chosen.days(key)[today]?.let { key to it } }.toMap()
         return RhythmSnapshot(
             baseline = baseline,
-            changes = detector.detect(active, selected),
+            changes = detector.detect(chosen, selected),
             // The graph covers the signals the person chose, so a hundred apps never crowd out sleep and heart.
-            graph = graphs.build(active.filter { it.key in selected }, today.minusDays(graphDays - 1L), today.minusDays(1)),
+            graph = graphs.build(chosen, today.minusDays(graphDays - 1L), today.minusDays(1)),
             today = todays,
         )
     }

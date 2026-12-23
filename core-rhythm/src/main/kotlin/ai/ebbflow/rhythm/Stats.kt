@@ -10,6 +10,9 @@ object Stats {
     /** Scales the median absolute deviation to a normal standard deviation. */
     const val MAD_TO_SD = 1.4826
 
+    /** Scales the mean absolute deviation to a normal standard deviation. */
+    const val MEAN_AD_TO_SD = 1.2533
+
     fun median(values: List<Double>): Double = quantile(values, 0.5)
 
     /** Linear-interpolated quantile (type 7, the R and NumPy default). */
@@ -28,8 +31,17 @@ object Stats {
         return median(values.map { abs(it - m) })
     }
 
-    /** Robust spread on the scale of a standard deviation; never exactly zero for a flat series. */
-    fun robustSpread(values: List<Double>, floor: Double): Double = maxOf(MAD_TO_SD * mad(values), floor)
+    /**
+     * Robust spread on the scale of a standard deviation; never exactly zero for a flat series. When more
+     * than half the days share one value (a habit with many zero days) the median deviation is zero, so the
+     * mean deviation stands in: the days that differ still count.
+     */
+    fun robustSpread(values: List<Double>, floor: Double): Double {
+        val byMedian = MAD_TO_SD * mad(values)
+        if (byMedian > 0) return maxOf(byMedian, floor)
+        val m = median(values)
+        return maxOf(MEAN_AD_TO_SD * values.sumOf { abs(it - m) } / values.size, floor)
+    }
 
     /** Average ranks, ties sharing the mean rank. */
     fun ranks(values: List<Double>): List<Double> {
@@ -90,6 +102,35 @@ object Stats {
         for (rank in 0..cutoff) keep[order[rank]] = true
         return keep.toList()
     }
+
+    /** Chance of at most [k] successes in [n] tries with success share [p]. */
+    fun binomialAtMost(k: Int, n: Int, p: Double): Double {
+        if (k < 0) return 0.0
+        if (k >= n) return 1.0
+        var term = Math.pow(1 - p, n.toDouble()); var sum = term
+        for (i in 1..k) { term *= (n - i + 1).toDouble() / i * p / (1 - p); sum += term }
+        return sum.coerceAtMost(1.0)
+    }
+
+    /**
+     * What is left of [y] once the columns of [x] have explained what they can (ordinary least squares).
+     * A column that repeats the others explains nothing more and is left out.
+     */
+    fun residuals(y: DoubleArray, x: List<DoubleArray>): DoubleArray {
+        val basis = mutableListOf<DoubleArray>()
+        for (col in x) {
+            val v = col.copyOf()
+            val before = sqrt(v.sumOf { it * it })
+            repeat(2) { basis.forEach { b -> val d = dot(v, b); for (i in v.indices) v[i] -= d * b[i] } }
+            val norm = sqrt(v.sumOf { it * it })
+            if (norm > 1e-8 * maxOf(before, 1.0)) { for (i in v.indices) v[i] /= norm; basis += v }
+        }
+        val r = y.copyOf()
+        repeat(2) { basis.forEach { b -> val d = dot(r, b); for (i in r.indices) r[i] -= d * b[i] } }
+        return r
+    }
+
+    private fun dot(a: DoubleArray, b: DoubleArray): Double { var s = 0.0; for (i in a.indices) s += a[i] * b[i]; return s }
 
     fun atanh(x: Double): Double = 0.5 * ln((1 + x) / (1 - x))
     fun tanh(x: Double): Double = kotlin.math.tanh(x)

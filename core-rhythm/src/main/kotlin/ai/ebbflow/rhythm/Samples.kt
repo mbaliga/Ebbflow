@@ -70,6 +70,8 @@ object SampleRecord {
                 if (rnd.nextDouble() < if (weekend) 0.7 else 0.35) {
                     val m = 25.0 + rnd.nextDouble(0.0, 35.0)
                     out += obs("exercise.minutes", "min", Resolution.SESSION, at(day, 7), m.roundToInt().toDouble(), at(day, 7) + (m * 60_000).toLong())
+                } else {
+                    out += obs("exercise.minutes", "min", Resolution.DAY, at(day, 7), 0.0) // watched, and it did not happen
                 }
             }
 
@@ -128,10 +130,13 @@ object SampleRecord {
             }
 
             // Bocal: practice now and then, then every morning once the habit starts.
-            if (keep() && (newHabit || rnd.nextDouble() < 0.2)) {
+            if (keep()) if (newHabit || rnd.nextDouble() < 0.2) {
                 val m = (if (newHabit) 30.0 else 15.0) + rnd.nextDouble(0.0, 15.0)
                 out += obs("bocal.sessions", "count", Resolution.SAMPLE, at(day, 7), 1.0, at(day, 7, 59))
                 out += obs("bocal.practice.minutes", "min", Resolution.SAMPLE, at(day, 7), m.roundToInt().toDouble(), at(day, 7, 59))
+            } else {
+                out += obs("bocal.sessions", "count", Resolution.DAY, at(day, 7), 0.0)
+                out += obs("bocal.practice.minutes", "min", Resolution.DAY, at(day, 7), 0.0)
             }
 
             // EEG: a short recording twice a week.

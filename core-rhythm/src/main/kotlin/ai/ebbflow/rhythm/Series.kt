@@ -58,5 +58,5 @@ object Series {
 
     fun localDate(o: Observation): LocalDate = Instant.ofEpochMilli(o.atMs).atZone(ZoneId.of(o.zone)).toLocalDate()
 
-    private fun localHour(o: Observation): Int = Instant.ofEpochMilli(o.atMs).atZone(ZoneId.of(o.zone)).hour
+    fun localHour(o: Observation): Int = Instant.ofEpochMilli(o.atMs).atZone(ZoneId.of(o.zone)).hour
 }

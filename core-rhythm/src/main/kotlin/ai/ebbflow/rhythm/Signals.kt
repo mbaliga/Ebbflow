@@ -36,6 +36,16 @@ enum class DailyRollup {
     @SerialName("last") LAST,
 }
 
+/** What a day without a reading means, when the source was recording. */
+@Serializable
+enum class Absent {
+    /** Nobody knows: the watch may have been on the charger. */
+    @SerialName("unknown") UNKNOWN,
+
+    /** It did not happen: no practice, no listening, no workout. For a habit these days matter most. */
+    @SerialName("zero") ZERO,
+}
+
 @Serializable
 data class SignalKind(
     val key: String,
@@ -45,6 +55,7 @@ data class SignalKind(
     val rollup: DailyRollup,
     /** True when a higher value is not better or worse, only different (most signals). */
     val neutral: Boolean = true,
+    val absent: Absent = Absent.UNKNOWN,
 ) {
     init {
         require(KEY_PATTERN.matches(key)) { "Signal key '$key' must be lower-case dotted words" }
@@ -61,31 +72,35 @@ object Signals {
     val STEPS = SignalKind("steps", "Steps", "count", Category.ACTIVITY, DailyRollup.SUM)
     val DISTANCE = SignalKind("distance", "Distance", "m", Category.ACTIVITY, DailyRollup.SUM)
     val ACTIVE_ENERGY = SignalKind("energy.active", "Active energy", "kcal", Category.ACTIVITY, DailyRollup.SUM)
-    val EXERCISE_MINUTES = SignalKind("exercise.minutes", "Exercise", "min", Category.ACTIVITY, DailyRollup.SUM)
+    val EXERCISE_MINUTES = SignalKind("exercise.minutes", "Exercise", "min", Category.ACTIVITY, DailyRollup.SUM, absent = Absent.ZERO)
     val HEART_RATE = SignalKind("hr", "Heart rate", "bpm", Category.HEART, DailyRollup.MEAN)
     val RESTING_HEART_RATE = SignalKind("hr.resting", "Resting heart rate", "bpm", Category.HEART, DailyRollup.LAST)
     val HRV = SignalKind("hrv.rmssd", "Heart rate variability", "ms", Category.HEART, DailyRollup.MEAN)
     val SLEEP_MINUTES = SignalKind("sleep.minutes", "Sleep", "min", Category.SLEEP, DailyRollup.SUM)
     val SLEEP_MIDPOINT = SignalKind("sleep.midpoint", "Sleep midpoint", "min_after_midnight", Category.SLEEP, DailyRollup.LAST)
-    val SCREEN_MINUTES = SignalKind("screen.minutes", "Phone use", "min", Category.DEVICE, DailyRollup.SUM)
-    val APP_SESSIONS = SignalKind("app.sessions", "App switches", "count", Category.DEVICE, DailyRollup.SUM)
+    val SLEEP_DEEP = SignalKind("sleep.deep.minutes", "Deep sleep", "min", Category.SLEEP, DailyRollup.SUM)
+    val SLEEP_REM = SignalKind("sleep.rem.minutes", "REM sleep", "min", Category.SLEEP, DailyRollup.SUM)
+    val SLEEP_AWAKE = SignalKind("sleep.awake.minutes", "Awake at night", "min", Category.SLEEP, DailyRollup.SUM)
+    val SLEEP_NAPS = SignalKind("sleep.nap.minutes", "Naps", "min", Category.SLEEP, DailyRollup.SUM)
+    val SCREEN_MINUTES = SignalKind("screen.minutes", "Phone use", "min", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val APP_SESSIONS = SignalKind("app.sessions", "App switches", "count", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
     val EEG_MINUTES = SignalKind("eeg.minutes", "EEG recorded", "min", Category.MIND, DailyRollup.SUM)
     val EEG_USABLE = SignalKind("eeg.usable", "EEG usable channels", "fraction", Category.MIND, DailyRollup.MEAN)
 
     // The constellation: what A System of Cells apps share through rhythm-feed/1 (Shared-Libraries-asoc
     // docs/RHYTHM_FEED.md). Hourly totals only; never names, titles, searches or content.
-    val LIFTOFF_HOME_RETURNS = SignalKind("liftoff.home.returns", "Home screen returns", "count", Category.DEVICE, DailyRollup.SUM)
-    val LIFTOFF_LAUNCHES = SignalKind("liftoff.launches", "Apps launched", "count", Category.DEVICE, DailyRollup.SUM)
-    val LIFTOFF_SEARCHES = SignalKind("liftoff.searches", "Searches", "count", Category.DEVICE, DailyRollup.SUM)
-    val RUNOUT_LISTENING = SignalKind("runout.listening.minutes", "Listening", "min", Category.CONTEXT, DailyRollup.SUM)
-    val RUNOUT_SESSIONS = SignalKind("runout.sessions", "Listening sessions", "count", Category.CONTEXT, DailyRollup.SUM)
-    val BOCAL_PRACTICE = SignalKind("bocal.practice.minutes", "Practice", "min", Category.PRACTICE, DailyRollup.SUM)
-    val BOCAL_SESSIONS = SignalKind("bocal.sessions", "Practice sessions", "count", Category.PRACTICE, DailyRollup.SUM)
+    val LIFTOFF_HOME_RETURNS = SignalKind("liftoff.home.returns", "Home screen returns", "count", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val LIFTOFF_LAUNCHES = SignalKind("liftoff.launches", "Apps launched", "count", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val LIFTOFF_SEARCHES = SignalKind("liftoff.searches", "Searches", "count", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val RUNOUT_LISTENING = SignalKind("runout.listening.minutes", "Listening", "min", Category.CONTEXT, DailyRollup.SUM, absent = Absent.ZERO)
+    val RUNOUT_SESSIONS = SignalKind("runout.sessions", "Listening sessions", "count", Category.CONTEXT, DailyRollup.SUM, absent = Absent.ZERO)
+    val BOCAL_PRACTICE = SignalKind("bocal.practice.minutes", "Practice", "min", Category.PRACTICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val BOCAL_SESSIONS = SignalKind("bocal.sessions", "Practice sessions", "count", Category.PRACTICE, DailyRollup.SUM, absent = Absent.ZERO)
 
     val builtIn: List<SignalKind> = listOf(
         STEPS, DISTANCE, ACTIVE_ENERGY, EXERCISE_MINUTES,
         HEART_RATE, RESTING_HEART_RATE, HRV,
-        SLEEP_MINUTES, SLEEP_MIDPOINT,
+        SLEEP_MINUTES, SLEEP_MIDPOINT, SLEEP_DEEP, SLEEP_REM, SLEEP_AWAKE, SLEEP_NAPS,
         SCREEN_MINUTES, APP_SESSIONS,
         EEG_MINUTES, EEG_USABLE,
         LIFTOFF_HOME_RETURNS, LIFTOFF_LAUNCHES, LIFTOFF_SEARCHES,
@@ -114,7 +129,7 @@ object Signals {
      */
     fun kindOf(key: String, unit: String = "value"): SignalKind = byKey[key] ?: declared[key] ?: when {
         key.startsWith(APP_MINUTES_PREFIX) ->
-            SignalKind(key, key.removePrefix(APP_MINUTES_PREFIX), "min", Category.DEVICE, DailyRollup.SUM)
+            SignalKind(key, key.removePrefix(APP_MINUTES_PREFIX), "min", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
         else -> SignalKind(key, key, unit, Category.OTHER, DailyRollup.SUM)
     }
 
