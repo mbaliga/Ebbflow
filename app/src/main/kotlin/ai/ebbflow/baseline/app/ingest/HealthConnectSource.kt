@@ -16,7 +16,6 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.changes.DeletionChange
 import androidx.health.connect.client.changes.UpsertionChange
-import androidx.health.connect.client.feature.ExperimentalFeatureAvailabilityApi
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
@@ -74,7 +73,6 @@ class HealthConnectSource(private val context: Context) {
         if (status() == Status.AVAILABLE) client.permissionController.getGrantedPermissions() else emptySet()
 
     /** Reading while Ebbflow is closed, and reading further back than a month, where this phone offers them. */
-    @OptIn(ExperimentalFeatureAvailabilityApi::class)
     fun extras(): Set<String> {
         if (status() != Status.AVAILABLE) return emptySet()
         fun has(feature: Int) = client.features.getFeatureStatus(feature) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
