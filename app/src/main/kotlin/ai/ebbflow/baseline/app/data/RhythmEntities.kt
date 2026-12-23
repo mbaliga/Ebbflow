@@ -66,12 +66,11 @@ data class CoverageRow(val src: String, val day: Long)
 @Entity(tableName = "looks")
 data class LookRow(@PrimaryKey val atMs: Long, val sound: String, val dnd: Boolean, val dark: Boolean?, val seen: Boolean)
 
-data class DayTotal(val key: String, val day: Long, val total: Double, val mean: Double, val unit: String)
-data class DayLast(val key: String, val day: Long, val value: Double, val at: Long)
-data class KeySource(val key: String, val src: String, val app: String?, val device: String?, val deviceKind: String?, val day: Long)
-data class KeySrc(val key: String, val src: String, val days: Int)
-
-data class SourceCount(val src: String, val n: Long)
+data class DayTotalRow(val key: String, val day: Long, val total: Double, val mean: Double, val unit: String)
+data class DayLastRow(val key: String, val day: Long, val value: Double, val at: Long)
+data class SeenRow(val key: String, val src: String, val app: String?, val device: String?, val deviceKind: String?, val day: Long)
+data class KeySrcRow(val key: String, val src: String, val days: Int)
+data class SourceCountRow(val src: String, val n: Long)
 
 /** Every Baseline file ever written. Kept: a newer one supersedes, never replaces. */
 @Entity(tableName = "baselines")
@@ -89,124 +88,122 @@ data class LabelRow(
     val label: String,
 )
 
-/** The signals several devices can record at once. The same list as `Resolver.settles`, checked by a test. */
-internal const val BODY = "(`key` IN ('steps','distance','energy.active','hr','hr.resting','hrv.rmssd') OR `key` LIKE 'sleep.%' OR `key` LIKE 'exercise.%')"
-internal const val PLAIN = "retractedAtMs IS NULL AND res != 'PERIOD' AND NOT $BODY AND id NOT IN (SELECT supersedes FROM observations WHERE supersedes IS NOT NULL)"
+/** Small texts by name: rules, choices, and what the person makes. See the core's `Ledger`. */
+@Entity(tableName = "texts")
+data class TextRow(@PrimaryKey val name: String, val text: String)
 
+/** The signals several devices can record at once: the same list as the core's `Resolver.isBody`, checked by a test. */
+internal const val BODY = "(`key` IN ('steps','distance','energy.active','flights','hr','hr.resting','hrv.rmssd','hrv.sdnn','breath.rate','spo2','skin.temp') OR `key` LIKE 'sleep.%' OR `key` LIKE 'exercise.%')"
+internal const val STANDING = "retractedAtMs IS NULL AND id NOT IN (SELECT supersedes FROM observations WHERE supersedes IS NOT NULL)"
+internal const val PLAIN = "$STANDING AND res != 'PERIOD' AND NOT $BODY"
+
+/** Every call blocks: the core's `RecordStore` asks one thing at a time, off the main thread. */
 @Dao
 interface RhythmDao {
     /** The same reading imported twice has the same id, so the first copy is kept. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertAll(rows: List<ObservationRow>): List<Long>
-
-    /** The same, for a restore: it runs as one transaction on one thread, so it must not suspend. */
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    fun insertAllNow(rows: List<ObservationRow>): List<Long>
+    fun insertAll(rows: List<ObservationRow>)
 
     /** For readings a source may serve again with a grown value (an app's current hour): newest wins. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(rows: List<ObservationRow>)
+    fun upsertAll(rows: List<ObservationRow>)
+
+    @Query("UPDATE observations SET retractedAtMs = :atMs, retractedBy = :by WHERE id IN (:ids)")
+    fun retract(ids: List<String>, atMs: Long, by: String)
+
+    @Query("UPDATE observations SET retractedAtMs = :atMs, retractedBy = 'person' WHERE src = :src AND retractedAtMs IS NULL")
+    fun retractSource(src: String, atMs: Long): Int
 
     /** Every reading of whole days, withdrawn ones too. The record is never loaded at once: ask for a month at most. */
     @Query("SELECT * FROM observations WHERE day BETWEEN :from AND :until ORDER BY atMs")
-    suspend fun between(from: Long, until: Long): List<ObservationRow>
+    fun between(from: Long, until: Long): List<ObservationRow>
 
     @Query("SELECT * FROM observations WHERE src = :src AND day BETWEEN :from AND :until")
-    suspend fun ofSource(src: String, from: Long, until: Long): List<ObservationRow>
+    fun ofSource(src: String, from: Long, until: Long): List<ObservationRow>
 
-    /** Readings that several devices may have taken, for settling. Keep the list of keys in step with `Resolver.settles`. */
-    @Query("SELECT * FROM observations WHERE retractedAtMs IS NULL AND $BODY AND day BETWEEN :from AND :until ORDER BY atMs")
-    suspend fun body(from: Long, until: Long): List<ObservationRow>
+    @Query("SELECT id FROM observations WHERE id IN (:ids) AND retractedAtMs IS NOT NULL")
+    fun retractedAmong(ids: List<String>): List<String>
 
-    /** Which source recorded what on which day. */
-    @Query("SELECT `key`, src, app, device, deviceKind, day FROM observations WHERE retractedAtMs IS NULL AND $BODY AND day BETWEEN :from AND :until GROUP BY `key`, src, app, device, deviceKind, day")
-    suspend fun bodySources(from: Long, until: Long): List<KeySource>
+    @Query("SELECT * FROM observations WHERE $STANDING AND $BODY AND day BETWEEN :from AND :until ORDER BY atMs")
+    fun body(from: Long, until: Long): List<ObservationRow>
 
-    @Query("SELECT DISTINCT day FROM observations WHERE $BODY ORDER BY day")
-    suspend fun bodyDays(): List<Long>
+    @Query("SELECT DISTINCT `key`, src, app, device, deviceKind, day FROM observations WHERE $STANDING AND $BODY AND day BETWEEN :from AND :until")
+    fun bodySeen(from: Long, until: Long): List<SeenRow>
+
+    @Query("SELECT DISTINCT day FROM observations WHERE $STANDING AND $BODY ORDER BY day")
+    fun bodyDays(): List<Long>
 
     /** Day totals of the signals only one source can tell. Added up here, so a long record costs days and not readings. */
     @Query("SELECT `key`, day, SUM(value) AS total, AVG(value) AS mean, MIN(unit) AS unit FROM observations WHERE $PLAIN GROUP BY `key`, day")
-    suspend fun plainDays(): List<DayTotal>
+    fun plainDays(): List<DayTotalRow>
 
     /** SQLite takes the other columns from the row that holds the maximum. */
     @Query("SELECT `key`, day, value, MAX(atMs) AS at FROM observations WHERE $PLAIN AND `key` IN (:keys) GROUP BY `key`, day")
-    suspend fun plainLast(keys: List<String>): List<DayLast>
+    fun plainLast(keys: List<String>): List<DayLastRow>
 
     @Query("SELECT `key`, src, COUNT(DISTINCT day) AS days FROM observations WHERE $PLAIN GROUP BY `key`, src")
-    suspend fun plainSources(): List<KeySrc>
+    fun plainSources(): List<KeySrcRow>
 
     @Query("SELECT * FROM observations WHERE $PLAIN AND `key` IN (:keys) AND day BETWEEN :from AND :until")
-    suspend fun plainReadings(keys: List<String>, from: Long, until: Long): List<ObservationRow>
+    fun plainReadings(keys: List<String>, from: Long, until: Long): List<ObservationRow>
 
     @Query("SELECT MIN(day) FROM observations")
-    suspend fun firstDay(): Long?
+    fun firstDay(): Long?
 
     @Query("SELECT MAX(day) FROM observations")
-    suspend fun lastDay(): Long?
-
-    @Query("SELECT id FROM observations WHERE id IN (:ids) AND retractedAtMs IS NOT NULL")
-    suspend fun retractedAmong(ids: List<String>): List<String>
+    fun lastDay(): Long?
 
     @Query("SELECT src, COUNT(*) AS n FROM observations WHERE retractedAtMs IS NULL GROUP BY src")
-    suspend fun countsBySource(): List<SourceCount>
+    fun counts(): List<SourceCountRow>
 
     @Query("SELECT COUNT(*) FROM observations WHERE retractedAtMs IS NULL")
-    suspend fun activeCount(): Long
+    fun activeCount(): Long
 
     @Query("SELECT MAX(atMs) FROM observations WHERE src = :src")
-    suspend fun latestAt(src: String): Long?
-
-    @Query("UPDATE observations SET retractedAtMs = :atMs, retractedBy = 'person' WHERE src = :src AND retractedAtMs IS NULL")
-    suspend fun retractSource(src: String, atMs: Long): Int
-
-    @Query("UPDATE observations SET retractedAtMs = :atMs, retractedBy = 'source' WHERE id IN (:ids)")
-    suspend fun retractGone(ids: List<String>, atMs: Long)
-
-    /**
-     * Android's day totals of app use stand in for days before the hour by hour log began. A restored record can
-     * hold the hours of such a day; the total then gives way to them, so the day is not counted twice.
-     */
-    @Query("UPDATE observations SET retractedAtMs = :nowMs, retractedBy = 'source' WHERE src = :daily AND retractedAtMs IS NULL " +
-        "AND day IN (SELECT DISTINCT day FROM observations WHERE src = :hourly AND retractedAtMs IS NULL)")
-    suspend fun preferHours(daily: String, hourly: String, nowMs: Long): Int
+    fun latestAt(src: String): Long?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun putResolved(rows: List<ResolvedRow>)
+    fun putResolved(rows: List<ResolvedRow>)
 
-    @Query("DELETE FROM resolved WHERE day BETWEEN :from AND :until")
-    suspend fun clearResolved(from: Long, until: Long)
+    @Query("DELETE FROM resolved WHERE day IN (:days)")
+    fun clearResolved(days: List<Long>)
 
     @Query("SELECT * FROM resolved")
-    suspend fun resolved(): List<ResolvedRow>
+    fun resolved(): List<ResolvedRow>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun cover(rows: List<CoverageRow>)
+    fun cover(rows: List<CoverageRow>)
 
     @Query("SELECT * FROM coverage")
-    suspend fun coverage(): List<CoverageRow>
+    fun coverage(): List<CoverageRow>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun addLook(row: LookRow)
+    fun addLook(row: LookRow)
 
     @Query("SELECT * FROM looks WHERE atMs >= :from ORDER BY atMs")
-    suspend fun looks(from: Long): List<LookRow>
+    fun looks(from: Long): List<LookRow>
 
     @Query("DELETE FROM looks WHERE atMs < :before")
-    suspend fun dropLooks(before: Long)
+    fun dropLooks(before: Long)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertBaseline(row: BaselineRow)
-
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    fun insertBaselineNow(row: BaselineRow)
+    fun insertBaseline(row: BaselineRow)
 
     @Query("SELECT * FROM baselines ORDER BY untilDate DESC, createdAtMs DESC")
-    suspend fun baselines(): List<BaselineRow>
+    fun baselines(): List<BaselineRow>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertLabels(rows: List<LabelRow>)
+    fun upsertLabels(rows: List<LabelRow>)
 
     @Query("SELECT * FROM labels")
-    suspend fun labels(): List<LabelRow>
+    fun labels(): List<LabelRow>
+
+    @Query("SELECT text FROM texts WHERE name = :name")
+    fun text(name: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun putText(row: TextRow)
+
+    @Query("DELETE FROM texts WHERE name = :name")
+    fun dropText(name: String)
 }

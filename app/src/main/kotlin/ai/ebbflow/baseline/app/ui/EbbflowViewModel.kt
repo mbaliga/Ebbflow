@@ -1,0 +1,152 @@
+package ai.ebbflow.baseline.app.ui
+
+import ai.ebbflow.baseline.app.ingest.HealthConnectSource
+import ai.ebbflow.baseline.app.rhythm.Backup
+import ai.ebbflow.baseline.app.rhythm.Reminders
+import ai.ebbflow.baseline.app.rhythm.RhythmRepository
+import ai.ebbflow.baseline.app.rhythm.RhythmState
+import ai.ebbflow.baseline.app.rhythm.Shared
+import ai.ebbflow.baseline.app.rhythm.SourceIds
+import ai.ebbflow.rhythm.Age
+import ai.ebbflow.rhythm.Habit
+import ai.ebbflow.rhythm.HabitHow
+import ai.ebbflow.rhythm.Mine
+import ai.ebbflow.rhythm.NotARecord
+import ai.ebbflow.rhythm.Say
+import ai.ebbflow.rhythm.SourceRules
+import ai.ebbflow.rhythm.localTime
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+
+/** A few words after something was done, and how to take it back. */
+class Told(val text: String, val undo: (suspend () -> Unit)? = null)
+
+/** Holds where the person is and turns the repository's state into what the screens read. */
+class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
+    val repo = RhythmRepository.get(app)
+    private val backups = Backup(app)
+
+    val room = MutableStateFlow(Room.TODAY)
+    val pages = MutableStateFlow<List<Place>>(emptyList())
+    val evening = MutableStateFlow(false)
+    val told = MutableStateFlow<Told?>(null)
+
+    private val busy = MutableStateFlow(false)
+    private val incoming = MutableStateFlow<Incoming?>(null)
+    /** Bumped when something outside the record changed: a permission, a backup, an app that was installed. */
+    private val turn = MutableStateFlow(0)
+    private var picked: Pair<Uri, CharArray?>? = null
+
+    val scene: StateFlow<Scene> = combine(repo.state, busy, incoming, turn) { s, b, i, _ -> scene(s, b, i) }.stateIn(viewModelScope, SharingStarted.Eagerly, scene(repo.state.value, false, null))
+
+    init { run { repo.redraw(); repo.sync() } }
+
+    private fun run(what: suspend CoroutineScope.() -> Unit) { viewModelScope.launch(block = what) }
+    fun say(text: String?, undo: (suspend () -> Unit)? = null) { told.value = text?.let { Told(it, undo) } }
+    fun undo() { val t = told.value; told.value = null; t?.undo?.let { u -> run { u() } } }
+
+    fun go(to: Place) { told.value = null; pages.value += to }
+    fun back() { pages.value = pages.value.dropLast(1) }
+    fun home(to: Room = Room.TODAY) { pages.value = emptyList(); room.value = to }
+
+    fun start() = run { repo.start() }
+    fun refresh() = run { repo.refreshSources(); turn.value++ }
+    fun sync() = run { repo.sync(); turn.value++ }
+    fun samples(on: Boolean) = run { if (on) repo.enterSample() else { repo.leaveSample(); repo.sync() }; home() }
+
+    fun change(say: String?, by: (Mine) -> Mine) = run { val was = repo.change(by); if (say != null) say(say) { repo.change { was } } }
+    fun log(h: Habit, day: LocalDate, value: Double?) = run { val o = repo.log(h, day, value); if (h.how == HabitHow.AMOUNT) say(Say.size(h.key, o.value)) { repo.takeBack(o) } }
+    fun unlog(h: Habit, day: LocalDate) = run { val gone = repo.unlog(h, day); if (h.how != HabitHow.DONE) say("Cleared") { repo.putBack(gone) } }
+    fun rules(r: SourceRules) = run { val was = repo.state.value.a?.rules ?: SourceRules(); repo.setRules(r); say("Settled again") { repo.setRules(was) } }
+    fun select(key: String, on: Boolean) = run { repo.select(key, on) }
+    fun stop(id: String) = run { repo.withdraw(id); turn.value++; say("Stopped") }
+    fun reconnect(id: String) = run { repo.reconnect(id); turn.value++ }
+    fun watchPhone() = run { repo.watchPhone(); turn.value++ }
+
+    // Files.
+
+    private val files get() = getApplication<Application>().contentResolver
+
+    fun export(uri: Uri) = run {
+        val ok = runCatching { withContext(Dispatchers.IO) { files.openOutputStream(uri)!! }.use { repo.writeRecord(it) } }.isSuccess
+        say(if (ok) "Saved" else "Couldn't write there")
+    }
+
+    fun saveNormal(uri: Uri) = run {
+        val text = repo.state.value.a?.snapshot?.baseline?.toJson() ?: return@run
+        val ok = runCatching { withContext(Dispatchers.IO) { files.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } } }.isSuccess
+        say(if (ok) "Saved" else "Couldn't write there")
+    }
+
+    private fun backing(what: suspend () -> Boolean) = run { busy.value = true; val ok = runCatching { what() }.getOrDefault(false); busy.value = false; turn.value++; say(if (ok) "Backed up" else "Not written") }
+    fun backupStart(folder: Uri, pass: String) = backing { backups.start(folder, pass.toCharArray()) }
+    fun backupNow() = backing { backups.run() }
+    fun backupStop() { backups.stop(); turn.value++; say("Off. Your files stay.") }
+
+    fun restoreFrom(uri: Uri) { picked = uri to null; look() }
+    fun restoreUnlock(pass: String) { picked = picked?.copy(second = pass.toCharArray()); look() }
+    fun restoreCancel() { picked = null; incoming.value = null }
+
+    private fun open(uri: Uri) = files.openInputStream(uri) ?: throw NotARecord("Couldn't open that file")
+
+    private fun look() = run {
+        val (uri, pass) = picked ?: return@run; incoming.value = Incoming.Working
+        runCatching { repo.check({ open(uri) }, pass) }.onSuccess { s ->
+            val zone = TimeZone.currentSystemDefault(); fun day(ms: Long) = localTime(ms, zone).date
+            incoming.value = Incoming.Found(s.readings, s.firstMs?.let { f -> s.lastMs?.let { l -> Say.days(day(f), day(l), day(System.currentTimeMillis())) } } ?: "", s.baselines)
+        }.onFailure(::trouble)
+    }
+
+    fun restoreGo() = run {
+        val (uri, pass) = picked ?: return@run; incoming.value = Incoming.Working
+        runCatching { repo.restore({ open(uri) }, pass) }.onSuccess { restoreCancel(); home(); say("Restored"); repo.sync() }.onFailure(::trouble)
+    }
+
+    private fun trouble(e: Throwable) {
+        incoming.value = when (e) { is RhythmRepository.Locked -> Incoming.Locked(false); is Age.WrongPassphrase -> Incoming.Locked(true); else -> null }
+        if (incoming.value == null) { picked = null; say(if (e is NotARecord || e is Age.Damaged) e.message ?: "Couldn't read it" else "Couldn't read it") }
+    }
+
+    fun deleteAll() = run { repo.deleteEverything(); turn.value++; home() }
+
+    // What the screens read.
+
+    private fun scene(s: RhythmState, busy: Boolean, incoming: Incoming?): Scene {
+        val app = getApplication<Application>(); val src = s.sources; val b = backups.status()
+        return Scene(s.a, s.habits, s.firstLook, s.names::of, s.names::kindOf, s.names.devices.sorted(), rows(src), extras(src), s.undecided(),
+            BackupRow(b.on, b.folder, b.lastMs?.let { ms -> localTime(ms, TimeZone.currentSystemDefault()).let { t -> Say.near(t.date, s.a?.today ?: t.date) + " " + Say.clock(t.hour * 60 + t.minute) } }, b.problem, busy),
+            incoming, s.started, s.sample, s.syncing, Reminders.allowed(app), RhythmRepository.VERSION, Shared.readers(app))
+    }
+
+    private fun rows(s: RhythmState.Sources): List<SourceRow> = buildList {
+        fun state(id: String, allowed: Boolean) = if (id in s.off) SourceRow.State.STOPPED else if (allowed) SourceRow.State.ON else SourceRow.State.OFF
+        fun n(id: String) = s.counts[id] ?: 0L
+        add(SourceRow(SourceIds.HEALTH, "Health Connect", if (s.healthConnect == HealthConnectSource.Status.UNAVAILABLE) SourceRow.State.MISSING else state(SourceIds.HEALTH, s.health.any { it in HealthConnectSource.PERMISSIONS || it in HealthConnectSource.MORE }), n(SourceIds.HEALTH),
+            when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; s.healthOn || n(SourceIds.HEALTH) > 0 -> null; else -> "Sleep, steps, heart, workouts" }))
+        add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { !s.usageOn && n(SourceIds.USAGE) == 0L }))
+        add(SourceRow(SourceIds.PHONE, "Phone state", state(SourceIds.PHONE, repo.watchesPhone()), n(SourceIds.PHONE), "Sound, Do Not Disturb, theme".takeIf { n(SourceIds.PHONE) == 0L }))
+        s.feeds.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L)) }
+    }
+
+    private fun extras(s: RhythmState.Sources): List<SourceRow> = if (!s.healthOn) emptyList() else buildList {
+        fun add(id: String, label: String, on: Boolean, hint: String? = null) { if (!on) add(SourceRow(id, label, SourceRow.State.OFF, hint = hint)) }
+        add(MORE, "Water, breathing, oxygen", s.health.any { it in HealthConnectSource.MORE }, "And floors, skin, caffeine, calm")
+        if (HealthConnectSource.HISTORY in s.extras) add(HISTORY, "Older than a month", HealthConnectSource.HISTORY in s.health, "Up to two years")
+        if (HealthConnectSource.IN_BACKGROUND in s.extras) add(CLOSED, "While Ebbflow is closed", HealthConnectSource.IN_BACKGROUND in s.health)
+    }
+
+    companion object { const val MORE = "hc:more"; const val HISTORY = "hc:history"; const val CLOSED = "hc:closed" }
+}

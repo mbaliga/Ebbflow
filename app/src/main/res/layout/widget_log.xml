@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="16dp" android:background="@drawable/widget_ground" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+    <TextView android:id="@+id/headline" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center_vertical" android:maxLines="2" android:ellipsize="end" android:fontFamily="sans-serif-light" android:textColor="?android:attr/textColorPrimary" android:textSize="20sp" />
+    <LinearLayout android:id="@+id/row0" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone" android:background="?android:attr/selectableItemBackground">
+        <ImageView android:id="@+id/cell0" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_cell_open" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/name0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" android:textColor="?android:attr/textColorPrimary" android:textSize="15sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row1" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone" android:background="?android:attr/selectableItemBackground">
+        <ImageView android:id="@+id/cell1" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_cell_open" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/name1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" android:textColor="?android:attr/textColorPrimary" android:textSize="15sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row2" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone" android:background="?android:attr/selectableItemBackground">
+        <ImageView android:id="@+id/cell2" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_cell_open" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/name2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" android:textColor="?android:attr/textColorPrimary" android:textSize="15sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row3" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone" android:background="?android:attr/selectableItemBackground">
+        <ImageView android:id="@+id/cell3" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_cell_open" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/name3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" android:textColor="?android:attr/textColorPrimary" android:textSize="15sp" />
+    </LinearLayout>
+</LinearLayout>
