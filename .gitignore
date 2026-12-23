@@ -43,4 +43,4 @@ ios/Ebbflow.xcodeproj/
 ios/**/Info.plist
 ios/**/*.entitlements
 ios/DerivedData/
-ios/journey/
+ios/pictures/

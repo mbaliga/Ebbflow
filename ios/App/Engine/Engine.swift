@@ -101,7 +101,7 @@ actor Engine {
         let name = "hk.back.\(t.id)"
         guard let text = record.note(name: name), let ms = Int64(text) else { return }
         var until = Date(ms: ms), bare = 0
-        while bare < 6, until > .now.addingTimeInterval(-3650 * Self.day) {
+        while until > .now.addingTimeInterval(-3650 * Self.day) && bare < 6 {
             try Task.checkCancellation()
             let from = start(until.addingTimeInterval(-61 * Self.day), t)
             bare = try await read(t, from: from, until: until, record) == 0 ? bare + 1 : 0

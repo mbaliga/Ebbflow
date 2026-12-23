@@ -21,16 +21,11 @@ concurrency:
 jobs:
   iphone:
     if: github.event.repository.private == false && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/ebbflow-ios'))
-    # Two kinds of Mac, because at busy hours one of them may not come at all. The first to fail stops the other.
-    strategy:
-      matrix:
-        include:
-          - { mac: macos-26, xcode: 26.4.1 }
-          - { mac: macos-15, xcode: "26.3" }
-    runs-on: ${{ matrix.mac }}
+    # GitHub often has no macos-26 to lend; macos-15 carries Xcode 26 too.
+    runs-on: macos-15
     timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,7 +39,7 @@ jobs:
           path: |
             ~/.konan
             ~/.gradle/caches
-          key: konan-2.4.21-${{ matrix.mac }}-${{ hashFiles('ios/core/*.kts') }}
+          key: konan-2.4.21-${{ hashFiles('ios/core/*.kts') }}
       - name: XcodeGen
         run: brew install --quiet xcodegen
       - name: Engine and project
@@ -57,8 +52,8 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: |
-          [ -d ios/journey ] || exit 0
-          cd ios/journey
+          [ -d ios/pictures ] || exit 0
+          cd ios/pictures
           printf "iPhone journey for %s, run %s.\n" "${{ github.sha }}" "${{ github.run_number }}" > README.md
           git init -q -b ci/ios-journey
           git config user.name "github-actions[bot]"

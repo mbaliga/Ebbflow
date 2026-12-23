@@ -20,7 +20,7 @@ ios/scripts/build.sh
 open ios/Ebbflow.xcodeproj
 ```
 
-`ios/scripts/journey.sh` runs the tests in a simulator and leaves the pictures in `ios/journey/screens`.
+`ios/scripts/journey.sh` runs the tests in a simulator and leaves the pictures in `ios/pictures/screens`.
 GitHub does the same on each push and puts the pictures on the branch `ci/ios-journey`.
 
 ## What an iPhone does not tell
