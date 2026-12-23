@@ -296,6 +296,7 @@ class RhythmRepository private constructor(private val context: Context) {
         if (last == 0L) {
             val older = usage.readDailyBefore(since.minus(Duration.ofDays(30)), since)
             store(older.observations, older.labels)
+            dao.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC, now.toEpochMilli())
         }
         val recent = usage.read(since, hourNow)
         if (!recent.read) return false
@@ -581,6 +582,9 @@ class RhythmRepository private constructor(private val context: Context) {
                     if (!prefs.contains(K_RULES)) s.rules?.let { putString(K_RULES, JSON.encodeToString(SourceRules.serializer(), it)) }
                 }.apply()
             }
+            // A beta record names the app and not the device. Reading the last month again replaces those rows.
+            prefs.edit().apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_MARK + it.name) } }.apply()
+            dao.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC, System.currentTimeMillis())
             settleAll(); analyse()
             summary
         }

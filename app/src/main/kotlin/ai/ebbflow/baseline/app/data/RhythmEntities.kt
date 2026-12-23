@@ -163,6 +163,14 @@ interface RhythmDao {
     @Query("UPDATE observations SET retractedAtMs = :atMs, retractedBy = 'source' WHERE id IN (:ids)")
     suspend fun retractGone(ids: List<String>, atMs: Long)
 
+    /**
+     * Android's day totals of app use stand in for days before the hour by hour log began. A restored record can
+     * hold the hours of such a day; the total then gives way to them, so the day is not counted twice.
+     */
+    @Query("UPDATE observations SET retractedAtMs = :nowMs, retractedBy = 'source' WHERE src = :daily AND retractedAtMs IS NULL " +
+        "AND day IN (SELECT DISTINCT day FROM observations WHERE src = :hourly AND retractedAtMs IS NULL)")
+    suspend fun preferHours(daily: String, hourly: String, nowMs: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putResolved(rows: List<ResolvedRow>)
 

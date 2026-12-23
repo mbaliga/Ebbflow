@@ -67,7 +67,7 @@ class RhythmViewModel(app: Application) : AndroidViewModel(app) {
     private fun restore(uri: Uri, pass: CharArray?) { viewModelScope.launch {
         _restoring.value = Restoring.Working
         runCatching { repo.restore({ open(uri) }, pass) }
-            .onSuccess { _restoring.value = null; _message.value = "Your record was restored: ${plural(it.readings, "reading")}." }
+            .onSuccess { _restoring.value = null; _message.value = "Your record was restored: ${plural(it.readings, "reading")}."; repo.sync() }
             .onFailure { trouble(it, uri) }
     } }
 
