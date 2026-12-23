@@ -70,12 +70,12 @@ struct HealthReader {
         case .flow:
             return .readings(try await all(.categorySample(type: HKCategoryType(.menstrualFlow), predicate: when)).compactMap { s in
                 guard let v = Self.flow(s.value) else { return nil }
-                return Reading(key: t.key, at: s.startDate, until: nil, value: v, unit: "level", kind: .day, origin: Self.origin(s), zone: Self.zone(s))
+                return Reading(key: t.key, at: s.startDate, until: nil, value: v, unit: t.unit, kind: .day, origin: Self.origin(s), zone: Self.zone(s))
             })
         case .mood:
             return .readings(try await all(.stateOfMind(when)).map { s in
                 // Health runs from -1 to 1, Ebbflow from 1 to 5.
-                Reading(key: t.key, at: s.startDate, until: nil, value: (s.valence + 1) * 2 + 1, unit: "level", origin: Self.origin(s), zone: Self.zone(s), algo: "hk-valence/1")
+                Reading(key: t.key, at: s.startDate, until: nil, value: (s.valence + 1) * 2 + 1, unit: t.unit, origin: Self.origin(s), zone: Self.zone(s), algo: "hk-valence/1")
             })
         case .heart:
             return .readings(Self.quarters(try await all(.quantitySample(type: HKQuantityType(.heartRate), predicate: when)).map { plain($0, t) }, mean: true))
@@ -86,7 +86,7 @@ struct HealthReader {
     }
 
     private func plain(_ s: HKQuantitySample, _ t: HealthTypes) -> Reading {
-        Reading(key: t.key, at: s.startDate, until: s.endDate > s.startDate ? s.endDate : nil, value: s.quantity.doubleValue(for: t.hkUnit), unit: t.unit,
+        Reading(key: t.key, at: s.startDate, until: s.endDate > s.startDate ? s.endDate : nil, value: s.quantity.doubleValue(for: t.hkUnit) * (t.unit == "%" ? 100 : 1), unit: t.unit,
                 kind: t.shape == .once ? .session : .sample, origin: Self.origin(s), zone: Self.zone(s))
     }
 
@@ -118,20 +118,23 @@ extension HealthReader {
 
     /// Kept apart from HealthKit's own classes so every case can be tested.
     static func origin(app: String, source: String, product: String?, maker: String?, model: String?, name: String?, hardware: String?, byHand: Bool) -> Origin {
-        if byHand { return Origin(app: app, device: "By hand", kind: "other") }
+        if byHand { return Origin(app: app, appName: appName(app, source), device: "By hand", kind: "other") }
         // Apple adds an id of its own after com.apple.health for each watch and phone. The app is one and the same.
         let apple = app.hasPrefix("com.apple.")
         let via = app.hasPrefix("com.apple.health.") ? "com.apple.health" : app
         let code = hardware?.contains(",") == true ? hardware! : product ?? ""
-        if apple, code.hasPrefix("Watch") { return Origin(app: via, device: watchName(code), kind: "watch") }
-        if apple, code.hasPrefix("iPhone") { return Origin(app: via, device: "iPhone " + code.dropFirst(6), kind: "phone") }
+        if apple, code.hasPrefix("Watch") { return Origin(app: via, appName: appName(app, source), device: watchName(code), kind: "watch") }
+        if apple, code.hasPrefix("iPhone") { return Origin(app: via, appName: appName(app, source), device: "iPhone " + code.dropFirst(6), kind: "phone") }
 
         let brand = (maker ?? "").trimmingCharacters(in: .whitespaces), part = (model ?? name ?? "").trimmingCharacters(in: .whitespaces)
         var said = part.lowercased().hasPrefix(brand.lowercased()) ? part : "\(brand) \(part)"
         said = said.trimmingCharacters(in: .whitespaces)
-        if said.isEmpty { said = source }
-        return Origin(app: via, device: String(said.prefix(80)), kind: kind("\(said) \(source) \(app)".lowercased()))
+        if said.isEmpty { said = apple ? "Health" : source }
+        return Origin(app: via, appName: appName(app, source), device: String(said.prefix(80)), kind: kind("\(said) \(source) \(app)".lowercased()))
     }
+
+    /// Apple calls its own sources after the person ("Sam's iPhone"), so those are just Health.
+    private static func appName(_ app: String, _ source: String) -> String { app.hasPrefix("com.apple.") ? "Health" : String(source.prefix(60)) }
 
     /// Health has no field for what kind of thing took a reading, so its name has to tell.
     static func kind(_ words: String) -> String {

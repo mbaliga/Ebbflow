@@ -26,6 +26,8 @@ enum FocusLog {
         return out
     }
 
+    static func empty() { try? FileManager.default.removeItem(at: folder) }
+
     /// Drops what is safely in the record, but keeps the last event before `date`: it says whether a Focus was on then.
     static func forget(before date: Date) {
         let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }

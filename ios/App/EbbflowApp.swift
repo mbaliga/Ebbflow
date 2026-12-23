@@ -33,7 +33,7 @@ enum Background {
 
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: refresh, using: nil) { t in run(t) { await AppModel.shared.sync() } }
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: backup, using: nil) { t in run(t) { await AppModel.shared.backUpIfDue() } }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: backup, using: nil) { t in run(t) { await AppModel.shared.sync() } }
     }
 
     private static func run(_ task: BGTask, _ work: @escaping @Sendable () async -> Void) {

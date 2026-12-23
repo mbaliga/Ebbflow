@@ -85,6 +85,7 @@ extension GraphicsContext {
 
 struct Swatch: View {
     let texture: Texture
+    init(_ i: Int) { texture = .of(i) }
     var body: some View {
         Canvas { c, size in c.texture(texture, in: Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3), color: Look.ink) }
             .frame(width: 22, height: 14).accessibilityHidden(true)

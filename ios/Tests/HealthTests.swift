@@ -49,8 +49,24 @@ final class HealthTests: XCTestCase {
 
     func testEveryHealthTypeResolves() { for h in HealthTypes.all { XCTAssertNotNil(h.sampleType); if case .amount = h.shape { XCTAssertTrue(HKQuantityType(.init(rawValue: h.id)).is(compatibleWith: h.hkUnit), h.name) } } }
 
-    func testCellsShareTheWholeSphere() {
-        let tissue = Tissue(cells: (0..<24).map { Cell(id: "\($0)", label: "", family: .allCases[$0 % 8], weight: 1) })
-        XCTAssertTrue(tissue.cells.allSatisfy { $0.wall.count >= 3 })
+    /// The engine and the app must agree on every name in every picture.
+    func testEveryPictureOfTheSampleCanBeRead() async throws {
+        let e = Engine(); await e.enterSample()
+        let t: TodayView? = await e.ask { $0.today(day: 0, like: -1) }; XCTAssertGreaterThan(t?.rows.count ?? 0, 5); XCTAssertEqual(t?.sample, true)
+        let m: MeasureView? = await e.ask { $0.measure(key: "sleep.minutes", day: 0, like: -1) }; XCTAssertEqual(m?.hours.count, 24)
+        let w: WeeksView? = await e.ask { $0.weeks() }; XCTAssertEqual(w?.traces.first?.days.count, 84)
+        let y: YearView? = await e.ask { $0.year(key: "steps", weekday: 0) }; XCTAssertEqual(y?.week.count, 7)
+        let h: HabitsView? = await e.ask { $0.habits() }; XCTAssertEqual(h?.tests.count, 1)
+        let g: LifeGraph? = await e.ask { $0.graph() }; XCTAssertEqual(g?.nodes.count, g?.map.cells.count)
+        let s: LifeGraph? = await e.ask { $0.sourceGraph() }; XCTAssertNotNil(s)
+        let l: [LinkView]? = await e.ask { $0.links() }; let first = try XCTUnwrap(l?.first)
+        let p: LinkPicture? = await e.ask { $0.link(x: first.a, y: first.b, lag: Int32(first.lag)) }; XCTAssertGreaterThan(p?.dots.count ?? 0, 27)
+        let d: DayPicture? = await e.ask { $0.day(day: 0, key: "steps") }; XCTAssertEqual(d?.devices.count, 2)
+        let set: SettingsPicture? = await e.ask { $0.settings() }; XCTAssertEqual(set?.devices.count, 3)
+        let r: RulePicture? = await e.ask { $0.rule(key: "steps") }; XCTAssertEqual(r?.devices.count, 2)
+        let plan: TestPlan? = await e.ask { $0.plan() }; XCTAssertEqual(plan?.lengths, [28, 42, 56])
+        let re: [Reminder]? = await e.ask { $0.reminders() }; XCTAssertNotNil(re)
     }
+
+    func testDaysCrossToTheEngineAndBack() { for back in [0, 1, 40, 400] { let d = Calendar.current.startOfDay(for: .now.addingTimeInterval(Double(-back) * 86_400)); XCTAssertEqual(d.epochDay.date, d) } }
 }

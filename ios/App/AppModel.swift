@@ -3,7 +3,7 @@ import Observation
 import UIKit
 import WidgetKit
 
-/// What the screens watch. All work happens in `Engine`, off the main thread; this holds the answers.
+/// What every screen shares. The engine works off the main thread; each screen asks it for its own picture.
 @MainActor @Observable
 final class AppModel {
     static let shared = AppModel()
@@ -11,68 +11,65 @@ final class AppModel {
     private(set) var ready = false
     private(set) var started = UserDefaults.standard.bool(forKey: "started")
     private(set) var sample = false
+    private(set) var empty = true
     /// Goes up whenever the record changed, so an open screen asks again.
     private(set) var turn = 0
-
-    private(set) var today: TodayPicture?
-    private(set) var habits: [HabitPicture] = []
-    private(set) var months: [TissuePicture] = []
-    private(set) var trials: [TrialPicture] = []
-    private(set) var settledKeys: [String] = ["steps"]
-    private(set) var labels: [String: String] = [:]
-    private(set) var signals: [SignalChoice] = []
-    private(set) var normals: [NormalLine] = []
-    private(set) var normalWindow = ""
-    private(set) var normalFiles: [NormalFile] = []
-    private(set) var devices: [DeviceShare] = []
-    private(set) var mainDevice: String?
-    private(set) var ruled: Set<String> = []
-    private(set) var leaders: [String: String] = [:]
-    private(set) var dayKind: DayKind = .ordinary
-    private(set) var quick: [Glance.Quick] = []
-    private(set) var scales: [Scale] = []
+    private(set) var syncing = false
     private(set) var healthAsked = UserDefaults.standard.bool(forKey: "health")
     private(set) var healthSince: Date?
-    private(set) var lastSync: Date?
-    private(set) var backup = BackupState()
+    private(set) var lastSync = UserDefaults.standard.object(forKey: "synced") as? Date
+    private(set) var backup = Backup.state
+    /// What was just done, while it can still be undone.
+    private(set) var undoable: String?
 
-    let activities = ["running", "walking", "cycling", "swimming", "strength", "any"]
     private let engine = Engine.shared
-    private var syncing: Task<Void, Never>?
+    private var running: Task<Void, Never>?
+    private var fading: Task<Void, Never>?
 
     // MARK: Opening and syncing
 
     func open() async {
-        await engine.open()
+        guard !ready else { return }
+        ready = await engine.open()
         await show()
-        ready = true
-        if let play = ProcessInfo.processInfo.environment["EBBFLOW_JOURNEY"] { await journey(play) }
+        #if DEBUG
+        switch ProcessInfo.processInfo.environment["EBBFLOW_JOURNEY"] {
+        case "health": try? await Fixtures.fillHealth(); await connectHealth()
+        case "sample": await enterSample()
+        default: break
+        }
+        #endif
     }
 
-    func listen() { if healthAsked { Task.detached { await Engine.shared.listen { await AppModel.shared.sync() } } } }
+    func listen() { if healthAsked { Task { await engine.listen { await AppModel.shared.sync() } } } }
 
     /// One sync at a time; asking again while one runs waits for that one.
     func sync() async {
+        if !ready { ready = await engine.open() }
         guard started, ready else { return }
-        if let s = syncing { return await s.value }
-        let job = Task { [engine] in await engine.sync(health: healthAsked); await show() }
-        syncing = job
+        if let r = running { return await r.value }
+        let health = healthAsked, sensitive = Set(UserDefaults.standard.stringArray(forKey: "sensitive") ?? [])
+        let job = Task {
+            await engine.sync(health: health, open: sensitive) { await AppModel.shared.show() }
+            await engine.backUp(always: false)
+        }
+        running = job; syncing = true
         await job.value
-        syncing = nil
+        running = nil; syncing = false
+        lastSync = .now; UserDefaults.standard.set(lastSync, forKey: "synced")
+        if healthAsked { healthSince = await engine.firstAllowed() }
+        await show()
     }
 
     private func show() async {
-        let s = await engine.state()
-        sample = s.sample; today = s.today; habits = s.habits; months = s.months; trials = s.trials
-        settledKeys = s.settledKeys.isEmpty ? ["steps"] : s.settledKeys
-        labels = s.labels; signals = s.signals; normals = s.normals; normalWindow = s.normalWindow; normalFiles = s.normalFiles
-        devices = s.devices; mainDevice = s.mainDevice; ruled = s.ruled; leaders = s.leaders; dayKind = s.dayKind
-        quick = s.quick; scales = s.scales; lastSync = s.lastSync; healthSince = s.healthSince; backup = s.backup
+        sample = await engine.sample; empty = await engine.empty; backup = Backup.state
         turn += 1
-        if !s.sample { s.glance?.write(); WidgetCenter.shared.reloadAllTimelines(); EbbflowShortcuts.updateAppShortcutParameters() }
+        if !sample {
+            await Glance.make(engine)?.write()
+            WidgetCenter.shared.reloadAllTimelines(); EbbflowShortcuts.updateAppShortcutParameters()
+            await Reminders.plan(engine.ask { $0.reminders() } ?? [])
+        }
     }
-
-    private func change(_ work: @escaping @Sendable (Engine) async -> Void) async { await work(engine); await show() }
 
     private func begin() { started = true; UserDefaults.standard.set(true, forKey: "started") }
 
@@ -81,100 +78,85 @@ final class AppModel {
         do { try await engine.askHealth() } catch { return }
         healthAsked = true; UserDefaults.standard.set(true, forKey: "health")
         begin(); listen()
-        if sample { await leaveSample() }
+        await engine.leaveSample()
         await sync()
     }
 
-    func withdrawHealth() async { healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await change { await $0.withdraw("health") } }
-    func enterSample() async { begin(); await change { await $0.enterSample() } }
-    func leaveSample() async { await change { await $0.leaveSample() }; if healthAsked { await sync() } }
+    func enterSample() async { await engine.enterSample(); begin(); await show() }
+    func leaveSample() async { await engine.leaveSample(); await show(); if healthAsked { await sync() } }
 
-    // MARK: Words
+    // MARK: Asking and telling
 
-    func label(_ key: String) -> String { labels[key] ?? key.capitalized }
-    func say(_ v: Double, _ key: String) -> String { Say.value(v, unit: Engine.unit(key)) }
-    func isLevel(_ key: String) -> Bool { Engine.isLevel(key) }
+    func ask<T: Decodable & Sendable>(_ read: @escaping @Sendable (Book) -> String?) async -> T? { await engine.ask(read) }
 
-    // MARK: Pictures asked for by a screen
+    /// A few of the engine's own words.
+    func words(_ read: @escaping @Sendable (Book) -> String?) async -> String? { await engine.words(read) }
 
-    func lanes(day: Date, key: String) async -> LanesPicture? { await engine.lanes(day: day, key: key) }
-    func signal(_ key: String) async -> SignalPicture? { await engine.signal(key) }
-    func link(_ id: String) async -> LinkPicture? { await engine.link(id) }
-    func plan(_ link: String) async -> TrialPlan? { await engine.plan(link) }
-    func recorders(key: String, from: Int64, until: Int64) async -> [DeviceShare] { await engine.recorders(key: key, from: from, until: until) }
-
-    // MARK: The person's say
-
-    func trust(_ device: String, from: Int64, until: Int64, key: String) async { await change { await $0.trust(device, from: from, until: until, key: key) } }
-    func mark(day: Date, as kind: DayKind) async { dayKind = kind; await change { await $0.mark(day: day, as: kind) } }
-    func follow(_ key: String, _ on: Bool) async {
-        if on, let t = HealthTypes.all.first(where: { $0.sensitive && $0.key == key }), healthAsked { try? await engine.askHealth(also: t) }
-        await change { await $0.follow(key, on) }
-        if on { await sync() }
+    /// Does something the person asked for. With [name], it can be undone for eight seconds.
+    func tell(_ name: String? = nil, _ work: @escaping @Sendable (Book) -> Void) async {
+        await engine.tell(work); await show()
+        fading?.cancel(); undoable = name
+        if let name {
+            UIAccessibility.post(notification: .announcement, argument: name)
+            fading = Task { try? await Task.sleep(for: .seconds(8)); if !Task.isCancelled { undoable = nil } }
+        }
     }
-    func log(_ l: Logged) async { await change { await $0.log(l) } }
-    func unlog(_ l: Logged) async { await change { await $0.unlog(l) } }
-    func addHabit(_ name: String) async { await change { await $0.addHabit(name.trimmingCharacters(in: .whitespaces)) } }
-    func keep(_ h: HabitPicture) async { await change { await $0.keep(h.id) } }
-    func dismiss(_ h: HabitPicture) async { await change { await $0.dismissHabit(h.id) } }
-    func change(_ h: HabitPicture, name: String, aim: Int?) async { await change { await $0.changeHabit(h.id, name: name, aim: aim) } }
-    func reason(_ link: String, _ r: String) async { await change { await $0.reason(link, r) } }
-    func deny(_ link: String, _ no: Bool) async { await change { await $0.deny(link, no) } }
-    func forget(_ link: String) async { await change { await $0.forget(link) } }
-    func explain(_ c: ChangeRow, _ why: String) async { await change { await $0.explain(c, why) } }
-    func start(link: String, change c: String, days: Int) async { await change { await $0.startTrial(link: link, change: c, days: days) } }
-    func followed(_ t: TrialPicture, _ yes: Bool) async { await change { await $0.followed(t.id, yes) } }
-    func stop(_ t: TrialPicture) async { await change { await $0.stopTrial(t.id) } }
 
-    // MARK: Rules
+    func undo() async { fading?.cancel(); undoable = nil; await engine.undo(); await show() }
 
-    func hasRule(_ key: String) -> Bool { ruled.contains(key) }
-    func leader(_ activity: String) -> String? { leaders[activity] }
-    func rule(_ key: String) async -> RuleNow { await engine.rule(key) }
-    func preview(_ d: RuleDraft) async -> String? { await engine.preview(d) }
-    func keepRule(_ d: RuleDraft) async { await change { await $0.keepRule(d) } }
-    func resetRule(_ key: String) async { await change { await $0.resetRule(key) } }
-    func setMain(_ id: String) async { let next = mainDevice == id ? nil : id; await change { await $0.setMain(next) } }
-    func setLeader(_ activity: String, _ id: String?) async { await change { await $0.setLeader(activity, id) } }
+    /// A sensitive signal is asked of Health only here, at the moment it is switched on.
+    func choose(_ s: SignalRow, _ on: Bool) async {
+        if s.sensitive {
+            var open = Set(UserDefaults.standard.stringArray(forKey: "sensitive") ?? []); if on { open.insert(s.key) } else { open.remove(s.key) }
+            UserDefaults.standard.set(Array(open), forKey: "sensitive")
+            if on, healthAsked, !sample { try? await engine.askHealth(also: HealthTypes.all.filter { $0.key == s.key }) }
+        }
+        await tell { $0.choose(key: s.key, on: on) }
+        if on, s.sensitive, !sample { await sync() }
+    }
 
-    // MARK: Export, restore, backup
+    func withdrawHealth() async { healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.withdrawHealth(); await show() }
+    func readAgain() async { await engine.readAgain(); await sync() }
+
+    // MARK: Export, restore, backup, delete
 
     func export() async -> URL? { await engine.export() }
-    func look(_ u: URL, _ pass: String?) async -> Looked { await engine.look(u, pass) }
-    func restore(_ f: Found) async -> String? { let p = await engine.restore(f); await show(); return p }
+    func look(_ u: URL, _ pass: String?) async -> Found { await engine.look(u, pass) }
+    func restore(_ u: URL, _ pass: String?) async -> Bool { let ok = await engine.restore(u, pass); if ok { begin() }; await show(); return ok }
 
-    func canBackUp(to u: URL) -> Bool {
-        if let p = Backup.refuses(u) { backup.problem = p; return false }
-        backup.problem = nil
-        return true
+    /// Nil when backups now go to [u], or what is wrong with it.
+    func startBackup(_ u: URL, _ pass: String) async -> String? {
+        do { try Backup.start(u, pass) } catch { return (error as? Trouble)?.says ?? "Pick another folder" }
+        await backUp()
+        return backup.problem
     }
-    func startBackup(_ u: URL, _ pass: String) async { await change { await $0.startBackup(u, pass) } }
-    func backUpNow() async { await change { await $0.backUp() } }
-    func backUpIfDue() async { if !ready { await open() }; await change { await $0.backUpIfDue() } }
-    func stopBackup() { Task { await change { await $0.stopBackup() } } }
+    func backUp() async { await engine.backUp(always: true); backup = Backup.state }
+    func stopBackup() { Backup.stop(); backup = Backup.state }
 
-    // MARK: The simulator journey
-
-    /// CI drives the app from outside and only picks the record it starts from.
-    private func journey(_ play: String) async {
-        #if DEBUG
-        if play == "health" { try? await Fixtures.fillHealth(); await connectHealth() }
-        if play == "sample", !sample { await enterSample() }
-        #endif
+    func deleteEverything() async {
+        await engine.deleteEverything(); Backup.stop(); Inbox.empty(); FocusLog.empty(); Glance.erase()
+        for k in ["started", "health", "synced", "sensitive"] { UserDefaults.standard.removeObject(forKey: k) }
+        started = false; healthAsked = false; lastSync = nil
+        await show()
     }
 }
 
 struct BackupState: Equatable { var on = false, folder: String?, last: Date?, problem: String? }
 
-/// Everything the main screens show, worked out in one go.
-struct EngineState: @unchecked Sendable {
-    var sample = false
-    var today: TodayPicture?
-    var habits: [HabitPicture] = [], months: [TissuePicture] = [], trials: [TrialPicture] = []
-    var settledKeys: [String] = [], labels: [String: String] = [:], signals: [SignalChoice] = []
-    var normals: [NormalLine] = [], normalWindow = "", normalFiles: [NormalFile] = []
-    var devices: [DeviceShare] = [], mainDevice: String?, ruled: Set<String> = [], leaders: [String: String] = [:]
-    var dayKind: DayKind = .ordinary
-    var quick: [Glance.Quick] = [], scales: [Scale] = []
-    var lastSync: Date?, healthSince: Date?, backup = BackupState(), glance: Glance?
+extension Glance {
+    /// What the widgets show: the first three measures, and what can be logged with a tap.
+    static func make(_ engine: Engine) async -> Glance? {
+        guard let t: TodayView = await engine.ask({ $0.today(day: 0, like: -1) }), let h: HabitsView = await engine.ask({ $0.habits() }) else { return nil }
+        let rows = t.rows.filter { $0.value != nil }.prefix(3).map { r in
+            Row(key: r.key, label: r.label, value: r.text, reading: r.tag ?? "", days: r.strip.dots.map { Double(r.strip.x($0.v)) }, today: r.strip.at.map { Double(r.strip.x($0)) },
+                box: r.strip.box.map { b in [b.low, b.q1, b.mid, b.q3, b.high].map { Double(r.strip.x($0)) } })
+        }
+        let quick = h.rows.filter { $0.how == .amount || $0.how == .done }.map { Quick(key: $0.key, label: $0.label, symbol: symbol($0.key), step: $0.how == .amount ? $0.step : 1, text: $0.today == nil ? "" : $0.how == .done ? "Done" : $0.text, done: ($0.today ?? 0) > 0) }
+        return Glance(day: t.day.date, headline: t.headline, rows: Array(rows), quick: quick)
+    }
+
+    static func symbol(_ key: String) -> String {
+        ["water.ml": "drop", "caffeine.mg": "cup.and.saucer", "reading.minutes": "book", "mindful.minutes": "leaf", "alcohol.drinks": "wineglass", "smoking.count": "smoke", "weight.kg": "scalemass",
+         "mood": "face.smiling", "energy.felt": "bolt", "stress.felt": "wind", "cycle.flow": "calendar", "steps": "figure.walk", "exercise.minutes": "figure.run"][key] ?? "circle"
+    }
 }

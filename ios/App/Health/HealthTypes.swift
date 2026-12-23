@@ -18,6 +18,8 @@ struct Reading: Hashable {
 /// The device that took a reading and the app that passed it on. They are two different things.
 struct Origin: Hashable {
     var app: String
+    /// The app's own name, never a person's.
+    var appName = ""
     var device: String?
     /// The engine's code for a kind of device: watch, ring, phone...
     var kind: String
@@ -53,19 +55,20 @@ struct HealthTypes: Identifiable, Hashable {
         .init(id: HKQuantityTypeIdentifier.heartRate.rawValue, name: "Heart rate", key: "hr", unit: "bpm", shape: .heart),
         .init(id: HKQuantityTypeIdentifier.restingHeartRate.rawValue, name: "Resting heart rate", key: "hr.resting", unit: "bpm", shape: .once),
         .init(id: HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue, name: "Heart rate variability", key: "hrv.sdnn", unit: "ms", shape: .level),
+        .init(id: HKQuantityTypeIdentifier.respiratoryRate.rawValue, name: "Breathing", key: "breath.rate", unit: "per min", shape: .level),
+        .init(id: HKQuantityTypeIdentifier.oxygenSaturation.rawValue, name: "Blood oxygen", key: "spo2", unit: "%", shape: .level),
         .init(id: HKCategoryTypeIdentifier.sleepAnalysis.rawValue, name: "Sleep", key: "sleep.", unit: "min", shape: .sleep),
         .init(id: HKQuantityTypeIdentifier.timeInDaylight.rawValue, name: "Daylight", key: "daylight.minutes", unit: "min", shape: .amount),
         .init(id: HKCategoryTypeIdentifier.mindfulSession.rawValue, name: "Mindful minutes", key: "mindful.minutes", unit: "min", shape: .minutes),
         .init(id: HKQuantityTypeIdentifier.dietaryWater.rawValue, name: "Water", key: "water.ml", unit: "ml", shape: .amount),
         .init(id: HKQuantityTypeIdentifier.dietaryCaffeine.rawValue, name: "Caffeine", key: "caffeine.mg", unit: "mg", shape: .amount),
         // Asked for only once the person switches the signal on.
-        .init(id: HKQuantityTypeIdentifier.numberOfAlcoholicBeverages.rawValue, name: "Alcohol", key: "alcohol.drinks", unit: "count", shape: .amount, sensitive: true),
+        .init(id: HKQuantityTypeIdentifier.numberOfAlcoholicBeverages.rawValue, name: "Alcohol", key: "alcohol.drinks", unit: "drinks", shape: .amount, sensitive: true),
         .init(id: HKQuantityTypeIdentifier.bodyMass.rawValue, name: "Weight", key: "weight.kg", unit: "kg", shape: .once, sensitive: true),
-        .init(id: HKCategoryTypeIdentifier.menstrualFlow.rawValue, name: "Cycle", key: "cycle.flow", unit: "level", shape: .flow, sensitive: true),
-        .init(id: "stateOfMind", name: "Mood", key: "mood", unit: "level", shape: .mood, sensitive: true),
+        .init(id: HKCategoryTypeIdentifier.menstrualFlow.rawValue, name: "Cycle", key: "cycle.flow", unit: "of 4", shape: .flow, sensitive: true),
+        .init(id: "stateOfMind", name: "Mood", key: "mood", unit: "of 5", shape: .mood, sensitive: true),
     ]
 
-    static var readable: [String] { all.filter { !$0.sensitive }.map(\.name) + ["and Alcohol, Weight, Cycle or Mood only if you switch them on"] }
 
     var sampleType: HKSampleType {
         switch shape {
@@ -80,7 +83,8 @@ struct HealthTypes: Identifiable, Hashable {
         switch unit {
         case "m": .meter()
         case "kcal": .kilocalorie()
-        case "bpm": .count().unitDivided(by: .minute())
+        case "%": .percent()
+        case "bpm", "per min": .count().unitDivided(by: .minute())
         case "ms": .secondUnit(with: .milli)
         case "min": .minute()
         case "ml": .literUnit(with: .milli)

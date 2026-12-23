@@ -9,34 +9,69 @@ final class JourneyTests: XCTestCase {
 
     private func shot(_ name: String) {
         n += 1
-        Thread.sleep(forTimeInterval: 0.6)
+        Thread.sleep(forTimeInterval: 0.7)
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = String(format: "%02d-%@", n, name); a.lifetime = .keepAlways; add(a)
     }
-
     private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
-    private func tab(_ t: String) { app.tabBars.buttons[t].tap() }
+    private func room(_ t: String) { app.tabBars.buttons[t].tap() }
+    private func tap(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) { if e.waitForExistence(timeout: 20) { if !e.isHittable { app.swipeUp() }; e.tap() } else { XCTFail("no \(what)", file: file, line: line) } }
+    private var headline: XCUIElement { app.descendants(matching: .any)["headline"] }
 
     func testSample() throws {
-        app.launch()
-        shot("welcome")
-        app.buttons["Look around first"].tap()
-        XCTAssert(app.staticTexts["headline"].waitForExistence(timeout: 60) || app.otherElements["headline"].exists)
+        app.launch(); shot("welcome")
+        tap(app.buttons["See a sample"], "sample")
+        XCTAssert(headline.waitForExistence(timeout: 90))
         shot("today"); app.swipeUp(); shot("today-lower"); app.swipeDown()
-        app.navigationBars.buttons["Log"].tap(); shot("log"); app.buttons["Done"].tap()
-        app.buttons["row.steps"].firstMatch.tap(); shot("signal"); app.swipeUp(); shot("signal-middle"); app.swipeUp(); shot("signal-lower"); back()
-        tab("Time"); shot("time"); app.swipeUp(); shot("time-lower"); app.swipeDown()
-        app.buttons["Day before"].tap(); shot("time-yesterday")
-        tab("Habits"); shot("habits"); app.swipeUp(); shot("habits-lower")
-        tab("Graph"); shot("graph"); app.swipeUp(); shot("graph-links")
-        let link = app.buttons.matching(NSPredicate(format: "label CONTAINS ' and '")).firstMatch
-        if link.waitForExistence(timeout: 5) { link.tap(); shot("link"); app.swipeUp(); shot("link-lower"); if app.buttons["Test it"].exists { app.buttons["Test it"].tap(); shot("new-test"); back() }; back() }
-        app.navigationBars.buttons["Tests"].tap(); shot("tests"); back()
-        tab("Today"); app.navigationBars.buttons["Settings"].tap(); shot("settings")
-        for s in ["Devices", "Signals", "Your normal", "Focus", "Backup", "Export and restore", "Privacy"] {
-            let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch
-            if !b.isHittable { app.swipeUp() }
-            guard b.exists else { XCTFail("no \(s)"); continue }
-            b.tap(); shot("settings-" + s.lowercased().replacingOccurrences(of: " ", with: "-")); back()
+        tap(app.descendants(matching: .any)["row.steps"].firstMatch, "steps"); shot("measure"); app.swipeUp(); shot("measure-lower"); back()
+        room("Time"); shot("day"); app.swipeUp(); shot("day-lower"); app.swipeDown()
+        tap(app.buttons["Weeks"], "weeks"); shot("weeks"); app.swipeUp(); shot("weeks-lower"); app.swipeDown(); app.swipeDown()
+        tap(app.buttons["Year"], "year"); shot("year")
+        room("Habits"); shot("habits"); tap(app.descendants(matching: .any)["habit.water.ml"].firstMatch, "water"); shot("habit"); app.buttons["Cancel"].firstMatch.tap()
+        app.swipeUp(); shot("habits-lower"); app.swipeUp(); shot("tests"); tap(app.buttons["New test"], "new test"); shot("new-test"); app.buttons["Cancel"].firstMatch.tap()
+        room("Graph"); shot("graph"); app.swipeUp(); shot("links")
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS ' and ' AND label CONTAINS ' days'")).firstMatch, "link"); shot("link"); app.swipeUp(); shot("link-lower"); back(); app.swipeDown()
+        tap(app.buttons["Sources"], "sources"); shot("sources")
+        room("Today"); app.navigationBars.buttons["Settings"].tap(); shot("settings")
+        for s in ["Focus", "Devices", "Signals", "Sensitive", "Your normal", "Backup", "Export and restore", "Privacy"] {
+            tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch, s); shot(s.lowercased().replacingOccurrences(of: " ", with: "-"))
+            if s == "Devices" { tap(app.buttons["Steps"].firstMatch, "steps rule"); shot("rule"); back() }
+            back()
         }
+        tap(app.buttons["Delete everything"], "delete"); shot("delete")
+    }
+
+    /// A tap logs, and can be taken back.
+    func testLogAndUndo() {
+        app.launchEnvironment["EBBFLOW_JOURNEY"] = "sample"; app.launch(); room("Habits")
+        let today = (Calendar.current.component(.weekday, from: .now) + 5) % 7
+        let water = app.descendants(matching: .any)["habit.water.ml"].firstMatch; XCTAssert(water.waitForExistence(timeout: 90)); let before = water.label
+        tap(app.buttons["log.water.ml.\(today)"], "today's cell")
+        XCTAssert(app.buttons["Undo"].waitForExistence(timeout: 10)); shot("logged"); XCTAssertNotEqual(water.label, before)
+        app.buttons["Undo"].tap(); expectation(for: NSPredicate(format: "label == %@", before), evaluatedWith: water); waitForExpectations(timeout: 10)
+    }
+
+    /// Readings of a watch, a ring and a phone, read from the simulator's own Health.
+    func testHealth() {
+        app.launchEnvironment["EBBFLOW_JOURNEY"] = "health"; app.launch()
+        for _ in 0..<2 {
+            let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Turn On All' OR label == 'Turn All Categories On'")).firstMatch
+            guard all.waitForExistence(timeout: 25) else { break }
+            shot("health-sheet"); all.tap(); app.buttons["Allow"].firstMatch.tap()
+        }
+        XCTAssert(headline.waitForExistence(timeout: 120)); shot("health-today")
+        room("Time"); shot("health-day"); app.buttons["Day before"].tap(); shot("health-yesterday"); app.swipeUp(); shot("health-yesterday-lower")
+        XCTAssert(app.staticTexts["Garmin Forerunner 265"].exists, "the watch has its own line")
+        app.swipeDown(); room("Today"); app.navigationBars.buttons["Settings"].tap(); tap(app.buttons["Devices"], "devices"); shot("health-devices")
+    }
+
+    /// The same rooms at the largest text and in the other light.
+    func testLargeTextAndLight() {
+        app.launchEnvironment["EBBFLOW_JOURNEY"] = "sample"
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        XCUIDevice.shared.appearance = .dark; app.launch()
+        XCTAssert(headline.waitForExistence(timeout: 90)); shot("large-today"); room("Time"); shot("large-day"); room("Habits"); shot("large-habits"); room("Graph"); shot("large-graph")
+        app.terminate(); app.launchArguments = []; app.launch()
+        XCTAssert(headline.waitForExistence(timeout: 90)); shot("dark-today"); room("Time"); shot("dark-day"); room("Habits"); shot("dark-habits"); room("Graph"); shot("dark-graph")
+        XCUIDevice.shared.appearance = .light
     }
 }

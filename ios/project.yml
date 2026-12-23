@@ -25,7 +25,8 @@ targets:
     sources: [App, Kit]
     dependencies:
       - package: HyleTokens
-      # ENGINE
+      - framework: core/build/XCFrameworks/release/EbbflowCore.xcframework
+        embed: false
       - target: EbbflowWidgets
       - target: EbbflowIntents
       - sdk: HealthKit.framework
@@ -41,7 +42,6 @@ targets:
         UIBackgroundModes: [processing, fetch]
         BGTaskSchedulerPermittedIdentifiers: [xyz.mdhv.ebbflow.refresh, xyz.mdhv.ebbflow.backup]
         NSHealthShareUsageDescription: Ebbflow finds your rhythm in your sleep, movement and heart. It stays on this iPhone.
-        ITSAppUsesNonExemptEncryption: false
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: xyz.mdhv.ebbflow.backup
             UTTypeDescription: Ebbflow backup

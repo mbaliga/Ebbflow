@@ -3,103 +3,220 @@ import UniformTypeIdentifiers
 
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var withdrawing = false
+    @State private var deleting = false
 
     var body: some View {
         List {
-            if model.sample { Section { Button("Leave sample data") { Task { await model.leaveSample() } } } }
-            Section("Reads") {
-                LabeledContent {
-                    if model.healthAsked { Text(model.lastSync.map { $0.formatted(.relative(presentation: .named)) } ?? "On") } else { Button("Connect") { Task { await model.connectHealth() } } }
-                } label: { Label("Health", systemImage: "heart.text.square") }
-                if let since = model.healthSince { LabeledContent("From", value: since.formatted(date: .abbreviated, time: .omitted)) }
-                NavigationLink(value: Route.focus) { Label("Focus", systemImage: "moon.circle") }
-                NavigationLink(value: Route.sources) { Label("Devices", systemImage: "applewatch") }
-            }
-            Section("Follows") {
-                NavigationLink(value: Route.signals) { Label("Signals", systemImage: "waveform.path") }
-                NavigationLink(value: Route.normal) { Label("Your normal", systemImage: "square.split.2x1") }
-            }
-            Section("Your record") {
-                NavigationLink(value: Route.backup) { LabeledContent { Text(model.backup.on ? "On" : "Off") } label: { Label("Backup", systemImage: "lock.doc") } }
-                NavigationLink(value: Route.move) { Label("Export and restore", systemImage: "square.and.arrow.up.on.square") }
-                if model.healthAsked { Button("Remove Health data", role: .destructive) { withdrawing = true } }
+            Section {
+                if model.healthAsked { LabeledContent { Text(model.lastSync.map { $0.formatted(.relative(presentation: .named)) } ?? "–") } label: { Label("Health", systemImage: "heart.text.square") } }
+                else { LabeledContent { Button("Allow") { Task { await model.connectHealth() } } } label: { Label("Health", systemImage: "heart.text.square") } }
+                if let d = model.healthSince { LabeledContent("Allowed from", value: d.formatted(date: .abbreviated, time: .omitted)) }
+                row("Focus", "moon.circle", .focus)
+                row("Devices", "applewatch", .devices)
+                row("Signals", "waveform.path", .signals)
+                row("Sensitive", "lock", .sensitive)
+                row("Your normal", "chart.bar.xaxis", .normal)
             }
             Section {
-                NavigationLink(value: Route.privacy) { Label("Privacy", systemImage: "hand.raised") }
-                if !model.sample { Button { Task { await model.enterSample() } } label: { Label("Sample data", systemImage: "theatermasks") } }
-            } footer: { Text("Not a medical device. Ask a doctor before health decisions.\nEbbflow \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")") }
+                NavigationLink(value: Route.backup) { LabeledContent { Text(model.backup.on ? "On" : "Off") } label: { Label("Backup", systemImage: "lock.doc") } }
+                row("Export and restore", "square.and.arrow.up.on.square", .move)
+                row("Privacy", "hand.raised", .privacy)
+                if !model.sample { Button { Task { await model.enterSample() } } label: { Label("Sample", systemImage: "theatermasks") } }
+            }
+            Section { Button("Delete everything", systemImage: "trash", role: .destructive) { deleting = true }.foregroundStyle(.red) } footer: {
+                Text("Not a medical device.\nEbbflow \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
+            }
         }
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Remove Health data?", isPresented: $withdrawing, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { Task { await model.withdrawHealth() } }
-        } message: { Text("Ebbflow stops reading Health. Health itself is not touched.") }
+        .sheet(isPresented: $deleting) { DeleteSheet() }
+    }
+    private func row(_ name: String, _ symbol: String, _ to: Route) -> some View { NavigationLink(value: to) { Label(name, systemImage: symbol) } }
+}
+
+/// The one thing that asks first: it says what goes, and offers a copy.
+private struct DeleteSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var copy: URL?
+    @State private var working = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Delete everything?").font(.title2).fontWeight(.medium)
+            Text("All readings, habits, tests and rules on this iPhone. Health and your backups stay.").fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let copy { ShareLink(item: copy) { Text("Save the export").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large) }
+            else { Button { working = true; Task { copy = await model.export(); working = false } } label: { Text(working ? "Exporting" : "Export first").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large).disabled(working) }
+            Button(role: .destructive) { Task { await model.deleteEverything(); dismiss() } } label: { Text("Delete").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large)
+            Button("Cancel") { dismiss() }.frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .padding(24).presentationDetents([.medium, .large])
     }
 }
 
-/// Which signals count. Sensitive ones are off until switched on.
-struct SignalsScreen: View {
+/// The general order, the main device and what leads during a workout.
+struct DevicesScreen: View {
     @Environment(AppModel.self) private var model
+    @State private var naming: DeviceRow?
+    @State private var name = ""
+    private let activities = ["running", "walking", "cycling", "swimming", "strength", "any"]
+
+    var body: some View {
+        Asking(0, { $0.settings() }) { (s: SettingsPicture) in
+            List {
+                Section {
+                    ForEach(s.devices) { d in
+                        Button { let id = d.main ? nil : d.id; Task { await model.tell(d.main ? "No main device" : "\(d.name) is main") { $0.main(device: id) } } } label: {
+                            HStack(spacing: 12) {
+                                Swatch(d.texture)
+                                VStack(alignment: .leading) { Text(d.name).foregroundStyle(Look.ink); Text(d.kind).font(.caption).foregroundStyle(Look.mid) }
+                                Spacer()
+                                if d.main { Text("Main").font(.subheadline).foregroundStyle(Look.mid) }
+                            }
+                        }
+                        .accessibilityAddTraits(d.main ? .isSelected : []).accessibilityHint("Make it the main device")
+                        .swipeActions { Button("Rename") { name = d.name; naming = d }.tint(Look.violet) }
+                    }
+                } header: { Text("Main") } footer: { Text(s.order.prefix(3).map(\.label).joined(separator: ", then ")) }
+                if s.devices.count > 1 {
+                    Section("Workouts") {
+                        ForEach(activities, id: \.self) { a in
+                            Picker(a.capitalized, selection: Binding(get: { s.leaders[a] ?? "" }, set: { v in Task { await model.tell(a.capitalized) { $0.leader(activity: a, device: v.isEmpty ? nil : v) } } })) {
+                                Text("Started on").tag("")
+                                ForEach(s.devices) { Text($0.name).tag($0.id) }
+                            }
+                        }
+                    }
+                }
+                if !s.measures.isEmpty { Section("Measures") { ForEach(s.measures) { m in NavigationLink(value: Route.rule(m.key)) { LabeledContent(m.label, value: s.ruled.contains(m.key) ? "Yours" : "") } } } }
+            }
+        }
+        .navigationTitle("Devices").navigationBarTitleDisplayMode(.inline)
+        .alert("Name", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+            TextField("Name", text: $name)
+            Button("Save") { if let id = naming?.id { let n = name; Task { await model.tell("Renamed") { $0.rename(id: id, name: n) } } } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+/// Who leads for one measure: drag to reorder, and see what it changes before keeping it.
+struct RuleScreen: View {
+    let key: String
+    var body: some View {
+        let key = key
+        Asking(key, { $0.rule(key: key) }) { (r: RulePicture) in RuleEditor(rule: r) }.navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct RuleEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let rule: RulePicture
+    @State private var order: [DeviceRow] = []
+    @State private var out: Set<String> = []
+    @State private var overlap = "lead"
+    @State private var effect: String?
+
+    private struct Draft: Hashable { var first: [String], overlap: String, out: [String] }
+    private var draft: Draft { Draft(first: order.map(\.id), overlap: overlap, out: out.sorted()) }
+    private var changed: Bool { !order.isEmpty && (draft.first != rule.devices.map(\.id) || overlap != rule.overlap || out != Set(rule.devices.filter(\.out).map(\.id))) }
+
     var body: some View {
         List {
-            ForEach(Family.allCases) { f in
-                let own = model.signals.filter { $0.family == f }
-                if !own.isEmpty {
-                    Section(f.label) {
-                        ForEach(own) { s in
-                            Toggle(isOn: Binding(get: { s.on }, set: { v in Task { await model.follow(s.key, v) } })) {
-                                HStack { Text(s.label); if s.sensitive { Image(systemName: "lock").font(.caption).foregroundStyle(Look.mid).accessibilityLabel("Sensitive") } }
-                            }.tint(Look.violet)
-                        }
+            Section {
+                ForEach(order) { d in
+                    HStack(spacing: 12) {
+                        Swatch(d.texture).opacity(out.contains(d.id) ? 0.3 : 1)
+                        VStack(alignment: .leading) { Text(d.name).strikethrough(out.contains(d.id)); Text("\(d.used) of \(d.of) days").font(.caption).foregroundStyle(Look.mid) }
+                        Spacer()
+                        Toggle("Use", isOn: Binding(get: { !out.contains(d.id) }, set: { if $0 { out.remove(d.id) } else { out.insert(d.id) } })).labelsHidden().tint(Look.violet).accessibilityLabel("Use \(d.name)")
+                    }
+                }
+                .onMove { order.move(fromOffsets: $0, toOffset: $1) }
+            } header: { Text("First to last") } footer: { Text(rule.info) }
+            Section("Overlap") {
+                Picker("Overlap", selection: $overlap) { Text("One leads").tag("lead"); if rule.level { Text("Average").tag("average") }; Text("Show both").tag("both") }.pickerStyle(.segmented).labelsHidden()
+            }
+            if changed, let effect { Section { Text(effect).foregroundStyle(Look.mid) } }
+            if rule.own && !changed { Button("Reset") { let k = rule.key; Task { await model.tell("Reset") { $0.resetRule(key: k) } } } }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle(rule.label)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Keep") { let k = rule.key, d = draft; Task { await model.tell("Kept") { $0.keepRule(key: k, first: d.first, overlap: d.overlap, out: d.out) }; dismiss() } }.disabled(!changed) } }
+        .onChange(of: rule, initial: true) { order = rule.devices; overlap = rule.overlap; out = Set(rule.devices.filter(\.out).map(\.id)) }
+        .task(id: draft) { if changed { let k = rule.key, d = draft; effect = await model.words { $0.preview(key: k, first: d.first, overlap: d.overlap, out: d.out) } } }
+    }
+}
+
+/// Which signals count. Sensitive ones are off, unread and unasked until switched on.
+struct SignalsScreen: View {
+    @Environment(AppModel.self) private var model
+    let sensitive: Bool
+    private static let groups = [("activity", "Movement"), ("heart", "Heart"), ("sleep", "Sleep"), ("mind", "Mind"), ("device", "Phone"), ("practice", "Habits"), ("context", "Around you"), ("other", "Other")]
+    var body: some View {
+        Asking(0, { $0.settings() }) { (s: SettingsPicture) in
+            List {
+                if sensitive { ForEach(s.signals.filter(\.sensitive)) { toggle($0) } } else {
+                    ForEach(Self.groups, id: \.0) { g in
+                        let own = s.signals.filter { $0.category == g.0 && !$0.sensitive }
+                        if !own.isEmpty { Section(g.1) { ForEach(own) { toggle($0) } } }
                     }
                 }
             }
         }
-        .navigationTitle("Signals").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(sensitive ? "Sensitive" : "Signals").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func toggle(_ s: SignalRow) -> some View {
+        Toggle(s.label, isOn: Binding(get: { s.on && !s.hidden }, set: { on in Task {
+            if s.hidden { let k = s.key; await model.tell { $0.hide(key: k, on: false) } }
+            await model.choose(s, on)
+        } })).tint(Look.violet)
     }
 }
 
-struct SignalChoice: Identifiable, Equatable { var key: String, label: String, family: Family, on: Bool, sensitive: Bool; var id: String { key } }
-
 struct NormalScreen: View {
-    @Environment(AppModel.self) private var model
     var body: some View {
-        List {
-            Section(model.normalWindow) {
-                ForEach(model.normals) { n in LabeledContent(n.label, value: n.value) }
-            }
-            if model.normalFiles.count > 1 {
-                Section("Earlier") { ForEach(model.normalFiles.dropFirst()) { f in ShareLink(item: f.url) { LabeledContent(f.name, value: "\(f.signals)") } } }
+        Asking(0, { $0.settings() }) { (s: SettingsPicture) in
+            List {
+                if let n = s.normal { Section(n.dates) { ForEach(n.rows) { Line(name: $0.label, value: $0.text) } } } else { Text("–").foregroundStyle(Look.mid) }
+                Line(name: "Readings", value: s.readings.formatted())
+                if let d = s.since { Line(name: "Since", value: d) }
             }
         }
-        .toolbar { if let f = model.normalFiles.first { ShareLink(item: f.url) } }
         .navigationTitle("Your normal").navigationBarTitleDisplayMode(.inline)
     }
 }
-struct NormalLine: Identifiable, Equatable { var id: String, label: String, value: String }
-struct NormalFile: Identifiable, Equatable { var id: String, name: String, url: URL, signals: Int }
 
-/// iPhone tells an app about Focus only when the person adds that app to it.
+/// An iPhone tells an app about Focus only when the person adds that app to it.
 struct FocusScreen: View {
     @Environment(\.openURL) private var open
     var body: some View {
         List {
-            Section { step(1, "Settings > Focus"); step(2, "Pick a Focus"); step(3, "Add Filter > Ebbflow"); step(4, "Turn on Record") }
+            Section { step(1, "Settings, Focus"); step(2, "Pick a Focus"); step(3, "Add Filter, Ebbflow") }
             Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { open(u) } }
         }
         .navigationTitle("Focus").navigationBarTitleDisplayMode(.inline)
     }
-    private func step(_ n: Int, _ s: String) -> some View { HStack(spacing: 14) { Text("\(n)").foregroundStyle(Look.mid).monospacedDigit(); Text(s) } }
+    private func step(_ n: Int, _ s: String) -> some View { HStack(spacing: 14) { Text("\(n)").foregroundStyle(Look.mid).monospacedDigit(); Text(s) }.accessibilityElement(children: .combine) }
 }
 
 struct PrivacyScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var removing = false
     var body: some View {
         List {
-            Section { row("iphone", "Stays on this iPhone"); row("wifi.slash", "No network use"); row("person.slash", "No account"); row("icloud.slash", "Not in iCloud") }
-            Section("Reads from Health") { Text(HealthTypes.readable.joined(separator: ", ")).font(.subheadline) }
-            Section { Text("Export or remove it any time in Settings.").font(.subheadline) }
+            Section { row("iphone", "Stays on this iPhone"); row("wifi.slash", "No network"); row("person.slash", "No account"); row("icloud.slash", "Not in iCloud") }
+            Section("Reads from Health") { Text(HealthTypes.all.filter { !$0.sensitive }.map(\.name).joined(separator: ", ")).font(.subheadline) }
+            if model.healthAsked {
+                Section {
+                    Button("Read Health again") { Task { await model.readAgain() } }.disabled(model.syncing)
+                    Button("Stop and remove Health", role: .destructive) { removing = true }
+                }
+            }
         }
         .navigationTitle("Privacy").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Remove what came from Health?", isPresented: $removing, titleVisibility: .visible) { Button("Remove", role: .destructive) { Task { await model.withdrawHealth() } } }
     }
     private func row(_ symbol: String, _ text: String) -> some View { Label(text, systemImage: symbol).foregroundStyle(Look.ink) }
 }
@@ -107,47 +224,40 @@ struct PrivacyScreen: View {
 struct BackupScreen: View {
     @Environment(AppModel.self) private var model
     @State private var picking = false
-    @State private var asking = false
     @State private var folder: URL?
+    @State private var problem: String?
     @State private var one = "", two = ""
 
     var body: some View {
         List {
             if model.backup.on {
-                Section {
-                    LabeledContent("Folder", value: model.backup.folder ?? "")
-                    LabeledContent("Last", value: model.backup.last.map { $0.formatted(.relative(presentation: .named)) } ?? "Not yet")
-                }
-                if let p = model.backup.problem { Section { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(Look.warn) } }
-                Section { Button("Back up now") { Task { await model.backUpNow() } }; Button("Stop", role: .destructive) { model.stopBackup() } }
+                Section { Line(name: "Folder", value: model.backup.folder ?? ""); Line(name: "Last", value: model.backup.last.map { $0.formatted(.relative(presentation: .named)) } ?? "–") }
+                Section { Button("Back up now") { Task { await model.backUp() } }; Button("Stop", role: .destructive) { model.stopBackup() } }
             } else {
-                Section { Button("Choose a folder") { picking = true } } footer: { Text("Daily, locked with your passphrase. Without a backup, a new iPhone starts empty.") }
-                if let p = model.backup.problem { Section { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(Look.warn) } }
+                Section { Button("Choose folder") { picking = true } } footer: { Text("Daily and locked. Not iCloud.") }
             }
+            if let p = problem ?? model.backup.problem { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(Look.warn) }
         }
         .navigationTitle("Backup").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { r in
             guard case let .success(u) = r else { return }
-            if model.canBackUp(to: u) { folder = u; asking = true }
+            problem = Backup.refuses(u); if problem == nil { folder = u }
         }
-        .sheet(isPresented: $asking) {
+        .sheet(isPresented: Binding(get: { folder != nil }, set: { if !$0 { clear() } })) {
             NavigationStack {
                 Form {
-                    Section {
-                        SecureField("Passphrase", text: $one).textContentType(.newPassword)
-                        SecureField("Again", text: $two).textContentType(.newPassword)
-                    } footer: { Text(one.count < 10 ? "10 characters or more. It can't be recovered." : one == two ? "It can't be recovered." : "They differ.") }
+                    Section { SecureField("Passphrase", text: $one).textContentType(.newPassword); SecureField("Again", text: $two).textContentType(.newPassword) } footer: { Text("10 characters or more. Nobody can recover it.") }
                 }
-                .navigationTitle("Passphrase").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Lock").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { clear() } }
-                    ToolbarItem(placement: .confirmationAction) { Button("Start") { let f = folder, p = one; clear(); if let f { Task { await model.startBackup(f, p) } } }.disabled(one.count < 10 || one != two) }
+                    ToolbarItem(placement: .confirmationAction) { Button("Start") { let f = folder, p = one; clear(); if let f { Task { problem = await model.startBackup(f, p) } } }.disabled(one.count < 10 || one != two) }
                 }
             }
             .presentationDetents([.medium])
         }
     }
-    private func clear() { one = ""; two = ""; asking = false }
+    private func clear() { one = ""; two = ""; folder = nil }
 }
 
 struct MoveScreen: View {
@@ -155,42 +265,38 @@ struct MoveScreen: View {
     @State private var exported: URL?
     @State private var working = false
     @State private var picking = false
+    @State private var file: URL?
     @State private var found: Found?
     @State private var pass = ""
-    @State private var needsPass: URL?
+    @State private var asking = false
     @State private var problem: String?
 
     var body: some View {
         List {
             Section {
-                if let e = exported { ShareLink("Save or send", item: e) } else {
-                    Button { working = true; Task { exported = await model.export(); working = false } } label: { HStack { Text("Export"); Spacer(); if working { ProgressView() } } }.disabled(working || model.sample)
-                }
-            } footer: { Text("Opens on Android too. Not locked.") }
-            Section { Button("Restore") { picking = true }.disabled(model.sample) }
-            if let problem { Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Look.warn) } }
+                if let e = exported { ShareLink("Save or send", item: e) }
+                else { Button { working = true; Task { exported = await model.export(); working = false; if exported == nil { problem = "No room. Free some space." } } } label: { HStack { Text("Export"); Spacer(); if working { ProgressView() } } }.disabled(working || model.sample) }
+            } footer: { Text("Opens on Android and Ubuntu Touch. Not locked.") }
+            Section { Button("Restore") { picking = true }.disabled(working || model.sample) }
+            if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Look.warn) }
         }
         .navigationTitle("Export and restore").navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .data]) { r in if case let .success(u) = r { Task { await look(u, nil) } } }
-        .alert("Passphrase", isPresented: Binding(get: { needsPass != nil }, set: { if !$0 { needsPass = nil } })) {
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .data]) { r in if case let .success(u) = r { file = u; pass = ""; Task { await look() } } }
+        .alert("Passphrase", isPresented: $asking) {
             SecureField("Passphrase", text: $pass)
-            Button("Open") { let u = needsPass, p = pass; pass = ""; if let u { Task { await look(u, p) } } }
+            Button("Open") { Task { await look() } }
             Button("Cancel", role: .cancel) { pass = "" }
         }
-        .confirmationDialog(found?.says ?? "", isPresented: Binding(get: { found != nil }, set: { if !$0 { found = nil } }), titleVisibility: .visible) {
-            Button("Restore") { if let f = found { Task { problem = await model.restore(f) } } }
-        } message: { Text("Added to what is here. Nothing is replaced.") }
+        .confirmationDialog(found.map { "\($0.readings.formatted()) readings, \($0.dates)" } ?? "", isPresented: Binding(get: { found != nil }, set: { if !$0 { found = nil } }), titleVisibility: .visible) {
+            Button("Restore") { if let f = file { let p = pass.isEmpty ? nil : pass; working = true; Task { problem = await model.restore(f, p) ? nil : "Nothing was restored. Try again."; working = false; pass = "" } } }
+        }
         .onDisappear { if let e = exported { try? FileManager.default.removeItem(at: e) } }
     }
 
-    private func look(_ u: URL, _ p: String?) async {
+    private func look() async {
+        guard let f = file else { return }
         problem = nil
-        switch await model.look(u, p) {
-        case .ok(let f): found = f
-        case .locked: needsPass = u
-        case .bad(let why): problem = why
-        }
+        let r = await model.look(f, pass.isEmpty ? nil : pass)
+        switch r.state { case "ok": found = r; case "locked": asking = true; case "wrong": problem = "Wrong passphrase"; default: problem = "Not an Ebbflow file" }
     }
 }
-struct Found: Equatable { var url: URL, pass: String?, says: String }
-enum Looked { case ok(Found), locked, bad(String) }

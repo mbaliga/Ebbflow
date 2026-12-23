@@ -1,24 +1,24 @@
 import SwiftUI
 
 enum Route: Hashable {
-    case signal(String), link(String), newTest(String), tests, rules(String)
-    case settings, sources, signals, normal, focus, backup, move, privacy
+    case measure(String, Int64), link(LinkID), newTest(from: String, result: String, lag: Int, idea: String?), rule(String)
+    case settings, devices, signals, sensitive, normal, focus, backup, move, privacy
 }
 
 struct Root: View {
     @Environment(AppModel.self) private var model
-    @SceneStorage("tab") private var tab = 0
+    @SceneStorage("room") private var room = 0
 
     var body: some View {
         if model.started {
-            TabView(selection: $tab) {
+            TabView(selection: $room) {
                 stack { TodayScreen() }.tabItem { Label("Today", systemImage: "circle.dotted.circle") }.tag(0)
                 stack { TimeScreen() }.tabItem { Label("Time", systemImage: "timeline.selection") }.tag(1)
                 stack { HabitsScreen() }.tabItem { Label("Habits", systemImage: "repeat") }.tag(2)
-                stack { GraphScreen() }.tabItem { Label("Graph", systemImage: "point.3.connected.trianglepath.dotted") }.tag(3)
+                stack { GraphScreen() }.tabItem { Label("Graph", systemImage: "circle.hexagongrid") }.tag(3)
             }
             .tint(Look.violet)
-            .safeAreaInset(edge: .top, spacing: 0) { if model.sample { SampleBar() } }
+            .sensoryFeedback(.selection, trigger: room)
         } else {
             Welcome()
         }
@@ -26,24 +26,28 @@ struct Root: View {
 
     private func stack(@ViewBuilder _ root: () -> some View) -> some View {
         NavigationStack {
-            root().navigationDestination(for: Route.self) { r in
-                switch r {
-                case .signal(let k): SignalScreen(key: k)
-                case .link(let id): LinkScreen(id: id)
-                case .newTest(let id): NewTestScreen(link: id)
-                case .tests: TestsScreen()
-                case .rules(let k): RulesScreen(key: k)
-                case .settings: SettingsScreen()
-                case .sources: SourcesScreen()
-                case .signals: SignalsScreen()
-                case .normal: NormalScreen()
-                case .focus: FocusScreen()
-                case .backup: BackupScreen()
-                case .move: MoveScreen()
-                case .privacy: PrivacyScreen()
+            root()
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { NavigationLink(value: Route.settings) { Label("Settings", systemImage: "gearshape") } } }
+                .navigationDestination(for: Route.self) { r in
+                    switch r {
+                    case .measure(let k, let d): MeasureScreen(key: k, day: d)
+                    case .link(let id): LinkScreen(id: id)
+                    case .newTest(let from, let result, let lag, let idea): NewTestScreen(from: from, result: result, lag: lag, idea: idea)
+                    case .rule(let k): RuleScreen(key: k)
+                    case .settings: SettingsScreen()
+                    case .devices: DevicesScreen()
+                    case .signals: SignalsScreen(sensitive: false)
+                    case .sensitive: SignalsScreen(sensitive: true)
+                    case .normal: NormalScreen()
+                    case .focus: FocusScreen()
+                    case .backup: BackupScreen()
+                    case .move: MoveScreen()
+                    case .privacy: PrivacyScreen()
+                    }
                 }
-            }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { if model.sample { SampleBar() } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { UndoBar() }
     }
 }
 
@@ -51,30 +55,34 @@ struct SampleBar: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         HStack {
-            Label("Sample data", systemImage: "theatermasks").font(.footnote).fontWeight(.medium)
+            Label("Sample", systemImage: "theatermasks").font(.footnote).fontWeight(.medium)
             Spacer()
-            Button("Leave") { Task { await model.leaveSample() } }.font(.footnote).fontWeight(.semibold).frame(minHeight: 36)
+            Button("Leave") { Task { await model.leaveSample() } }.font(.footnote).fontWeight(.semibold).foregroundStyle(Look.violet).frame(minWidth: 44, minHeight: 44)
         }
-        .padding(.horizontal, Look.edge)
-        .background(Look.ground)
-        .overlay(alignment: .bottom) { Rectangle().fill(Look.faint).frame(height: 0.5) }
+        .padding(.horizontal, Look.edge).background(Look.ground)
     }
 }
 
+/// The name, one line, one button. Health is asked for by the button itself; the rest where it is first needed.
 struct Welcome: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Spacer()
-            Wave().frame(height: 150).accessibilityHidden(true)
-            Text("Find your rhythm").font(.largeTitle).fontWeight(.medium)
-            Label("Stays on this iPhone", systemImage: "iphone").foregroundStyle(Look.mid)
-            Spacer()
-            Button { Task { await model.connectHealth() } } label: { Text("Connect Health").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).tint(Look.violet)
-            Button { Task { await model.enterSample() } } label: { Text("Look around first").frame(maxWidth: .infinity, minHeight: 44) }.foregroundStyle(Look.ink)
+        GeometryReader { g in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Spacer(minLength: 30)
+                    Wave().frame(height: 150).accessibilityHidden(true)
+                    Spacer(minLength: 20)
+                    Text("Ebbflow").font(.largeTitle).fontWeight(.medium)
+                    Text("Find your rhythm").foregroundStyle(Look.mid)
+                    Spacer(minLength: 30)
+                    Button { Task { await model.connectHealth() } } label: { Text("Connect Health").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).tint(Look.violet)
+                    Button { Task { await model.enterSample() } } label: { Text("See a sample").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.plain)
+                }
+                .padding(Look.edge).frame(minHeight: g.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(Look.edge)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Look.ground)
     }
 }

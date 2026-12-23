@@ -32,8 +32,8 @@ struct LogIntent: AppIntent {
         var glance = Glance.read()
         let step = glance?.quick.first { $0.key == habit.id }?.step ?? 1
         try Inbox.put(Logged(key: habit.id, value: step, at: .now))
-        // The widget shows the tap at once; the app puts it in the record when it next runs.
-        if let i = glance?.quick.firstIndex(where: { $0.key == habit.id }) { glance?.quick[i].today += step; glance?.write() }
+        // The widget shows the tap at once; the app adds it to the record, and to the total, when it next runs.
+        if let i = glance?.quick.firstIndex(where: { $0.key == habit.id }) { glance?.quick[i].done = true; glance?.quick[i].text = "Done"; glance?.write() }
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }

@@ -21,13 +21,13 @@ struct Provider: TimelineProvider {
 }
 
 extension Glance {
-    var blank: Glance { Glance(day: .now, headline: "", rows: [], quick: quick.map { var q = $0; q.today = 0; return q }) }
-    static let example = Glance(day: .now, headline: "Like most Wednesdays", rows: [
-        .init(key: "steps", label: "Steps", value: "6,240", reading: "As usual", days: [0.1, 0.3, 0.4, 0.45, 0.5, 0.6, 0.8], today: 0.5, box: [0.1, 0.3, 0.45, 0.6, 0.8]),
+    var blank: Glance { Glance(day: .now, headline: "", rows: [], quick: quick.map { var q = $0; q.text = ""; q.done = false; return q }) }
+    static let example = Glance(day: .now, headline: "A usual Wednesday", rows: [
+        .init(key: "steps", label: "Steps", value: "6,240", reading: "", days: [0.1, 0.3, 0.4, 0.45, 0.5, 0.6, 0.8], today: 0.5, box: [0.1, 0.3, 0.45, 0.6, 0.8]),
         .init(key: "sleep.minutes", label: "Sleep", value: "7 h 10", reading: "High", days: [0.2, 0.3, 0.35, 0.5, 0.6], today: 0.8, box: nil),
-        .init(key: "hr.resting", label: "Resting heart rate", value: "58", reading: "As usual", days: [0.3, 0.4, 0.5, 0.55], today: 0.45, box: nil),
-    ], quick: [.init(key: "water.ml", label: "Water", symbol: "drop", step: 250, unit: "ml", today: 750), .init(key: "habit.reading", label: "Reading", symbol: "book", step: 1, unit: "", today: 0),
-               .init(key: "caffeine.mg", label: "Coffee", symbol: "cup.and.saucer", step: 80, unit: "mg", today: 80), .init(key: "mindful.minutes", label: "Mindful", symbol: "leaf", step: 5, unit: "min", today: 0)])
+        .init(key: "hr.resting", label: "Resting heart rate", value: "58", reading: "", days: [0.3, 0.4, 0.5, 0.55], today: 0.45, box: nil),
+    ], quick: [.init(key: "water.ml", label: "Water", symbol: "drop", step: 250, text: "750 ml", done: true), .init(key: "reading.minutes", label: "Reading", symbol: "book", step: 15, text: "", done: false),
+               .init(key: "caffeine.mg", label: "Coffee", symbol: "cup.and.saucer", step: 80, text: "80 mg", done: true), .init(key: "mindful.minutes", label: "Mindful time", symbol: "leaf", step: 10, text: "", done: false)])
 }
 
 struct TodayWidget: Widget {
@@ -77,7 +77,7 @@ struct TodayFace: View {
             }
             .frame(height: 16)
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(r.label).accessibilityValue("\(r.value), \(r.reading)")
+        .accessibilityElement(children: .ignore).accessibilityLabel(r.label).accessibilityValue(r.reading.isEmpty ? r.value : "\(r.value), \(r.reading)")
     }
 }
 
@@ -102,14 +102,14 @@ struct LogFace: View {
                 ForEach(quick.prefix(n)) { q in
                     Button(intent: LogIntent(q)) {
                         VStack(spacing: 3) {
-                            Image(systemName: q.symbol).font(.title3).foregroundStyle(q.today > 0 ? Look.ink : Look.mid).frame(height: 24)
+                            Image(systemName: q.symbol).font(.title3).foregroundStyle(q.done ? Look.ink : Look.mid).frame(height: 24)
                             Text(q.label).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
-                            Capsule().fill(q.today > 0 ? Look.radium : Look.faint).frame(width: 18, height: 3)
+                            Capsule().fill(q.done ? Look.radium : Look.faint).frame(width: 18, height: 3)
                         }
                         .frame(maxWidth: .infinity).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).foregroundStyle(Look.ink)
-                    .accessibilityLabel("Log \(q.label)").accessibilityValue(q.today > 0 ? "\(q.today.formatted()) \(q.unit) today" : "None today")
+                    .accessibilityLabel("Log \(q.label)").accessibilityValue(q.done ? q.text : "Not yet")
                 }
             }
         }

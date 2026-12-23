@@ -35,15 +35,16 @@ enum Inbox {
     }
 
     /// Only after the reading is safely in the record.
+    static func empty() { try? FileManager.default.removeItem(at: folder) }
     static func done(_ log: Logged) { try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(log.id.uuidString).json")) }
 }
 
 /// What a widget shows. Written by the app after each update, and nothing more than is on the widget's face.
 struct Glance: Codable, Equatable {
     struct Quick: Codable, Equatable, Identifiable {
-        var key: String, label: String, symbol: String, step: Double, unit: String
-        /// Today's total so far.
-        var today: Double
+        var key: String, label: String, symbol: String, step: Double
+        /// Today so far: "750 ml", "Done", or nothing.
+        var text: String, done: Bool
         var id: String { key }
     }
     struct Row: Codable, Equatable, Identifiable {
@@ -59,5 +60,6 @@ struct Glance: Codable, Equatable {
 
     private static var file: URL { Shared.folder.appendingPathComponent("glance.json") }
     static func read() -> Glance? { try? JSONDecoder().decode(Glance.self, from: Data(contentsOf: file)) }
+    static func erase() { try? FileManager.default.removeItem(at: file) }
     func write() { try? JSONEncoder().encode(self).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
 }

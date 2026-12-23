@@ -1,84 +1,132 @@
 import SwiftUI
 
-/// A quiet section name. No boxes: space does the separating.
-struct Label2: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(.subheadline).foregroundStyle(Look.mid).accessibilityAddTraits(.isHeader) }
+/// Asks the engine for a picture, keeps the last one while a new one is made, and asks again whenever the record changed.
+struct Asking<T: Decodable & Sendable, Key: Hashable, Content: View>: View {
+    @Environment(AppModel.self) private var model
+    let key: Key
+    let read: @Sendable (Book) -> String?
+    @ViewBuilder let content: (T) -> Content
+    @State private var picture: T?
+
+    init(_ key: Key, _ read: @escaping @Sendable (Book) -> String?, @ViewBuilder content: @escaping (T) -> Content) { self.key = key; self.read = read; self.content = content }
+
+    private struct When: Hashable { var key: Key, turn: Int }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if let picture { content(picture) } else { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 120) }
+        }
+        .task(id: When(key: key, turn: model.turn)) {
+            guard model.ready else { return }
+            if let p: T = await model.ask(read) { picture = p }
+        }
+    }
 }
 
+/// A quiet section name. No boxes: space does the separating.
+struct Section2<Content: View>: View {
+    let title: String
+    var info: String?
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 0) {
+                Text(title).font(.subheadline).foregroundStyle(Look.mid).accessibilityAddTraits(.isHeader)
+                if let info { Info(title, info) }
+            }
+            content()
+        }
+    }
+}
+
+/// A room with nothing in it yet: its drawing, faint, and the one thing that fixes it.
 struct Empty: View {
     let symbol: String
-    let title: String
-    var action: (String, () -> Void)?
+    let button: String
+    let action: () -> Void
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 34, weight: .light)).foregroundStyle(Look.mid).accessibilityHidden(true)
-            Text(title).font(.headline)
-            if let action { Button(action.0, action: action.1).buttonStyle(.borderedProminent).tint(Look.violet) }
+        VStack(spacing: 26) {
+            Image(systemName: symbol).font(.system(size: 88, weight: .ultraLight)).foregroundStyle(Look.ink.opacity(0.22)).accessibilityHidden(true)
+            Button(button, action: action).buttonStyle(.borderedProminent).controlSize(.large).tint(Look.violet)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 70)
+        .frame(maxWidth: .infinity).padding(.vertical, 90)
     }
 }
 
-/// Detail that is there when asked for and out of the way otherwise.
+/// An explanation that is there when asked for and out of the way otherwise.
 struct Info: View {
-    let title: String
-    let lines: [String]
+    let title: String, text: String
     @State private var open = false
+    init(_ title: String, _ text: String) { self.title = title; self.text = text }
     var body: some View {
-        Button(title, systemImage: "info.circle") { open = true }
-            .labelStyle(.iconOnly).foregroundStyle(Look.mid)
-            .frame(minWidth: 44, minHeight: 44)
+        Button { open = true } label: { Image(systemName: "info.circle").font(.footnote).foregroundStyle(Look.mid).frame(width: 44, height: 44).contentShape(Rectangle()) }
+            .buttonStyle(.plain).padding(.vertical, -14)
+            .accessibilityLabel("About \(title)")
             .popover(isPresented: $open) {
-                VStack(alignment: .leading, spacing: 8) { ForEach(lines, id: \.self) { Text($0).font(.footnote).fixedSize(horizontal: false, vertical: true) } }
-                    .padding(16).frame(maxWidth: 300, alignment: .leading)
-                    .presentationCompactAdaptation(.popover)
+                Text(text).font(.footnote).fixedSize(horizontal: false, vertical: true).padding(16).frame(maxWidth: 280, alignment: .leading).presentationCompactAdaptation(.popover)
             }
     }
 }
 
-struct FamilyMark: View {
-    let family: Family
-    var body: some View { Image(systemName: family.symbol).font(.footnote).foregroundStyle(Look.mid).frame(width: 20).accessibilityHidden(true) }
-}
-
-/// "Late phone > Sleep": what came first, an arrow only when there is a night in between.
-struct LinkLine: View {
-    let link: LinkRow
-    var body: some View {
-        HStack(spacing: 10) {
-            FamilyMark(family: link.aFamily)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(link.aLabel) \(link.nextDay ? "›" : "&") \(link.bLabel)").font(.body)
-                HStack(spacing: 6) {
-                    Text(link.up ? "together" : "opposite")
-                    if link.nextDay { Text("next day") }
-                }
-                .font(.footnote).foregroundStyle(Look.mid)
-            }
-            Spacer(minLength: 8)
-            Sureness(grade: link.grade)
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(link.aLabel) and \(link.bLabel)")
-        .accessibilityValue("\(link.up ? "Move together" : "Move opposite")\(link.nextDay ? ", next day" : ""). \(Sureness.words[link.grade])")
-    }
-}
-
-/// How sure: five steps, filled as far as the evidence goes.
-struct Sureness: View {
-    static let words = ["Recorded", "Moves together", "Holds up", "Predicts", "Suggests an effect", "Likely cause"]
-    let grade: Int
+/// How sure: four rungs, filled as far as a link has climbed.
+struct Rungs: View {
+    let step: Step
     var body: some View {
         HStack(alignment: .bottom, spacing: 2.5) {
-            ForEach(1..<6) { i in
-                RoundedRectangle(cornerRadius: 1.5).fill(i <= grade ? Look.ink : Look.faint).frame(width: 4, height: 5 + CGFloat(i) * 2.6)
+            ForEach(1..<5) { i in RoundedRectangle(cornerRadius: 1.5).fill(i <= step.rungs ? Look.ink : Look.faint).frame(width: 4, height: 6 + CGFloat(i) * 3) }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct LinkLine: View {
+    let link: LinkView
+    @Environment(\.dynamicTypeSize) private var type
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(link.title)
+                Text(link.word).font(.footnote).foregroundStyle(Look.mid)
+            }
+            Spacer(minLength: 8)
+            if let e = link.effect, !type.isAccessibilitySize { Text(e).font(.subheadline).monospacedDigit() }
+            Rungs(step: link.step)
+        }
+        .frame(minHeight: 44).contentShape(Rectangle())
+        .accessibilityElement(children: .ignore).accessibilityLabel(link.aloud).accessibilityAddTraits(.isButton)
+    }
+}
+
+/// For eight seconds after something was logged, hidden, renamed or joined.
+struct UndoBar: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        ZStack {
+            if let what = model.undoable {
+                HStack(spacing: 18) {
+                    Text(what).lineLimit(1)
+                    Button("Undo") { Task { await model.undo() } }.fontWeight(.semibold).foregroundStyle(Look.radium).frame(minHeight: 44)
+                }
+                .font(.subheadline).foregroundStyle(Look.ground).padding(.horizontal, 20)
+                .background(Capsule().fill(Look.ink))
+                .environment(\.colorScheme, .dark)
+                .padding(.bottom, 10)
+                .transition(still ? .identity : .opacity)
             }
         }
-        .accessibilityElement().accessibilityLabel(Self.words[min(max(grade, 0), 5)])
+        .animation(still ? nil : .easeOut(duration: 0.2), value: model.undoable)
+    }
+}
+
+/// Name on the left, value on the right; one above the other in very large text.
+struct Line: View {
+    let name: String, value: String
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) { Text(name); Spacer(minLength: 12); Text(value).foregroundStyle(Look.mid).monospacedDigit() }
+            VStack(alignment: .leading) { Text(name); Text(value).foregroundStyle(Look.mid).monospacedDigit() }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

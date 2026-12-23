@@ -1,185 +1,209 @@
 import SwiftUI
 
+/// This week, a tap to log, and the tests.
 struct HabitsScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var editing: HabitPicture?
-    @State private var logging = false
+    @State private var editing: HabitRow?
+    @State private var adding = false
+    @State private var testing = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 34) {
-                let kept = model.habits.filter { !$0.found }, found = model.habits.filter(\.found)
-                if kept.isEmpty && found.isEmpty && model.ready { Empty(symbol: "repeat", title: "No habits yet", action: ("Add one", { logging = true })) }
-                ForEach(kept) { h in
-                    Button { editing = h } label: { HabitLine(habit: h) }.buttonStyle(.plain)
-                }
-                if !found.isEmpty {
-                    Label2("Found")
-                    ForEach(found) { h in
-                        VStack(alignment: .leading, spacing: 10) {
-                            HabitLine(habit: h)
-                            HStack(spacing: 12) {
-                                Button("Keep") { Task { await model.keep(h) } }.buttonStyle(.borderedProminent).tint(Look.violet)
-                                Button("Not a habit") { Task { await model.dismiss(h) } }.buttonStyle(.bordered).tint(Look.ink)
+            Asking(0, { $0.habits() }) { (h: HabitsView) in
+                VStack(alignment: .leading, spacing: 34) {
+                    if h.rows.isEmpty && h.found.isEmpty && h.tests.isEmpty { Empty(symbol: "repeat", button: "Add a habit") { adding = true } } else {
+                        VStack(alignment: .leading, spacing: 24) {
+                            if !h.rows.isEmpty { DayNames(today: h.today) }
+                            ForEach(h.rows) { r in HabitLine(row: r, week: h.week, today: h.today) { editing = r } }
+                        }
+                        if !h.found.isEmpty { Section2(title: "Found") { VStack(alignment: .leading, spacing: 20) { ForEach(h.found) { FoundLine(found: $0) } } } }
+                        Section2(title: "Tests") {
+                            VStack(alignment: .leading, spacing: 30) {
+                                ForEach(h.tests) { TestCard(test: $0) }
+                                Button("New test") { testing = true }.frame(minHeight: 44)
                             }
                         }
+                        Section2(title: "Evening") { EveningLine(checkin: h.checkin) }
                     }
                 }
+                .padding(.horizontal, Look.edge).padding(.vertical, 12).padding(.bottom, 24)
+                .sheet(isPresented: $adding) { AddSheet(ideas: h.ideas) }
             }
-            .padding(.horizontal, Look.edge).padding(.vertical, 12)
         }
-        .background(Look.ground)
-        .navigationTitle("Habits")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Log", systemImage: "plus") { logging = true } } }
-        .sheet(isPresented: $logging) { LogSheet() }
+        .background(Look.ground).navigationTitle("Habits")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Add", systemImage: "plus") { adding = true } } }
         .sheet(item: $editing) { HabitSheet(habit: $0) }
+        .sheet(isPresented: $testing) { NavigationStack { NewTestScreen(from: "", result: "", lag: 1, idea: nil).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { testing = false } } } } }
     }
 }
 
-struct HabitLine: View {
-    let habit: HabitPicture
+private struct DayNames: View {
+    let today: Int
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                FamilyMark(family: habit.family)
-                Text(habit.name)
-                Spacer(minLength: 8)
-                if let w = habit.when { Text(w).font(.subheadline).foregroundStyle(Look.mid) }
-                Text(habit.rate).monospacedDigit().fontWeight(.medium)
-            }
-            Canvas { c, size in
-                let n = habit.days.count; guard n > 0 else { return }
-                let w = size.width / CGFloat(n), top = habit.days.compactMap { $0 }.max() ?? 0
-                for (i, d) in habit.days.enumerated() {
-                    let x = CGFloat(i) * w + w / 2, r = min(w / 2 - 1, 5)
-                    let at = CGPoint(x: x, y: size.height / 2)
-                    guard let d else { continue } // unknown stays empty
-                    let dot = Path(ellipseIn: CGRect(x: at.x - r, y: at.y - r, width: 2 * r, height: 2 * r))
-                    if d > 0 { c.fill(dot, with: .color(Look.ink.opacity(0.45 + 0.5 * (top > 0 ? d / top : 1)))) } else { c.stroke(dot, with: .color(Look.faint), lineWidth: 1) }
-                    if i == n - 1 && d > 0 { c.lit(at, r: r) }
-                }
-            }
-            .frame(height: 22)
-        }
-        .frame(minHeight: 44).contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(habit.name)
-        .accessibilityValue([habit.rate, habit.when, habit.aim.map { "Aim \($0) a week" }].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityIdentifier("habit.\(habit.key)")
+        HStack(spacing: 0) { ForEach(0..<7) { i in Text(Calendar.current.veryShortStandaloneWeekdaySymbols[(i + 1) % 7]).font(.caption).foregroundStyle(i == today ? Look.ink : Look.mid).fontWeight(i == today ? .semibold : .regular).frame(maxWidth: .infinity) } }
+            .accessibilityHidden(true)
     }
 }
 
-struct HabitSheet: View {
+/// A habit's week. A tap on a day that has been logs it, or takes it back.
+struct HabitLine: View {
+    @Environment(AppModel.self) private var model
+    let row: HabitRow, week: Int64, today: Int
+    let edit: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button(action: edit) {
+                HStack(alignment: .firstTextBaseline) { Text(row.label); Spacer(); Text(row.text).fontWeight(.medium).monospacedDigit() }.frame(minHeight: 36).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel(row.aloud).accessibilityHint("Edit").accessibilityIdentifier("habit.\(row.key)")
+            HStack(spacing: 0) { ForEach(0..<7) { cell($0) } }
+        }
+    }
+
+    @ViewBuilder private func cell(_ i: Int) -> some View {
+        let state = row.week[i], mark = DayMark(state: state, today: i == today).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        let name = Calendar.current.weekdaySymbols[(i + 1) % 7], spoken = "\(name), \(row.texts[i] ?? ["DONE": "done", "MISSED": "not done", "UNKNOWN": "nothing yet", "AHEAD": "ahead"][state.rawValue]!)"
+        if row.how == .automatic || state == .ahead { mark.accessibilityElement().accessibilityLabel(spoken) }
+        else if row.how == .scale {
+            Menu { ForEach(Array(row.scale.enumerated()), id: \.offset) { n, w in Button(w) { log(i, Double(n + row.lowest), w) } } } label: { mark }.accessibilityLabel(spoken)
+        } else {
+            Button { if row.how == .done && state == .done { clear(i) } else { log(i, row.how == .amount ? row.step : 1, row.label) } } label: { mark }
+                .buttonStyle(.plain).accessibilityLabel(spoken).accessibilityIdentifier("log.\(row.key).\(i)")
+                .contextMenu { if state == .done { Button("Clear", systemImage: "xmark") { clear(i) } } }
+                .sensoryFeedback(.success, trigger: row.texts[i])
+        }
+    }
+
+    private func log(_ i: Int, _ v: Double, _ what: String) {
+        let key = row.key, at = i == today ? Date.now : (week + Int64(i)).date.addingTimeInterval(12 * 3600)
+        Task { await model.tell(what) { $0.log(key: key, value: v, at: at.ms) } }
+    }
+    private func clear(_ i: Int) { let id = row.id, day = week + Int64(i); Task { await model.tell("Cleared") { $0.unlog(id: id, day: day) } } }
+}
+
+/// Filled: it happened. Ring: it did not. Small dot: nobody knows. Nothing: still to come.
+struct DayMark: View {
+    let state: DayCell, today: Bool
+    var body: some View {
+        ZStack {
+            switch state {
+            case .done: Circle().fill(today ? Look.radium : Look.ink).overlay(Circle().stroke(Look.ink.opacity(0.6), lineWidth: today ? 1 : 0)).frame(width: 22, height: 22)
+            case .missed: Circle().stroke(Look.mid, lineWidth: 1.4).frame(width: 21, height: 21)
+            case .unknown: if today { Circle().stroke(Look.violet, style: StrokeStyle(lineWidth: 1.6, dash: [3, 3])).frame(width: 21, height: 21) } else { Circle().fill(Look.mid).frame(width: 5, height: 5) }
+            case .ahead: Color.clear.frame(width: 21, height: 21)
+            }
+        }
+    }
+}
+
+private struct FoundLine: View {
+    @Environment(AppModel.self) private var model
+    let found: FoundHabit
+    var body: some View {
+        let id = found.id
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) { Text(found.label); Spacer(); Text("\(found.seen) of \(found.of)").foregroundStyle(Look.mid).monospacedDigit() }.accessibilityElement(children: .combine)
+            HStack(spacing: 12) {
+                Button("Keep") { Task { await model.tell("Kept") { $0.keepFound(id: id) } } }.buttonStyle(.borderedProminent).tint(Look.violet)
+                Button("Not a habit") { Task { await model.tell("Dropped") { $0.notHabit(id: id) } } }.buttonStyle(.bordered).tint(Look.ink)
+            }
+        }
+    }
+}
+
+private struct EveningLine: View {
+    @Environment(AppModel.self) private var model
+    let checkin: Checkin
+    var body: some View {
+        let at = Binding<Date>(get: { Calendar.current.date(bySettingHour: checkin.at / 60, minute: checkin.at % 60, second: 0, of: .now)! }, set: { d in set(checkin.on, Calendar.current.component(.hour, from: d) * 60 + Calendar.current.component(.minute, from: d)) })
+        HStack {
+            Toggle(isOn: Binding(get: { checkin.on }, set: { on in Task { if !on || model.sample { set(on, checkin.at) } else if await Reminders.allowed() { set(on, checkin.at) } } })) { Text("Check-in") }.tint(Look.violet)
+            if checkin.on { DatePicker("Time", selection: at, displayedComponents: .hourAndMinute).labelsHidden() }
+        }
+    }
+    private func set(_ on: Bool, _ at: Int) { Task { await model.tell { $0.checkin(on: on, at: Int32(at)) } } }
+}
+
+private struct AddSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let habit: HabitPicture
+    let ideas: [HabitIdea]
     @State private var name = ""
-    @State private var aim = 0
-    @State private var removing = false
+    var body: some View {
+        NavigationStack {
+            List {
+                HStack {
+                    TextField("Your own", text: $name).submitLabel(.done).onSubmit(add)
+                    Button("Add", action: add).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                ForEach(ideas) { i in
+                    Button { let k = i.key; Task { await model.tell(i.label) { $0.keepIdea(key: k) }; dismiss() } } label: { Label(i.label, systemImage: Glance.symbol(i.key)).foregroundStyle(Look.ink) }
+                }
+            }
+            .navigationTitle("Add").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+    private func add() { let n = name.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; Task { await model.tell(n) { $0.addHabit(label: n) }; dismiss() } }
+}
+
+private struct HabitSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let habit: HabitRow
+    @State private var name = ""
+    @State private var goal = 0
+    @State private var step = 1.0
+    @State private var timed = false
+    @State private var at = Date.now
+    @State private var remind = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section { Steady(weeks: habit.weeks).listRowBackground(Color.clear) }
                 TextField("Name", text: $name)
-                Stepper(value: $aim, in: 0...7) { LabeledContent("Aim", value: aim == 0 ? "None" : "\(aim) a week") }
-                Button("Remove", role: .destructive) { removing = true }
+                Stepper(value: $goal, in: 0...7) { LabeledContent("Days a week", value: goal == 0 ? "–" : "\(goal)") }
+                if habit.how == .amount { LabeledContent("One tap") { TextField("Amount", value: $step, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) } }
+                Toggle("Time", isOn: $timed.animation()).tint(Look.violet)
+                if timed {
+                    DatePicker("At", selection: $at, displayedComponents: .hourAndMinute)
+                    Toggle("Remind", isOn: $remind).tint(Look.violet)
+                }
+                Button("Stop following", role: .destructive) { let id = habit.id; Task { await model.tell("Stopped") { $0.endHabit(id: id) }; dismiss() } }
             }
-            .navigationTitle(habit.name).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(habit.label).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await model.change(habit, name: name, aim: aim == 0 ? nil : aim); dismiss() } }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            .confirmationDialog("Remove \(habit.name)?", isPresented: $removing, titleVisibility: .visible) {
-                Button("Remove", role: .destructive) { Task { await model.dismiss(habit); dismiss() } }
-            } message: { Text("Its days stay in your record.") }
-        }
-        .presentationDetents([.medium])
-        .onAppear { name = habit.name; aim = habit.aim ?? 0 }
-    }
-}
-
-/// One tap logs it. The last tap can be taken back.
-struct LogSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var last: Logged?
-    @State private var naming = false
-    @State private var name = ""
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    ForEach(model.scales) { s in ScaleRow(scale: s) { v in log(s.key, v) } }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12)], spacing: 18) {
-                        ForEach(model.quick) { q in
-                            Button { log(q.key, q.step) } label: {
-                                VStack(spacing: 6) {
-                                    Image(systemName: q.symbol).font(.title2).frame(height: 30)
-                                    Text(q.label).font(.subheadline).lineLimit(2).multilineTextAlignment(.center)
-                                    Text(q.today > 0 ? "\(q.today.formatted(.number.precision(.fractionLength(0...1)))) \(q.unit)" : " ").font(.caption).foregroundStyle(Look.mid).monospacedDigit()
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 88).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
-                            .accessibilityIdentifier("log.\(q.key)")
-                        }
-                        Button { naming = true } label: {
-                            VStack(spacing: 6) { Image(systemName: "plus").font(.title2).frame(height: 30); Text("New").font(.subheadline); Text(" ").font(.caption) }
-                                .frame(maxWidth: .infinity, minHeight: 88).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).foregroundStyle(Look.violet)
-                    }
-                }
-                .padding(Look.edge)
-            }
-            .background(Look.ground)
-            .navigationTitle("Log").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Undo") { if let l = last { last = nil; Task { await model.unlog(l) } } }.disabled(last == nil) }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-            .alert("New habit", isPresented: $naming) {
-                TextField("Reading", text: $name)
-                Button("Add") { let n = name; name = ""; Task { await model.addHabit(n) } }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Cancel", role: .cancel) { name = "" }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
             }
         }
         .presentationDetents([.medium, .large])
-        .sensoryFeedback(.success, trigger: last)
+        .onAppear {
+            name = habit.label; goal = habit.goal ?? 0; step = habit.step; timed = habit.at != nil
+            at = Calendar.current.date(bySettingHour: (habit.at ?? 1140) / 60, minute: (habit.at ?? 1140) % 60, second: 0, of: .now)!
+        }
     }
 
-    private func log(_ key: String, _ value: Double) {
-        let l = Logged(key: key, value: value, at: .now)
-        last = l
-        Task { await model.log(l) }
+    private func save() {
+        let id = habit.id, n = name, g = Int32(goal), s = step, m = timed ? Int32(Calendar.current.component(.hour, from: at) * 60 + Calendar.current.component(.minute, from: at)) : -1, ask = timed && remind
+        Task {
+            let r = ask ? await Reminders.allowed() : false
+            await model.tell("Saved") { $0.editHabit(id: id, label: n, goal: g, at: m, remind: r, step: s) }; dismiss()
+        }
     }
 }
 
-struct Scale: Identifiable, Equatable { var key: String, label: String, today: Double?; var id: String { key } }
-
-/// One to five, as growing cells.
-struct ScaleRow: View {
-    let scale: Scale
-    let pick: (Double) -> Void
+/// How steady it has been: days a week, twelve weeks back.
+private struct Steady: View {
+    let weeks: [Int]
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(scale.label).font(.subheadline)
-            HStack(spacing: 0) {
-                ForEach(1..<6) { i in
-                    let on = scale.today.map { Int($0.rounded()) == i } ?? false
-                    Button { pick(Double(i)) } label: {
-                        Circle().fill(on ? Look.radium : Look.ink.opacity(0.18)).overlay(Circle().stroke(Look.ink.opacity(on ? 0.7 : 0.35), lineWidth: on ? 1.5 : 1))
-                            .frame(width: 10 + CGFloat(i) * 5, height: 10 + CGFloat(i) * 5)
-                            .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(scale.label), \(i) of 5").accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
+        HStack(alignment: .bottom, spacing: 5) {
+            ForEach(Array(weeks.enumerated()), id: \.offset) { _, n in RoundedRectangle(cornerRadius: 2).fill(n > 0 ? Look.ink.opacity(0.7) : Look.faint).frame(height: 3 + CGFloat(n) * 6).frame(maxWidth: .infinity) }
         }
+        .frame(height: 46, alignment: .bottom)
+        .accessibilityElement().accessibilityLabel("Days a week, last 12 weeks").accessibilityValue(weeks.map(String.init).joined(separator: ", "))
     }
 }

@@ -1,92 +1,117 @@
 import SwiftUI
 
-struct TestsScreen: View {
+/// One change, one result, on days picked at random before the start.
+struct TestCard: View {
     @Environment(AppModel.self) private var model
+    let test: TestView
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 34) {
-                if model.trials.isEmpty { Empty(symbol: "testtube.2", title: "Pick a link to test") }
-                ForEach(model.trials) { TrialLine(trial: $0) }
+        let id = test.id
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(test.title) → \(test.result)")
+                Text([test.word, test.kept].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Look.mid)
             }
-            .padding(.horizontal, Look.edge).padding(.vertical, 12)
-        }
-        .background(Look.ground)
-        .navigationTitle("Tests")
-    }
-}
-
-struct TrialLine: View {
-    @Environment(AppModel.self) private var model
-    let trial: TrialPicture
-    @State private var stopping = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("\(trial.change) › \(trial.outcome)").font(.title3).fontWeight(.medium)
-            if case let .running(day, of) = trial.state {
-                HStack { Text("Day \(day) of \(of)").foregroundStyle(Look.mid); Spacer(); if let t = trial.today { Text(t).fontWeight(.medium) } }.font(.subheadline)
+            .accessibilityElement(children: .ignore).accessibilityLabel(test.aloud)
+            Plan(test: test)
+            if let on = test.today {
                 HStack(spacing: 12) {
-                    Button("Did it") { Task { await model.followed(trial, true) } }.buttonStyle(.borderedProminent).tint(Look.violet)
-                    Button("Didn't") { Task { await model.followed(trial, false) } }.buttonStyle(.bordered).tint(Look.ink)
+                    Label(on ? "Today: do it" : "Today: don't", systemImage: on ? "circle.fill" : "circle").font(.subheadline)
                     Spacer()
-                    Button("Stop", role: .destructive) { stopping = true }.buttonStyle(.borderless)
-                }
-            }
-            if let r = trial.result { Text(r).font(.title3); if let g = trial.range { Text(g).font(.subheadline).foregroundStyle(Look.mid) } }
-            TrialDays(days: trial.days)
-        }
-        .confirmationDialog("Stop this test?", isPresented: $stopping, titleVisibility: .visible) { Button("Stop", role: .destructive) { Task { await model.stop(trial) } } }
-    }
-}
-
-/// Every day of the test in two rows: with the change, and without it.
-struct TrialDays: View {
-    let days: [TrialPicture.Day]
-    var body: some View {
-        let vals = days.compactMap(\.value), lo = vals.min() ?? 0, hi = max(vals.max() ?? 1, lo + 1e-9)
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach([true, false], id: \.self) { on in
-                let own = days.filter { $0.on == on }.compactMap(\.value)
-                HStack(spacing: 10) {
-                    Text(on ? "With" : "Without").font(.footnote).foregroundStyle(Look.mid).frame(width: 62, alignment: .leading)
-                    Canvas { c, size in
-                        func x(_ v: Double) -> CGFloat { 6 + CGFloat((v - lo) / (hi - lo)) * (size.width - 12) }
-                        for v in own { c.fill(Path(ellipseIn: CGRect(x: x(v) - 3, y: size.height / 2 - 3, width: 6, height: 6)), with: .color(Look.ink.opacity(0.5))) }
-                        if !own.isEmpty {
-                            let m = own.reduce(0, +) / Double(own.count)
-                            var p = Path(); p.move(to: CGPoint(x: x(m), y: 2)); p.addLine(to: CGPoint(x: x(m), y: size.height - 2))
-                            c.stroke(p, with: .color(on ? Look.violet : Look.ink), lineWidth: 2.6)
-                        }
+                    let kept = test.did["\(test.dayNumber)"]
+                    ForEach([true, false], id: \.self) { yes in
+                        Button(yes ? "Kept" : "Missed") { Task { await model.tell(yes ? "Kept" : "Missed") { $0.did(id: id, yes: yes) } } }
+                            .buttonStyle(.bordered).tint(kept == yes ? Look.violet : Look.ink).accessibilityAddTraits(kept == yes ? .isSelected : [])
                     }
-                    .frame(height: 26)
                 }
-                .accessibilityElement().accessibilityLabel(on ? "With" : "Without").accessibilityValue("\(own.count) days")
             }
+            if let e = test.effect {
+                VStack(alignment: .leading, spacing: 2) { Text(e).font(.title2).fontWeight(.medium).monospacedDigit(); if let r = test.range { Text(r).font(.subheadline).foregroundStyle(Look.mid).monospacedDigit() } }
+                if let s = test.strip { ForEach([true, false], id: \.self) { on in HStack(spacing: 10) { Text(on ? "With" : "Without").font(.footnote).foregroundStyle(Look.mid).frame(width: 60, alignment: .leading); dots(on ? test.with : test.without, s) } } }
+            }
+            if test.verdict == .running { Button("Stop") { Task { await model.tell("Stopped") { $0.stopTest(id: id) } } }.font(.subheadline).foregroundStyle(Look.mid).frame(minHeight: 44) }
+        }
+    }
+
+    private func dots(_ list: [Dot], _ s: Strip) -> some View {
+        Canvas { c, size in
+            func x(_ v: Double) -> CGFloat { 5 + s.x(v) * (size.width - 10) }
+            for d in list { c.fill(Path(ellipseIn: CGRect(x: x(d.v) - 2.5, y: size.height / 2 - 2.5, width: 5, height: 5)), with: .color(Look.ink.opacity(0.5))) }
+            guard !list.isEmpty else { return }
+            let m = x(list.reduce(0) { $0 + $1.v } / Double(list.count))
+            var p = Path(); p.move(to: CGPoint(x: m, y: 2)); p.addLine(to: CGPoint(x: m, y: size.height - 2)); c.stroke(p, with: .color(Look.ink), lineWidth: 2.6)
+        }
+        .frame(height: 24).accessibilityHidden(true)
+    }
+
+    /// A cell a day: filled with the change, open without it. The days already lived are darker.
+    private struct Plan: View {
+        let test: TestView
+        var body: some View {
+            Canvas { c, size in
+                let days = Array(test.plan), per = 14, w = size.width / CGFloat(per), r = min(w / 2 - 2, 6)
+                for (i, d) in days.enumerated() {
+                    let at = CGPoint(x: (CGFloat(i % per) + 0.5) * w, y: (CGFloat(i / per) + 0.5) * 18), dot = Path(ellipseIn: CGRect(x: at.x - r, y: at.y - r, width: 2 * r, height: 2 * r))
+                    let ink = Look.ink.opacity(i <= test.dayNumber ? 0.85 : 0.35)
+                    if i == test.dayNumber && test.verdict == .running { c.lit(at, r: r) } else if d == "1" { c.fill(dot, with: .color(ink)) } else { c.stroke(dot, with: .color(ink), lineWidth: 1.2) }
+                }
+            }
+            .frame(height: CGFloat((test.plan.count + 13) / 14) * 18).accessibilityHidden(true)
         }
     }
 }
 
-/// Everything is fixed before it starts: the change, the result, the length.
+/// Everything is fixed before the first day: the change, the result, the length.
 struct NewTestScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let link: String
+    let from: String, result: String, lag: Int, idea: String?
+    @State private var plan: TestPlan?
+    @State private var results: [TestResult] = []
     @State private var change = ""
-    @State private var days = 42
-    @State private var plan: TrialPlan?
+    @State private var cause: String?
+    @State private var key = ""
+    @State private var after = 1
+    @State private var length = 1
+    @State private var remind = true
+    @State private var at = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now)!
+    @State private var refused = false
 
     var body: some View {
         Form {
             if let p = plan {
-                Section("Change") { TextField(p.hint, text: $change) }
-                Section { LabeledContent("Result", value: p.outcome) }
-                Section { Stepper(value: $days, in: 28...84, step: 14) { LabeledContent("Days", value: "\(days)") } } footer: { Text("Can notice \(p.smallest(days)) or more. Not for medicine or treatment.") }
-                Button("Start") { Task { await model.start(link: link, change: change.isEmpty ? p.hint : change, days: days); dismiss() } }
+                Section("Change") {
+                    TextField("No phone after 22:00", text: $change)
+                    if from.isEmpty { Menu("Ideas") { ForEach(p.ideas, id: \.self) { i in Button(i.change) { take(i) } } } }
+                }
+                Section {
+                    Picker("Result", selection: $key) { ForEach(results) { Text($0.label).tag($0.key) } }
+                    Picker("Length", selection: $length) { ForEach(p.lengths.indices, id: \.self) { Text("\(p.lengths[$0]) days").tag($0) } }
+                    if let n = results.first(where: { $0.key == key })?.notice[length] { LabeledContent("Notices from", value: n) }
+                    Toggle("Remind", isOn: $remind).tint(Look.violet)
+                    if remind { DatePicker("At", selection: $at, displayedComponents: .hourAndMinute) }
+                } footer: { Text(refused ? "Not this one. Ask a doctor first." : "Not for medicine, illness, food or sleep loss.").foregroundStyle(refused ? Look.warn : Look.mid) }
+                Button("Start tomorrow", action: start).disabled(change.trimmingCharacters(in: .whitespaces).isEmpty || key.isEmpty)
             }
         }
         .navigationTitle("Test").navigationBarTitleDisplayMode(.inline)
-        .task { plan = await model.plan(link) }
+        .task {
+            plan = await model.ask { $0.plan() }
+            let r = result; results = await model.ask { $0.resultsFor(key: r) } ?? []
+            change = idea ?? ""; cause = from.isEmpty ? nil : from; after = lag; key = results.first?.key ?? ""
+        }
+        .onChange(of: change) { refused = false }
+    }
+
+    private func take(_ i: TestIdea) { change = i.change; cause = i.from; after = i.lag; results = i.results; key = i.results.first?.key ?? "" }
+
+    private func start() {
+        guard let p = plan else { return }
+        let c = change, f = cause, k = key, l = Int32(after), n = Int32(p.lengths[length]), minutes = Int32(Calendar.current.component(.hour, from: at) * 60 + Calendar.current.component(.minute, from: at)), ask = remind
+        Task {
+            if await model.ask({ $0.refuses(change: c) ? "true" : "false" }) ?? false { refused = true; return }
+            let r = ask && !model.sample ? await Reminders.allowed() : false
+            await model.tell("Starts tomorrow") { $0.startTest(change: c, from: f, result: k, lag: l, days: n, remind: r ? minutes : -1) }; dismiss()
+        }
     }
 }
-
-struct TrialPlan { var hint: String; var outcome: String; var smallest: (Int) -> String }
