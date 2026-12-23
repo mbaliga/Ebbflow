@@ -21,11 +21,16 @@ concurrency:
 jobs:
   iphone:
     if: github.event.repository.private == false && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/ebbflow-ios'))
-    # GitHub often has no macos-26 to lend; macos-15 carries Xcode 26 too.
-    runs-on: macos-15
+    # Two kinds of Mac, because at busy hours one of them may not come at all. The first to fail stops the other.
+    strategy:
+      matrix:
+        include:
+          - { mac: macos-15, xcode: "26.3" }
+          - { mac: macos-26, xcode: 26.4.1 }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,7 +44,7 @@ jobs:
           path: |
             ~/.konan
             ~/.gradle/caches
-          key: konan-2.4.21-${{ hashFiles('ios/core/*.kts') }}
+          key: konan-2.4.21-${{ matrix.mac }}-${{ hashFiles('ios/core/*.kts') }}
       - name: XcodeGen
         run: brew install --quiet xcodegen
       - name: Engine and project
