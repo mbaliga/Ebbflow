@@ -226,7 +226,8 @@ struct BackupScreen: View {
     @State private var picking = false
     @State private var folder: URL?
     @State private var problem: String?
-    @State private var one = "", two = ""
+    @State private var one = ""
+    @State private var two = ""
 
     var body: some View {
         List {
