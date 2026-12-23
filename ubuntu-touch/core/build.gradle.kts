@@ -16,7 +16,7 @@ dependencies {
 
 // The engine's own list of what a store must do.
 val contract by tasks.registering(Sync::class) {
-    from("../../core-rhythm/src/commonTest/kotlin/ai/ebbflow/rhythm/StoreContract.kt")
+    from("../../core-rhythm/src/storeContract/kotlin/ai/ebbflow/rhythm/StoreContract.kt")
     into(layout.buildDirectory.dir("contract"))
 }
 kotlin.sourceSets.test { kotlin.srcDir(contract) }

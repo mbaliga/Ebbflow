@@ -21,7 +21,7 @@ class SqliteStoreTest {
         val zone = TimeZone.of("Asia/Kolkata"); val now = Instant.parse("2026-12-23T09:30:00Z")
         val made = SampleRecord.generate(120, LocalDate(2026, 12, 23), zone, until = now.toEpochMilliseconds())
         val file = folder.newFile()
-        fun look(l: Ledger) = l.analyse().let { a -> listOf(a.snapshot?.changes, a.snapshot?.graph?.edges, a.perspectives.mapValues { it.value.reading() }, a.sources.edges.toSet(), a.counts, a.available) }
+        fun look(l: Ledger) = l.analyse().let { a -> listOf(a.snapshot?.changes, a.snapshot?.graph?.edges, a.views.today(), a.linkViews, a.testViews, a.sources.edges.toSet(), a.counts, a.available) }
         fun ledger(s: ai.ebbflow.rhythm.RecordStore) = Ledger(s, "test", { zone }, { now })
         val memory = ledger(MemoryStore()).run { add(made.observations, made.labels); settleChanged(); look(this) }
         SqliteStore(file).use { ledger(it).run { add(made.observations, made.labels); settleChanged(); memory.zip(look(this)).forEach { (a, b) -> assertEquals(a, b) } } }

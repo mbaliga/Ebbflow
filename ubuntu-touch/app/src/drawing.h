@@ -36,7 +36,7 @@ protected:
     void geometryChanged(const QRectF &now, const QRectF &before) override;
 
 private:
-    struct Cell { QString id, label, category; QPointF at; QPainterPath shape; QRectF room; int links = 0; };
+    struct Cell { QString id, label; QPointF at; QPainterPath shape; QRectF room; int links = 0, texture = 0; bool alive = true; };
     void spread(QPainter *p);
     void columns(QPainter *p);
     void lanes(QPainter *p);
@@ -47,6 +47,7 @@ private:
     void swatch(QPainter *p);
     void cell(QPainter *p);
     void strength(QPainter *p);
+    void plan(QPainter *p);
     void graph(QPainter *p);
     void grow();
     void box(QPainter *p, const QVariantList &b, bool upright, qreal middle, qreal half, const std::function<qreal(qreal)> &at, const QColor &c, int texture);

@@ -52,15 +52,17 @@ class CoreTest {
         val day = c.ask("day", """{"day":"2026-12-22"}""")
         val steps = day.list("signals").first { it["key"].text == "steps" }
         assertEquals(6020.0, steps["value"].jsonPrimitive.double, 1.0)
-        assertEquals(12, steps["stand"]["n"].jsonPrimitive.int)
-        assertEquals("lowest", steps["stand"]["code"].text)
+        assertEquals(12, steps["days"].list("days").size)
+        assertEquals("Lowest of 13", steps["tag"].text)
+        assertEquals(listOf("weekday", "week_part"), day.list("likes").map { it["id"].text })
+        assertEquals("Weekdays", c.ask("day", """{"day":"2026-12-22","like":"week_part"}""").let { d -> d.list("likes").first { it["id"].text == d["like"].text }["label"].text })
         assertEquals(listOf("watch", "phone"), day["lines"].list("devices").map { it["kind"].text })
         assertEquals(1, day["lines"].list("overlaps").size.coerceAtMost(1))
         val signal = c.ask("signal", """{"key":"steps","day":"2026-12-22"}""")
-        assertEquals(7, signal.list("weekdays").size); assertEquals(12, signal.list("like").size); assertEquals(24, signal.list("like")[0].list("hours").size)
+        assertEquals(7, signal.list("weekdays").size); assertEquals(12, signal.list("days").size); assertEquals(24, signal.list("days")[0].list("hours").size)
         assertEquals(listOf("Watch A", "Phone B"), signal.list("sources").map { it["name"].text })
         // Today is compared up to this hour: only the morning walk has happened.
-        assertEquals(17, c.ask("day").list("signals").first { it["key"].text == "steps" }["hour"].jsonPrimitive.int)
+        assertEquals(17, c.ask("day")["hour"].jsonPrimitive.int)
     }
 
     @Test fun `another order is shown first and then kept`() = core().use { c ->
@@ -127,9 +129,9 @@ class CoreTest {
         core(home).use { c ->
             c.ask("habit", """{"label":"Mine"}"""); c.ask("sample", """{"on":true}""")
             assertTrue(c.ask("day").list("signals").size > 10)
-            assertTrue(c.ask("links").list("links").isNotEmpty()); assertTrue(c.ask("graph", """{"sources":true}""").list("feeds").isNotEmpty())
+            assertTrue(c.ask("links").list("links").isNotEmpty()); assertTrue(c.ask("graph", """{"sources":true}""").list("nodes").any { it["kind"].text == "source" })
             val l = c.ask("links").list("links")[0]
-            assertEquals(3, c.ask("link", """{"a":${l["a"]},"b":${l["b"]},"lag":${l["lag"]}}""").list("groups").size)
+            val link = c.ask("link", """{"a":${l["a"]},"b":${l["b"]},"lag":${l["lag"]}}"""); assertEquals(3, link.list("groups").size); assertEquals(listOf("Recorded", "Moves together", "Holds up", "Predicts", "Likely cause"), link.list("climbs").map { it["label"].text })
             c.ask("word", """{"a":${l["a"]},"b":${l["b"]},"say":"forget"}""")
             assertFalse(c.ask("links").list("links").any { it["a"] == l["a"] && it["b"] == l["b"] }); assertEquals(1, c.ask("links").list("aside").size)
             refuses("sample") { c.ask("export") }
@@ -145,7 +147,41 @@ class CoreTest {
         c.ask("putback", """{"src":"import:table"}"""); assertEquals(2, days())
         c.ask("remove", """{"src":"import:table"}"""); c.ask("bring", """{"file":"$file"}"""); assertEquals(2, days())
         assertEquals(2, c.ask("weeks").list("signals").size); assertEquals(371, c.ask("year", """{"key":"steps"}""").list("days").size)
-        assertTrue(c.ask("graph", """{"month":"2026-11"}""").list("nodes").isNotEmpty()); assertEquals(listOf("Nov", "Oct"), c.ask("graph").list("months").map { it["label"].text })
+        val g = c.ask("graph"); assertEquals(listOf("Now", "Nov", "Oct"), g.list("months").map { it["label"].text })
+        assertEquals("a month back is the same map", g.list("nodes").map { it["corners"] }, c.ask("graph", """{"month":${g.list("months")[1]["id"]}}""").list("nodes").map { it["corners"] })
+    }
+
+    @Test fun `a habit seen in the days can be kept or turned down`() = core().use { c ->
+        c.ask("bring", """{"file":"${table().path}"}""")
+        val found = c.ask("habits").list("found"); assertEquals(listOf("Every day"), found.map { it["days"].text }.distinct()); assertEquals(2, found.size)
+        c.ask("found", """{"id":${found[0]["id"]},"keep":true}"""); c.ask("found", """{"id":${found[1]["id"]}}""")
+        val now = c.ask("habits"); assertEquals(0, now.list("found").size); assertEquals("automatic", now.list("habits").single()["how"].text)
+    }
+
+    @Test fun `a test is drawn once, answered day by day and told only at the end`() = core().use { c ->
+        c.ask("bring", """{"file":"${table().path}"}""")
+        assertTrue(c.ask("test.ideas").list("ideas").any { i -> i.list("results").any { it["id"].text == "hr.resting" } })
+        assertTrue(c.ask("test.least", """{"result":"hr.resting","days":28}""")["text"].text.endsWith("bpm"))
+        refuses("refused") { c.ask("test.new", """{"change":"Skip my pills","result":"hr.resting"}""") }
+        val id = c.ask("test.new", """{"change":"Evening walk","from":"steps","result":"hr.resting","days":28}""")["id"]
+        fun test() = c.ask("test", """{"id":$id}""")
+        val plan = test()["plan"].text; assertEquals(28, plan.length); assertTrue(plan.chunked(2).all { it == "10" || it == "01" }); assertFalse("today" in test().jsonObject)
+        now = Instant.parse("2026-12-24T11:30:00Z")
+        assertEquals(plan[0] == '1', c.ask("day").list("tests").single()["today"].jsonPrimitive.boolean)
+        c.ask("test.did", """{"id":$id,"did":true}"""); assertTrue(test()["did"].jsonPrimitive.boolean); assertEquals("running", test()["verdict"].text); assertFalse("effect" in test().jsonObject)
+        now = Instant.parse("2027-01-25T11:30:00Z"); assertEquals("nothing was measured", "too_few", test()["verdict"].text)
+        c.ask("test.remove", """{"id":$id}"""); refuses("gone") { test() }
+    }
+
+    @Test fun `a signal can be hidden, joined and split again`() = core().use { c ->
+        c.ask("habit", """{"label":"Tea"}"""); c.ask("habit", """{"label":"Green tea"}""")
+        val keys = c.ask("habits").list("habits").map { it["key"].text }; assertEquals(listOf("habit.tea", "habit.green-tea"), keys)
+        keys.forEach { c.ask("log", """{"key":"$it"}""") }
+        assertEquals(listOf("Green tea"), c.ask("thing", """{"key":"habit.tea"}""").list("same").map { it["label"].text })
+        c.ask("join", """{"key":"habit.green-tea","to":"habit.tea"}"""); assertEquals("habit.green-tea", c.ask("thing", """{"key":"habit.tea"}""").list("joined").single()["id"].text)
+        c.ask("join", """{"key":"habit.green-tea"}"""); assertEquals(0, c.ask("thing", """{"key":"habit.tea"}""").list("joined").size)
+        c.ask("hide", """{"key":"habit.tea","on":true}"""); assertTrue(c.ask("thing", """{"key":"habit.tea"}""")["hidden"].jsonPrimitive.boolean)
+        assertFalse(c.ask("day").list("signals").any { it["key"].text == "habit.tea" })
     }
 
     @Test fun `steps from the phone, and nothing unlikely`() = core().use { c ->
@@ -153,6 +189,9 @@ class CoreTest {
         c.ask("steps", """{"from":${t - 3_600_000},"until":$t,"n":1200}""")
         val day = c.ask("day"); assertEquals(1200.0, day.list("signals").single()["value"].jsonPrimitive.double, 1.0); assertEquals("phone", day["lines"].list("devices").single()["kind"].text)
         refuses("unlikely") { c.ask("steps", """{"from":${t - 1000},"until":$t,"n":1200}""") }
+        // The sample is a look at something made up; the person goes on walking.
+        c.ask("sample", """{"on":true}"""); c.ask("steps", """{"from":${t - 7_200_000},"until":${t - 3_600_000},"n":800}"""); c.ask("sample", """{"on":false}""")
+        assertEquals(2000.0, c.ask("day").list("signals").single()["value"].jsonPrimitive.double, 1.0)
         c.ask("erase"); assertTrue(c.ask("hello")["empty"].jsonPrimitive.boolean)
     }
 

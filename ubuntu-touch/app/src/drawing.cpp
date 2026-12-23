@@ -26,28 +26,6 @@ QPainterPath rounded(const QPolygonF &side, qreal keep = 0.72)
     path.closeSubpath();
     return path;
 }
-
-/// The part of a polygon on the near side of the line halfway between two points, `gap` short of it.
-QPolygonF nearer(const QPolygonF &in, QPointF own, QPointF other, qreal gap)
-{
-    const QPointF d = other - own; const qreal len = std::hypot(d.x(), d.y()); if (len < 1e-6) return in;
-    const QPointF n = d / len; const QPointF on = (own + other) / 2 - n * gap;
-    const auto side = [&](QPointF q) { return QPointF::dotProduct(q - on, n); };
-    QPolygonF out;
-    for (int i = 0; i < in.size(); ++i) {
-        const QPointF a = in[i], b = in[(i + 1) % in.size()]; const qreal sa = side(a), sb = side(b);
-        if (sa <= 0) out << a;
-        if ((sa < 0 && sb > 0) || (sa > 0 && sb < 0)) out << a + (b - a) * (sa / (sa - sb));
-    }
-    return out;
-}
-
-QPointF centre(const QPolygonF &p)
-{
-    qreal area = 0; QPointF c;
-    for (int i = 0; i < p.size(); ++i) { const QPointF a = p[i], b = p[(i + 1) % p.size()]; const qreal f = a.x() * b.y() - b.x() * a.y(); area += f; c += (a + b) * f; }
-    return qFuzzyIsNull(area) ? (p.isEmpty() ? QPointF() : p[0]) : c / (3 * area);
-}
 }
 
 Drawing::Drawing(QQuickItem *parent) : QQuickPaintedItem(parent)
@@ -66,7 +44,7 @@ void Drawing::paint(QPainter *p)
     p->setRenderHint(QPainter::Antialiasing);
     static const QHash<QString, void (Drawing::*)(QPainter *)> how {
         {"spread", &Drawing::spread}, {"columns", &Drawing::columns}, {"lanes", &Drawing::lanes}, {"hours", &Drawing::hours}, {"strip", &Drawing::strip},
-        {"grid", &Drawing::grid}, {"swatch", &Drawing::swatch}, {"cell", &Drawing::cell}, {"strength", &Drawing::strength}, {"graph", &Drawing::graph}, {"year", &Drawing::year}};
+        {"grid", &Drawing::grid}, {"swatch", &Drawing::swatch}, {"cell", &Drawing::cell}, {"strength", &Drawing::strength}, {"graph", &Drawing::graph}, {"year", &Drawing::year}, {"plan", &Drawing::plan}};
     if (const auto f = how.value(m_kind)) (this->*f)(p);
 }
 
@@ -175,19 +153,26 @@ void Drawing::hours(QPainter *p)
     for (int i = 0; i < h.size(); ++i) { const qreal v = num(h[i]); if (std::isnan(v)) continue; const qreal t = qBound(0.0, (v - low) / span, 1.0) * height(); if (v > low) fill(p, QRectF(i * w + u(.7), height() - qMax(t, u(1.5)), w - u(1.4), qMax(t, u(1.5))), 0, own ? m_glow : faded(.6)); }
 }
 
-/// Twelve weeks of days in a row, over the usual range. figure: [84]; extra: {low, high}.
+/// Twelve weeks of days in a row, over the usual range. figure: [84]; extra: {low, high}, or {lows, highs} for a range that moved with the time.
 void Drawing::strip(QPainter *p)
 {
     const QVariantList d = list(m_figure); if (d.isEmpty()) return; const QVariantMap e = map(m_extra); const qreal a = num(e["low"]), b = num(e["high"]);
-    qreal lo = a, hi = b; for (const QVariant &v : d) { const qreal n = num(v); if (std::isnan(n)) continue; lo = std::isnan(lo) ? n : qMin(lo, n); hi = std::isnan(hi) ? n : qMax(hi, n); }
+    const QVariantList lows = list(e["lows"]), highs = list(e["highs"]);
+    qreal lo = a, hi = b; for (const QVariant &v : d + lows + highs) { const qreal n = num(v); if (std::isnan(n)) continue; lo = std::isnan(lo) ? n : qMin(lo, n); hi = std::isnan(hi) ? n : qMax(hi, n); }
     if (std::isnan(lo)) return;
     const qreal pad = u(9), span = hi > lo ? hi - lo : 1, w = (width() - 2 * pad) / qMax(1, d.size() - 1);
     const auto y = [&](qreal v) { return height() - pad - (v - lo) / span * (height() - 2 * pad); };
     if (!std::isnan(a) && !std::isnan(b)) fill(p, QRectF(0, y(b), width(), qMax(y(a) - y(b), u(2))), 1, faded(.28));
+    if (lows.size() == d.size() && highs.size() == d.size()) {
+        QPolygonF band; for (int i = 0; i < d.size(); ++i) if (!std::isnan(num(lows[i]))) band << QPointF(pad + i * w, y(num(highs[i])) - u(1));
+        for (int i = d.size() - 1; i >= 0; --i) if (!std::isnan(num(lows[i]))) band << QPointF(pad + i * w, y(num(lows[i])) + u(1));
+        if (band.size() > 3) { QPainterPath path; path.addPolygon(band); path.closeSubpath(); fill(p, path, 1, faded(.28)); }
+    }
+    const auto away = [&](int i, qreal v) { return v < num(lows.value(i), a) || v > num(highs.value(i), b); };
     // A stretch that moved away from the weeks before it.
     for (const QVariant &c : list(e["changes"])) { const QVariantMap m = map(c); const QRectF r(pad + (m["at"].toInt() - .5) * w, 0, (m["to"].toInt() - m["at"].toInt() + 1) * w, height()); p->fillRect(r, faded(.09)); p->fillRect(QRectF(r.left(), height() - u(2), r.width(), u(2)), m_glow); }
     p->setPen(Qt::NoPen);
-    for (int i = 0; i < d.size(); ++i) { const qreal v = num(d[i]); if (std::isnan(v)) continue; const QPointF q(pad + i * w, y(v)); if (i == d.size() - 1) today(p, q); else { p->setBrush(faded(v < a || v > b ? 1 : .55)); p->drawEllipse(q, u(1.9), u(1.9)); } }
+    for (int i = 0; i < d.size(); ++i) { const qreal v = num(d[i]); if (std::isnan(v)) continue; const QPointF q(pad + i * w, y(v)); if (i == d.size() - 1) today(p, q); else { p->setBrush(faded(away(i, v) ? 1 : .55)); p->drawEllipse(q, u(1.9), u(1.9)); } }
 }
 
 /// Twelve weeks of a habit, a column a week, Monday on top. Cells grow with the amount; a small dot is a day it did not happen, nothing is a day nobody was looking.
@@ -218,8 +203,10 @@ void Drawing::year(QPainter *p)
         p->setBrush(i == spot ? m_glow : faded(.35 + .55 * t)); const qreal r = big * (.32 + .68 * t); p->drawEllipse(c, r, r);
     }
     for (const QVariant &v : list(e["marks"])) { const QVariantMap m = map(v); const int a = m["from"].toInt(), b = m["to"].toInt(); p->fillRect(QRectF(a / 7 * w, height() - foot + u(1), (b / 7 - a / 7 + 1) * w, u(2)), m_glow); }
-    p->setPen(faded(.62)); qreal free = 0; const QFontMetricsF size(f);
-    for (const QVariant &v : list(e["months"])) { const QVariantList m = list(v); const QString t = m.value(1).toString(); const qreal x = m.value(0).toInt() * w; if (x < free || x + size.horizontalAdvance(t) > width()) continue; p->drawText(QPointF(x, height() - u(2)), t); free = x + size.horizontalAdvance(t) + u(8); }
+    p->setPen(faded(.62)); const QFontMetricsF size(f); const QVariantList months = list(e["months"]);
+    // Every month where there is room, or every second or third one: never some and not others.
+    const int each = qMax(1, int(std::ceil((size.horizontalAdvance("Mar") + u(7)) / (w * 4.35))));
+    for (int i = 0; i < months.size(); i += each) { const QVariantList m = list(months[i]); const QString t = m.value(1).toString(); const qreal x = m.value(0).toInt() * w; if (x + size.horizontalAdvance(t) <= width()) p->drawText(QPointF(x, height() - u(2)), t); }
 }
 
 void Drawing::swatch(QPainter *p) { fill(p, QRectF(0, height() / 2 - u(6), width(), u(12)), m_figure.toInt(), faded(.85)); }
@@ -236,32 +223,45 @@ void Drawing::cell(QPainter *p)
     p->setPen(QPen(full > 0 ? m_glow : faded(.6), u(1.4))); p->setBrush(Qt::NoBrush); p->drawPath(path);
 }
 
-/// One to five small cells, as many full as the link is strong.
+/// Four small cells, as many full as steps a link has passed.
 void Drawing::strength(QPainter *p)
 {
-    const int n = m_figure.toInt(); const qreal h = height(), w = width() / 5; p->setPen(QPen(faded(.55), u(1)));
-    for (int i = 0; i < 5; ++i) { QPolygonF s; for (int k = 0; k < 6; ++k) { const qreal t = 2 * M_PI * k / 6 + .5 + i * .3; s << QPointF(w * (i + .5), h / 2) + QPointF(std::cos(t), std::sin(t)) * qMin(w, h) * .44; } p->setBrush(i < n ? m_ink : Qt::transparent); p->drawPath(rounded(s, .5)); }
+    const int n = m_figure.toInt(); const qreal h = height(), w = width() / 4; p->setPen(QPen(faded(.55), u(1)));
+    for (int i = 0; i < 4; ++i) { QPolygonF s; for (int k = 0; k < 6; ++k) { const qreal t = 2 * M_PI * k / 6 + .5 + i * .3; s << QPointF(w * (i + .5), h / 2) + QPointF(std::cos(t), std::sin(t)) * qMin(w, h) * .44; } p->setBrush(i < n ? m_ink : Qt::transparent); p->drawPath(rounded(s, .5)); }
 }
 
-// The graph: a tissue. Every signal is a cell, linked ones grow side by side, and a link is a channel between two nuclei.
+/// The days of a test, two weeks a row: full with the change, empty without, today ringed. figure: "1001…"; extra: today's number.
+void Drawing::plan(QPainter *p)
+{
+    const QString days = m_figure.toString(); const int now = m_extra.toInt(); const qreal w = width() / 14, r = w * .36;
+    for (int i = 0; i < days.size(); ++i) {
+        const QPointF c((i % 14 + .5) * w, (i / 14 + .5) * w); const bool on = days[i] == '1'; const QColor k = i == now ? m_glow : faded(i < now ? .9 : .4);
+        QPolygonF s; for (int n = 0; n < 6; ++n) { const qreal t = 2 * M_PI * n / 6 + (i % 5) * .23; s << c + QPointF(std::cos(t), std::sin(t)) * r * (on ? 1.05 : .95); }
+        p->setPen(QPen(k, u(1.2))); p->setBrush(on ? QBrush(k) : Qt::NoBrush); p->drawPath(rounded(s, .5));
+        if (i == now) { p->setBrush(Qt::NoBrush); p->drawEllipse(c, w * .46, w * .46); }
+    }
+}
+
+// The graph: a tissue. The engine grows the cells, the same on every platform; here their corners are rounded and their walls set apart.
 
 void Drawing::grow()
 {
     m_grown = true; m_cells.clear();
-    const QVariantList nodes = list(map(m_figure)["nodes"]); if (nodes.isEmpty() || width() < 10 || height() < 10) return;
-    const qreal pad = u(4); const QRectF all(pad, pad, width() - 2 * pad, height() - 2 * pad);
-    // The organism: a rounded outline the outer cells end at.
-    QPolygonF skin; for (int i = 0; i < 72; ++i) { const qreal t = 2 * M_PI * i / 72, c = std::cos(t), s = std::sin(t), k = .36; skin << all.center() + QPointF(std::copysign(std::pow(std::abs(c), k), c) * all.width() / 2, std::copysign(std::pow(std::abs(s), k), s) * all.height() / 2); }
-    for (const QVariant &v : nodes) { const QVariantMap n = map(v); Cell c; c.id = n["id"].toString(); c.label = n["label"].toString(); c.category = n["category"].toString(); c.links = n["links"].toInt(); c.at = QPointF(all.left() + all.width() * (.08 + .84 * num(n["x"], .5)), all.top() + all.height() * (.08 + .84 * num(n["y"], .5))); m_cells << c; }
-    const auto room = [&](int i, qreal gap) { QPolygonF q = skin; for (int j = 0; j < m_cells.size() && !q.isEmpty(); ++j) if (j != i) q = nearer(q, m_cells[i].at, m_cells[j].at, gap); return q; };
-    // A few steps towards even cells, so that every one has room for its name.
-    for (int step = 0; step < 24; ++step) { QVector<QPointF> to; for (int i = 0; i < m_cells.size(); ++i) { const QPolygonF q = room(i, 0); to << (q.size() > 2 ? centre(q) : m_cells[i].at); } for (int i = 0; i < m_cells.size(); ++i) m_cells[i].at += (to[i] - m_cells[i].at) * .8; }
-    for (int i = 0; i < m_cells.size(); ++i) {
-        QPolygonF q = room(i, u(2)); if (q.size() < 3) continue;
-        // Corners closer together than this are one corner.
-        QPolygonF kept; for (const QPointF &c : q) if (kept.isEmpty() || std::hypot(c.x() - kept.last().x(), c.y() - kept.last().y()) > u(9)) kept << c;
-        if (kept.size() > 3 && std::hypot(kept.first().x() - kept.last().x(), kept.first().y() - kept.last().y()) < u(9)) kept.removeLast();
-        m_cells[i].shape = rounded(kept.size() > 2 ? kept : q, .6); m_cells[i].room = m_cells[i].shape.boundingRect();
+    const QVariantMap g = map(m_figure); const QVariantList nodes = list(g["nodes"]); const qreal tall = num(g["tall"], 1); if (nodes.isEmpty() || width() < 10 || height() < 10) return;
+    const qreal sx = width(), sy = height() / tall;
+    for (const QVariant &v : nodes) {
+        const QVariantMap n = map(v); Cell c; c.id = n["id"].toString(); c.label = n["label"].toString(); c.links = n["links"].toInt(); c.alive = n["alive"].toBool(); c.at = QPointF(num(n["x"], .5) * sx, num(n["y"], .5) * sy);
+        const QString kind = n["kind"].toString(), category = n["category"].toString();
+        c.texture = kind == "event" || kind == "context" ? 3 : kind == "test" || kind == "rule" ? 5 : kind == "behaviour" || kind == "state" ? 4 : kind == "source" ? 0 : category == "sleep" || category == "heart" ? 1 : category == "device" ? 2 : category == "practice" || category == "mind" ? 4 : 0;
+        const QVariantList xy = list(n["corners"]); QPolygonF q;
+        for (int i = 0; i + 1 < xy.size(); i += 2) {
+            QPointF at(num(xy[i]) * sx, num(xy[i + 1]) * sy); const QPointF in = c.at - at; const qreal len = std::hypot(in.x(), in.y()); if (len > 1) at += in / len * u(2.4);
+            // Corners closer together than this are one corner.
+            if (q.isEmpty() || std::hypot(at.x() - q.last().x(), at.y() - q.last().y()) > u(8)) q << at;
+        }
+        if (q.size() > 3 && std::hypot(q.first().x() - q.last().x(), q.first().y() - q.last().y()) < u(8)) q.removeLast();
+        if (q.size() < 3) continue;
+        c.shape = rounded(q, .55); c.room = c.shape.boundingRect(); m_cells << c;
     }
 }
 
@@ -269,16 +269,15 @@ void Drawing::graph(QPainter *p)
 {
     if (!m_grown) grow();
     if (m_cells.isEmpty()) return;
-    static const QHash<QString, int> textures {{"sleep", 4}, {"heart", 1}, {"activity", 2}, {"device", 3}, {"practice", 5}, {"mind", 0}};
     const QVariantMap g = map(m_figure); QHash<QString, int> at; for (int i = 0; i < m_cells.size(); ++i) at[m_cells[i].id] = i;
     QSet<QString> with; const auto touches = [&](const QVariantMap &e) { return m_chosen.isEmpty() || e["a"].toString() == m_chosen || e["b"].toString() == m_chosen; };
-    for (const char *k : {"edges", "feeds"}) for (const QVariant &v : list(g[k])) { const QVariantMap e = map(v); if (touches(e)) with << e["a"].toString() << e["b"].toString(); }
+    const QVariantList edges = list(g["edges"]);
+    for (const QVariant &v : edges) { const QVariantMap e = map(v); if (touches(e)) with << e["a"].toString() << e["b"].toString(); }
     for (const Cell &c : qAsConst(m_cells)) {
-        const bool own = c.id == m_chosen, near = m_chosen.isEmpty() ? c.links > 0 : with.contains(c.id), source = c.category == "source";
+        const bool own = c.id == m_chosen, near = c.alive && (m_chosen.isEmpty() ? c.links > 0 : with.contains(c.id));
         if (own) { QColor w = m_glow; w.setAlphaF(.2); p->fillPath(c.shape, w); }
-        else if (source) p->fillPath(c.shape, faded(near ? .2 : .08));
-        else fill(p, c.shape, textures.value(c.category, 2), faded(near ? .17 : .06));
-        p->setBrush(Qt::NoBrush); p->setPen(QPen(own ? m_glow : faded(near ? .55 : .2), u(own ? 2 : 1.2))); p->drawPath(c.shape);
+        else if (c.alive) fill(p, c.shape, c.texture, faded(c.texture == 0 ? (near ? .1 : .05) : near ? .17 : .06));
+        p->setBrush(Qt::NoBrush); p->setPen(QPen(own ? m_glow : faded(!c.alive ? .1 : near ? .5 : .2), u(own ? 2 : 1.2))); p->drawPath(c.shape);
     }
     const auto channel = [&](const QVariantMap &e, qreal wide, QColor c, bool arrow, bool minus) {
         const int i = at.value(e["a"].toString(), -1), j = at.value(e["b"].toString(), -1); if (i < 0 || j < 0) return;
@@ -286,18 +285,23 @@ void Drawing::graph(QPainter *p)
         const QPointF bend = (a + b) / 2 + side * len * .12; QPainterPath path(a); path.quadTo(bend, b);
         QPen pen(c, wide, minus ? Qt::DashLine : Qt::SolidLine, minus ? Qt::FlatCap : Qt::RoundCap); if (minus) pen.setDashPattern({3 / qMax(.6, wide / u(3)), 2 / qMax(.6, wide / u(3))}); p->setPen(pen); p->setBrush(Qt::NoBrush); p->drawPath(path);
         if (!arrow) return; // the next day: a head part of the way along
-        const QPointF m = path.pointAtPercent(.6), n = path.pointAtPercent(.66), t = (n - m) / std::hypot(n.x() - m.x(), n.y() - m.y()), s(-t.y(), t.x()); const qreal z = u(5) + wide / 2;
+        const QPointF m = path.pointAtPercent(.6), n = path.pointAtPercent(.66), t = (n - m) / std::hypot(n.x() - m.x(), n.y() - m.y()), s(-t.y(), t.x()); const qreal z = u(4) + wide / 2;
         QPainterPath head(m + t * z * 1.5); head.lineTo(m + s * z); head.lineTo(m - s * z); head.closeSubpath(); p->fillPath(head, c);
     };
-    for (const QVariant &v : list(g["feeds"])) { const QVariantMap e = map(v); if (touches(e)) channel(e, u(1 + 3 * num(e["led"], 0)), faded(m_chosen.isEmpty() ? .22 : .7), false, false); }
-    for (const QVariant &v : list(g["edges"])) { const QVariantMap e = map(v); const bool lit = touches(e); QColor c = lit ? m_accent : faded(.14); if (lit && m_chosen.isEmpty()) c.setAlphaF(.85); channel(e, u(1.5 + 5 * qAbs(num(e["effect"], 0))), c, e["lag"].toInt() > 0, !e["up"].toBool()); }
+    // With nothing chosen only the surest links are bright; the rest are there, and a press on a cell brings out its own.
+    for (int pass = 0; pass < 2; ++pass) { int seen = 0; for (const QVariant &v : edges) {
+        const QVariantMap e = map(v); const bool link = e["link"].toBool(), lit = touches(e); if (link != (pass == 1)) continue;
+        if (!link) { channel(e, u(1.3), faded(!lit ? .06 : m_chosen.isEmpty() ? .18 : .7), false, false); continue; }
+        const bool bright = lit && (!m_chosen.isEmpty() || seen++ < 9);
+        channel(e, bright ? u(.9 + .6 * e["step"].toInt()) : u(1.2), bright ? m_accent : faded(lit ? .22 : .1), bright && e["lag"].toInt() > 0, !e["up"].toBool());
+    } }
     for (const Cell &c : qAsConst(m_cells)) {
-        const bool lit = m_chosen.isEmpty() ? true : with.contains(c.id) || c.id == m_chosen;
-        QFont f = letters(12.5); QRectF r = c.room.adjusted(u(7), u(5), -u(7), -u(5)); r.moveCenter(c.at);
+        const bool lit = c.alive && (m_chosen.isEmpty() || with.contains(c.id) || c.id == m_chosen);
+        QFont f = letters(12.5); QRectF r(0, 0, 2 * qMin(c.at.x() - c.room.left(), c.room.right() - c.at.x()) - u(14), c.room.height() - u(8)); r.moveCenter(c.at);
         const int how = Qt::AlignCenter | Qt::TextWordWrap; QRectF need = QFontMetricsF(f).boundingRect(r, how, c.label);
         for (qreal s = 11.5; s * m_textScale >= 8.5 && (need.height() > r.height() || need.width() > r.width()); s -= 1) { f = letters(s); need = QFontMetricsF(f).boundingRect(r, how, c.label); }
         QColor back = m_paper; back.setAlphaF(.78); p->setPen(Qt::NoPen); p->setBrush(back); p->drawRoundedRect(need.adjusted(-u(4), -u(1), u(4), u(1)), u(5), u(5));
-        p->setFont(f); p->setPen(c.id == m_chosen ? m_ink : faded(lit ? .95 : .4)); p->drawText(r, how, c.label);
+        p->setFont(f); p->setPen(c.id == m_chosen ? m_ink : faded(!c.alive ? .25 : lit ? .95 : .4)); p->drawText(r, how, c.label);
     }
 }
 

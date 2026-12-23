@@ -6,33 +6,35 @@ Page {
     root: true
     property var d: null
     property bool every: false
+    property string like: ""     // the days it is compared with; empty: the best choice
     readonly property bool blank: window.hello.empty === true
     title: !d || blank ? "" : d.isToday ? qsTr("Today") : d.weekday
     under: !d || blank ? "" : (d.isToday ? d.weekday + "  " : "") + d.date
-    function reload() { window.ask("day", { day: window.day }, function(x) { if (!page) return; d = x }) }
-    readonly property int like: d && d.signals.length ? Math.max.apply(null, d.signals.map(function(s) { return s.stand.n })) : 0
+    function reload() { window.ask("day", { day: window.day, like: like || undefined }, function(x) { if (!page) return; d = x }) }
     actions: [ DayBefore { d: page.d }, DayAfter { d: page.d } ]
 
     Loader { active: page.blank; width: parent.width; source: "Empty.qml"; visible: active }
-    T { width: parent.width; visible: text !== "" && !page.blank; text: page.d ? Ui.headline(page.d) : ""; size: 32; topPadding: Ui.dp(10) }
-    T { width: parent.width; visible: !page.blank && page.like > 0; bottomPadding: Ui.dp(14); size: 13; soft: true; text: page.d ? qsTr("Among %1 %2s").arg(page.like).arg(page.d.weekday) : "" }
+    T { width: parent.width; visible: text !== "" && !page.blank; text: page.d ? page.d.headline : ""; size: 32; topPadding: Ui.dp(10) }
+    Choice { visible: page.d && !page.blank && page.d.signals.length > 0; options: page.d ? page.d.likes : []; value: page.d ? page.d.like : ""; onPicked: { page.like = id; page.reload() } }
+    Item { width: 1; height: Ui.dp(8) }
     T { width: parent.width; visible: page.d && !page.blank && page.d.signals.length === 0; text: "–"; size: 32; soft: true; topPadding: Ui.dp(20) }
 
     Repeater {
         model: page.d && !page.blank ? page.d.signals.filter(function(s) { return s.main || page.every }) : []
         Press {
-            width: parent.width; implicitHeight: block.height + Ui.dp(14); onClicked: window.push("Signal", { key: modelData.key, day: window.day })
-            name: modelData.label + ", " + modelData.text + Ui.aloud(modelData.stand)
+            width: parent.width; implicitHeight: block.height + Ui.dp(14); onClicked: window.push("Signal", { key: modelData.key, day: window.day, like: page.d.like })
+            name: modelData.aloud
             Column { id: block; width: parent.width
                 Item { width: parent.width; readonly property bool stacked: label.implicitWidth + value.implicitWidth + tag.implicitWidth + Ui.dp(34) > width; height: value.height + (stacked ? label.height : 0)
                     T { id: label; text: modelData.label; soft: true; wrapMode: Text.NoWrap; y: parent.stacked ? 0 : value.baselineOffset - baselineOffset }
-                    T { id: tag; visible: modelData.stand.code !== "usual"; text: visible ? Ui.tag(modelData.stand) : ""; size: 14; wrapMode: Text.NoWrap; x: label.implicitWidth + Ui.dp(14); y: label.y + label.baselineOffset - baselineOffset }
+                    T { id: tag; visible: modelData.tag !== undefined; text: modelData.tag || ""; size: 14; wrapMode: Text.NoWrap; x: label.implicitWidth + Ui.dp(14); y: label.y + label.baselineOffset - baselineOffset }
                     T { id: value; x: parent.stacked ? 0 : parent.width - width; y: parent.stacked ? label.height : 0; text: modelData.text; size: 22; wrapMode: Text.NoWrap; font.weight: Font.Normal } }
-                Fig { width: parent.width; height: Ui.dp(32); kind: "spread"; figure: modelData.days; extra: modelData.whole ? modelData.value : undefined } }
+                Fig { width: parent.width; height: Ui.dp(32); kind: "spread"; figure: modelData.days; extra: modelData.at } }
         }
     }
-    Word { visible: page.d && page.d.signals.some(function(s) { return !s.main }); text: page.every ? qsTr("Fewer") : qsTr("All %1").arg(page.d ? page.d.signals.length : 0); onClicked: page.every = !page.every }
+    Word { visible: page.d && page.d.signals.some(function(s) { return !s.main }); text: page.every ? qsTr("Less") : qsTr("More"); onClicked: page.every = !page.every }
 
+    Repeater { model: page.d ? page.d.tests : []; Row2 { text: modelData.title; value: modelData.today ? qsTr("Today: do it") : qsTr("Today: as usual"); onClicked: window.push("Test", { id: modelData.id }) } }
     Section { visible: page.d && !page.blank; text: qsTr("Kind of day"); about: qsTr("Training, travel, ill and off days are compared with their own kind.") }
     Flow { visible: page.d && !page.blank; width: parent.width
         Repeater { model: page.d ? page.d.kinds : []

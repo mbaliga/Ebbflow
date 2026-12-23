@@ -49,12 +49,12 @@ Page {
         T { visible: page.weeks && page.weeks.signals.length === 0; text: "–"; size: 32; soft: true; topPadding: Ui.dp(20) }
         Repeater { model: page.weeks ? page.weeks.signals : []
             Press { width: parent.width; implicitHeight: row.implicitHeight + Ui.dp(74); onClicked: window.push("Signal", { key: modelData.key }); readonly property var c: modelData.changes[0] || null
-                name: modelData.label + (c ? ", " + c.before + " > " + c.after + ", " + c.from : "")
+                name: modelData.aloud + (c ? ", " + c.text + ", " + c.dates : "")
                 Item { id: row; width: parent.width; implicitHeight: weekLabel.height + (moved.visible ? moved.height : 0)
                     T { id: weekLabel; text: modelData.label; soft: true; width: parent.width - since.width - Ui.dp(8) }
-                    T { id: moved; visible: parent.parent.c !== null; anchors.top: weekLabel.bottom; width: parent.width; text: visible ? parent.parent.c.before + "  >  " + parent.parent.c.after : ""; size: 20 }
-                    T { id: since; visible: moved.visible; anchors { right: parent.right; baseline: weekLabel.baseline } text: visible ? parent.parent.c.from : ""; size: 13; soft: true } }
-                Fig { anchors { top: row.bottom; topMargin: Ui.dp(2) } width: parent.width; height: Ui.dp(64); kind: "strip"; figure: modelData.strip; extra: ({ low: modelData.normal ? modelData.normal.low : undefined, high: modelData.normal ? modelData.normal.high : undefined, changes: modelData.changes }) } } }
+                    T { id: moved; visible: parent.parent.c !== null; anchors.top: weekLabel.bottom; width: parent.width; text: visible ? parent.parent.c.text : ""; size: 20 }
+                    T { id: since; visible: moved.visible; anchors { right: parent.right; baseline: weekLabel.baseline } text: visible ? (parent.parent.c.reason ? parent.parent.c.reason + "   " : "") + parent.parent.c.dates : ""; size: 13; soft: true } }
+                Fig { anchors { top: row.bottom; topMargin: Ui.dp(2) } width: parent.width; height: Ui.dp(64); kind: "strip"; figure: modelData.strip; extra: ({ lows: modelData.low, highs: modelData.high, changes: modelData.changes }) } } }
         Item { visible: page.weeks && page.weeks.signals.length > 0; width: parent.width; height: Ui.dp(22); T { text: page.weeks ? page.weeks.from : ""; size: 12; soft: true } T { anchors.right: parent.right; text: qsTr("Today"); size: 12; soft: true } }
     }
 

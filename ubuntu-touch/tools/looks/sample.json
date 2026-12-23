@@ -1,21 +1,114 @@
 [
- {"shot": "01-first"},
- {"do": "change('sample', {on: true})", "wait": 6, "shot": "02-today"},
- {"do": "stage.children[0].item.flick.contentY = 9999; stage.children[0].item.flick.returnToBounds()", "shot": "03-today-end"},
- {"do": "home(1)", "shot": "04-time-day"},
- {"do": "stage.children[1].item.view = 'weeks'", "shot": "05-time-weeks"},
- {"do": "stage.children[1].item.view = 'year'", "shot": "06-time-year"},
- {"do": "home(2)", "shot": "07-habits"},
- {"do": "home(3)", "shot": "08-graph"},
- {"do": "stage.children[3].item.sources = true; stage.children[3].item.reload()", "shot": "09-graph-devices"},
- {"do": "home(0); push('Signal', {key: 'steps'})", "shot": "10-signal"},
- {"do": "stack.itemAt(0).item.flick.contentY = 900", "shot": "11-signal-end"},
- {"do": "pop(); push('Settings', {})", "shot": "12-settings"},
- {"do": "push('Sources', {})", "shot": "13-sources"},
- {"do": "push('Measure', {key: 'steps'})", "shot": "14-measure"},
- {"do": "push('Signals', {})", "shot": "15-signals"},
- {"do": "push('About', {})", "shot": "16-privacy"},
- {"do": "push('HabitEdit', {})", "shot": "17-new-habit"},
- {"do": "ask('links', {}, function(x) { var l = x.links[x.links.length - 1]; push('Link', {a: l.a, b: l.b, lag: l.lag}) })", "shot": "18-link"},
- {"do": "tell('Weekdays', 'Twelve weeks. A dot is a day, the box the middle half, the thick line the middle day.')", "shot": "19-info"}
+ {
+  "shot": "01-first"
+ },
+ {
+  "do": "change('sample', {on: true})",
+  "wait": 6,
+  "shot": "02-today"
+ },
+ {
+  "do": "stage.children[0].item.flick.contentY = 9999; stage.children[0].item.flick.returnToBounds()",
+  "shot": "03-today-end"
+ },
+ {
+  "do": "home(1)",
+  "shot": "04-time-day"
+ },
+ {
+  "do": "stage.children[1].item.view = 'weeks'",
+  "shot": "05-time-weeks"
+ },
+ {
+  "do": "stage.children[1].item.view = 'year'",
+  "shot": "06-time-year"
+ },
+ {
+  "do": "home(2)",
+  "shot": "07-habits"
+ },
+ {
+  "do": "home(3)",
+  "shot": "08-graph"
+ },
+ {
+  "do": "stage.children[3].item.flick.contentY = 560",
+  "shot": "08b-graph-links"
+ },
+ {
+  "do": "stage.children[3].item.flick.contentY = 0; stage.children[3].item.pick('sleep.minutes')",
+  "shot": "08c-graph-chosen"
+ },
+ {
+  "do": "stage.children[3].item.pick(''); stage.children[3].item.sources = true; stage.children[3].item.reload()",
+  "shot": "09-graph-devices"
+ },
+ {
+  "do": "home(0); push('Signal', {key: 'steps'})",
+  "shot": "10-signal"
+ },
+ {
+  "do": "stack.itemAt(0).item.flick.contentY = 900",
+  "shot": "11-signal-end"
+ },
+ {
+  "do": "pop(); push('Settings', {})",
+  "shot": "12-settings"
+ },
+ {
+  "do": "push('Sources', {})",
+  "shot": "13-sources"
+ },
+ {
+  "do": "push('Measure', {key: 'steps'})",
+  "shot": "14-measure"
+ },
+ {
+  "do": "push('Signals', {})",
+  "shot": "15-signals"
+ },
+ {
+  "do": "push('About', {})",
+  "shot": "16-privacy"
+ },
+ {
+  "do": "push('HabitEdit', {})",
+  "shot": "17-new-habit"
+ },
+ {
+  "do": "ask('links', {}, function(x) { var l = x.links[0]; push('Link', {a: l.a, b: l.b, lag: l.lag}) })",
+  "shot": "18-link"
+ },
+ {
+  "do": "stack.itemAt(stack.count - 1).item.flick.contentY = 700",
+  "shot": "18b-link-end"
+ },
+ {
+  "do": "tell('Weekdays', 'Twelve weeks. A dot is a day, the box the middle half, the thick line the middle day.')",
+  "shot": "19-info"
+ },
+ {
+  "do": "sheet.open = false; home(2); stage.children[2].item.flick.contentY = 9999; stage.children[2].item.flick.returnToBounds()",
+  "shot": "31-habits-end"
+ },
+ {
+  "do": "push('Test', {id: 'sample-test'})",
+  "shot": "32-test"
+ },
+ {
+  "do": "pop(); push('TestNew', {})",
+  "shot": "33-new-test"
+ },
+ {
+  "do": "pop(); home(3); stage.children[3].item.sources = false; stage.children[3].item.reload()",
+  "wait": 2
+ },
+ {
+  "do": "stage.children[3].item.month = stage.children[3].item.d.months[3].id; stage.children[3].item.reload()",
+  "shot": "34-graph-earlier"
+ },
+ {
+  "do": "push('Edit', {key: 'reading.minutes'})",
+  "shot": "35-edit"
+ }
 ]

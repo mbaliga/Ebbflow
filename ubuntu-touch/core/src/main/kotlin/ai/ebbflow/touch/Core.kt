@@ -8,6 +8,7 @@ import ai.ebbflow.rhythm.dayOf
 import ai.ebbflow.rhythm.DeviceKind
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
+import ai.ebbflow.rhythm.Habits
 import ai.ebbflow.rhythm.Ledger
 import ai.ebbflow.rhythm.LinkWord
 import ai.ebbflow.rhythm.Mark
@@ -16,11 +17,10 @@ import ai.ebbflow.rhythm.NotARecord
 import ai.ebbflow.rhythm.Observation
 import ai.ebbflow.rhythm.Resolution
 import ai.ebbflow.rhythm.SampleRecord
-import ai.ebbflow.rhythm.SignalKind
+import ai.ebbflow.rhythm.Say
+import ai.ebbflow.rhythm.SelfTest
+import ai.ebbflow.rhythm.SelfTests
 import ai.ebbflow.rhythm.Signals
-import ai.ebbflow.rhythm.Category
-import ai.ebbflow.rhythm.DailyRollup
-import ai.ebbflow.rhythm.Absent
 import ai.ebbflow.rhythm.SourceRef
 import ai.ebbflow.rhythm.SourceRules
 import ai.ebbflow.rhythm.Reconcile
@@ -31,14 +31,17 @@ import ai.ebbflow.rhythm.atMs
 import ai.ebbflow.rhythm.decrypt
 import ai.ebbflow.rhythm.encrypt
 import ai.ebbflow.rhythm.minusDays
+import ai.ebbflow.rhythm.plusDays
 import ai.ebbflow.rhythm.read
 import ai.ebbflow.touch.imports.CannotRead
 import ai.ebbflow.touch.imports.FileKind
 import ai.ebbflow.touch.imports.Files
 import java.io.File
 import java.io.InputStream
+import java.security.SecureRandom
 import java.time.ZoneId
 import java.util.UUID
+import kotlin.random.asKotlinRandom
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
@@ -87,14 +90,15 @@ class Core(
 
     fun ask(op: String, a: JsonObject): JsonElement = when (op) {
         "hello" -> hello(a)
-        "day" -> view().day(a.day("day"))
-        "signal" -> view().signal(a.text("key"), a.day("day"))
+        "day" -> view().day(a.day("day"), a.maybe("like"))
+        "signal" -> view().signal(a.text("key"), a.day("day"), a.maybe("like"))
         "habits" -> view().habits()
         "links" -> view().links()
         "link" -> view().link(a.text("a"), a.text("b"), (a.number("lag") ?: 0.0).toInt())
         "graph" -> view().graph(a.flag("sources"), a.maybe("month"))
         "weeks" -> view().weeks()
         "year" -> view().year(a.maybe("key"))
+        "thing" -> view().thing(a.text("key"))
         "signals" -> view().signals()
         "sources" -> view().sources()
         "preview" -> view().preview(JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")))
@@ -111,6 +115,16 @@ class Core(
         "unmark" -> mine { m -> m.copy(marks = m.marks.filter { it.id != a.text("id") }) }
         "rename" -> mine { m -> a.maybe("name")?.trim()?.take(60).let { n -> m.copy(names = if (n.isNullOrEmpty()) m.names - a.text("key") else m.names + (a.text("key") to n)) } }
         "word" -> word(a)
+        "hide" -> mine { m -> m.copy(hidden = if (a.flag("on")) m.hidden + a.text("key") else m.hidden - a.text("key")) }
+        "join" -> { val key = a.text("key"); val to = a.maybe("to"); if (key == to) throw CannotRead("order"); mine { m -> m.copy(merged = if (to == null) m.merged - key else m.merged.mapValues { if (it.value == key) to else it.value } + (key to to)) } }
+        "found" -> found(a)
+        "test" -> view().test(a.text("id")) ?: throw CannotRead("gone")
+        "test.ideas" -> view().ideas(a.maybe("from"), a.maybe("result"))
+        "test.least" -> view().least(a.text("result"), a.number("days")?.toInt() ?: SelfTests.DAYS)
+        "test.new" -> test(a)
+        "test.did" -> tests(a) { t -> t.number(ledger.today())?.let { t.copy(did = t.did + (it to a.flag("did"))) } ?: t }
+        "test.stop" -> tests(a) { it.copy(stopped = ledger.today().toString()) }
+        "test.remove" -> { val id = a.text("id"); mine { m -> m.copy(tests = m.tests.filterNot { it.id == id }) } }
 
         "steps" -> steps(a)
         "look" -> look(File(a.text("file")))
@@ -126,6 +140,7 @@ class Core(
     private fun hello(a: JsonObject): JsonElement {
         // Java keeps the zone it started in. The window knows when the phone has moved.
         a.maybe("zone")?.let { z -> if (z in java.util.TimeZone.getAvailableIDs()) java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(z)) }
+        a.maybe("h24")?.let { h -> if (Say.h24 != (h == "true")) { Say.h24 = h == "true"; worked = null } }
         opened()
         return buildJsonObject {
             put("version", version); put("sample", sample != null); put("empty", store.span() == null && ledger.mine.habits.isEmpty())
@@ -151,31 +166,21 @@ class Core(
                 s.clear()
                 val l = Ledger(s, "ebbflow-touch $version", zone, clock)
                 val made = SampleRecord.generate(180, LocalDate.parse(today), zone(), until = now())
-                l.add(made.observations, made.labels); l.settleChanged(); sampleHabits(l); s.putText(MADE, today)
+                l.add(made.observations, made.labels); l.mine = made.mine; l.settleChanged(); sampleHabits(l); s.putText(MADE, today)
             }
         } else listOf("", "-wal", "-shm").forEach { File(home, "sample.db$it").delete() }
         ledger = Ledger(store, "ebbflow-touch $version", zone, clock)
         declareHabits()
     }
 
+    /** One more made-up habit, of the kind that is only ticked. */
     private fun sampleHabits(l: Ledger) {
-        val today = l.today(); val since = today.minusDays(90)
-        l.mine = Mine(habits = listOf(
-            Habit("walk", "habit.walk", "Evening walk", HabitHow.DONE, daysAWeek = 5, since = since.toString()),
-            Habit("water", "water.ml", "Water", HabitHow.AMOUNT, step = 250.0, since = since.toString()),
-            Habit("energy", "energy.felt", "Energy", HabitHow.SCALE, since = since.toString()),
-        ), marks = listOf(Mark("trip", DayKind.TRAVEL.id, today.minusDays(33).toString(), today.minusDays(29).toString())))
+        val today = l.today(); val since = today.minusDays(70)
+        l.change { it.copy(habits = listOf(Habit("walk", "habit.evening-walk", "Evening walk", HabitHow.DONE, daysAWeek = 5, since = since.toString())) + it.habits) }
         val rnd = kotlin.random.Random(5)
-        val rows = (90 downTo 0).flatMap { i ->
-            val d = today.minusDays(i)
-            fun me(key: String, h: Int, v: Double, unit: String) = Observation.of(key, d.atMs(h, 0, zone()), v, unit, Resolution.SAMPLE, Mine.ME, zone().id, algo = SampleRecord.ALGO, device = SampleRecord.DEVICE)
-            buildList {
-                if (rnd.nextDouble() < if (i < 40) 0.75 else 0.4) add(me("habit.walk", 19, 1.0, "count"))
-                repeat(3 + rnd.nextInt(5)) { n -> add(me("water.ml", 8 + 2 * n, 250.0, "ml")) }
-                add(me("energy.felt", 9, (2 + rnd.nextInt(4)).toDouble(), "of 5"))
-            }
-        }.filter { it.atMs <= now() }
-        l.add(rows); l.cover(Mine.ME, since, today.minusDays(1))
+        l.add((70 downTo 0).filter { rnd.nextDouble() < if (it < 40) 0.75 else 0.4 }.map { today.minusDays(it).atMs(19, 0, zone()) }.filter { it <= now() }
+            .map { Observation.of("habit.evening-walk", it, 1.0, "count", Resolution.SAMPLE, Mine.ME, zone().id, algo = SampleRecord.ALGO, device = SampleRecord.DEVICE) })
+        l.cover(Mine.ME, since, today.minusDays(1))
     }
 
     private fun Ledger.analyseFirst() { if (chosen == null) chosen = view().analysis.selected }
@@ -188,17 +193,31 @@ class Core(
     private fun mine(change: (Mine) -> Mine): JsonElement { ledger.mine = change(ledger.mine); declareHabits(); return changed() }
 
     /** The engine learns a person's own habits as signals: counted by the day, and nothing means it did not happen. */
-    private fun declareHabits() = ledger.mine.habits.filter { it.key.startsWith("habit.") }.forEach { h ->
-        val scale = h.how == HabitHow.SCALE
-        Signals.declare(SignalKind(h.key, h.label, if (scale) "of 5" else "count", Category.PRACTICE, if (scale) DailyRollup.MEAN else DailyRollup.SUM, absent = if (scale) Absent.UNKNOWN else Absent.ZERO))
+    private fun declareHabits() = Habits.declare(ledger.mine)
+
+    /** A habit the engine saw in the days: kept, or not one. */
+    private fun found(a: JsonObject): JsonElement {
+        val id = a.text("id"); if (!a.flag("keep")) return mine { m -> m.copy(notHabits = m.notHabits + id) }
+        val f = ledger.findHabits(view().analysis).firstOrNull { it.id == id } ?: throw CannotRead("gone")
+        return mine { m -> m.copy(habits = m.habits + Habit("found-" + f.id.filter { it.isLetterOrDigit() }, f.key, f.label.substringBefore(" around"), HabitHow.AUTOMATIC, daysAWeek = f.days.size, at = f.at, found = true, since = ledger.today().toString())) }
     }
+
+    /** The days are drawn here, once, before anything has happened. */
+    private fun test(a: JsonObject): JsonElement {
+        val change = a.text("change").trim().take(48).ifEmpty { throw CannotRead("empty") }; if (SelfTests.refuses(change)) throw CannotRead("refused")
+        val days = a.number("days")?.toInt()?.takeIf { it in SelfTests.LENGTHS } ?: SelfTests.DAYS; val today = ledger.today()
+        val t = SelfTest("t${today.toEpochDays()}-${UUID.randomUUID().toString().take(4)}", change, a.maybe("from"), a.text("result"), a.number("lag")?.toInt()?.coerceIn(0, 1) ?: 1, today.plusDays(1).toString(), SelfTests.plan(days, SecureRandom().asKotlinRandom()))
+        mine { m -> m.copy(tests = m.tests + t) }
+        return buildJsonObject { put("id", t.id) }
+    }
+    private fun tests(a: JsonObject, by: (SelfTest) -> SelfTest): JsonElement { val id = a.text("id"); return mine { m -> m.copy(tests = m.tests.map { if (it.id == id) by(it) else it }) } }
 
     private fun habit(a: JsonObject): JsonElement {
         val label = a.text("label").trim().take(40).ifEmpty { throw CannotRead("empty") }
-        val id = a.maybe("id") ?: UUID.randomUUID().toString().take(8)
-        val old = ledger.mine.habits.firstOrNull { it.id == id }
+        val old = a.maybe("id")?.let { id -> ledger.mine.habits.firstOrNull { it.id == id } }
         val how = a.maybe("how")?.let { HabitHow.valueOf(it.uppercase()) } ?: old?.how ?: HabitHow.DONE
-        val key = old?.key ?: a.maybe("key") ?: "habit.$id"
+        val key = old?.key ?: a.maybe("key") ?: Habits.keyFor(label, ledger.mine.habits.map { it.key }.toSet())
+        val id = old?.id ?: ("h-" + key.removePrefix(Habits.PREFIX).filter { it.isLetterOrDigit() || it == '-' }).let { i -> if (ledger.mine.habits.none { it.id == i }) i else i + "-" + UUID.randomUUID().toString().take(4) }
         if (key in Signals.SENSITIVE && key !in ledger.mine.open) select(key, true)
         val h = Habit(id, key, label, how, step = a.number("step") ?: old?.step ?: 1.0, daysAWeek = a.number("daysAWeek")?.toInt()?.takeIf { it in 1..7 }, at = old?.at, within = old?.within ?: 60,
             since = old?.since ?: ledger.today().toString())
@@ -245,11 +264,12 @@ class Core(
 
     /** Steps between two looks at the phone's own counter. While the app was asleep that is one long stretch, and the engine says so. */
     private fun steps(a: JsonObject): JsonElement {
-        if (sample != null) return DONE
         val from = a.getValue("from").jsonPrimitive.longOrNull ?: throw CannotRead("unknown"); val until = a.getValue("until").jsonPrimitive.longOrNull ?: throw CannotRead("unknown")
         val n = a.number("n") ?: 0.0
         if (until <= from || until > now() + 60_000 || n < 0 || n > (until - from) / 1000.0 * 5) throw CannotRead("unlikely")
+        val ledger = if (sample == null) ledger else Ledger(own, "ebbflow-touch $version", zone, clock)
         ledger.add(listOf(Observation.of("steps", from, n, "count", Resolution.SAMPLE, STEPS_SRC, zone().id, untilMs = until, algo = "step-counter/1", app = "ubuntu-touch", deviceKind = DeviceKind.PHONE)))
+        if (sample != null) { ledger.settleChanged(); return DONE }
         return changed()
     }
 

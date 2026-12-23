@@ -7,13 +7,13 @@ One click package: a Qt window, and the shared engine (`core-rhythm/`) on a smal
 | | |
 |---|---|
 | Steps | On phones whose port has a step counter, while Ebbflow runs and for what the counter kept since the phone started |
-| Habits | By hand, in one tap |
+| Habits | By hand, in one tap. Those it sees in the days can be kept |
 | Watches, rings, other phones | From a file: Gadgetbridge, Amazfish, Apple Health, Fitbit, Samsung Health, CSV, or an Ebbflow backup or export |
 
 ## What Ubuntu Touch does not let an app do
 
 - See which apps are used, or when the screen, sound mode or dark theme changes.
-- Keep working once it is closed or the screen is off.
+- Keep working once it is closed or the screen is off, so there are no reminders. A test's day shows on Today instead.
 - Read another app's files. You hand each file over.
 - Save backups by itself to a folder you pick. You send each one where you want it.
 

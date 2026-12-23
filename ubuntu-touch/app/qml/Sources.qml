@@ -24,7 +24,7 @@ Page {
     Repeater { model: page.d ? page.d.devices : []
         Row2 { texture: index; text: modelData.name; under: modelData.measures.filter(function(m) { return m.led >= .05 }).slice(0, 4).map(function(m) { return m.label }).join("  "); value: page.rules && page.rules.main === modelData.id ? qsTr("Main") : page.rules && page.rules.left_out.indexOf(modelData.id) >= 0 ? qsTr("Left out") : ""
             onClicked: { var out = page.rules.left_out.indexOf(modelData.id) >= 0, main = page.rules.main === modelData.id; window.choose(modelData.name, [{ id: "main", label: main ? qsTr("Not the main one") : qsTr("Main device") }, { id: "out", label: out ? qsTr("Use it") : qsTr("Leave it out") }, { id: "run", label: qsTr("First in workouts") }, { id: "name", label: qsTr("Rename") }], function(id) {
-                if (id === "name") window.push("Rename", { key: modelData.id, name: modelData.name })
+                if (id === "name") window.push("Edit", { key: modelData.id, name: modelData.name })
                 else page.edit(function(r) { if (id === "main") r.main = main ? null : modelData.id; if (id === "run") r.activities = { any: modelData.id }; if (id === "out") r.left_out = out ? r.left_out.filter(function(x) { return x !== modelData.id }) : r.left_out.concat([modelData.id]) }) }) } } }
 
     Section { visible: page.d && page.d.shared.length > 0; text: qsTr("By signal") }

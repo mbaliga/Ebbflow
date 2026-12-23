@@ -17,7 +17,7 @@ Window {
 
     function ask(op, args, then) { Core.ask(op, args || {}, function(ok, no) { if (no) say(Ui.trouble(no)); else if (then) then(ok) }) }
     function change(op, args, then) { ask(op, args, function(ok) { greet(function() { if (then) then(ok) }) }) }
-    function greet(then) { ask("hello", { zone: Phone.zone() }, function(h) { hello = h; ready = true; stamp += 1; if (then) then() }) }
+    function greet(then) { ask("hello", { zone: Phone.zone(), h24: Qt.locale().timeFormat(Locale.ShortFormat).toLowerCase().indexOf("ap") < 0 }, function(h) { hello = h; ready = true; stamp += 1; if (then) then() }) }
     function push(page, props) { pages.append({ page: page, props: JSON.stringify(props || {}) }) }
     function pop() { if (sheet.open) sheet.open = false; else if (pages.count) pages.remove(pages.count - 1) }
     function home(i) { pages.clear(); if (tab !== i) { tab = i; if (sound.item) sound.item.play(i); if (tick.item) tick.item.play() } }
