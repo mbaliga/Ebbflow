@@ -41,7 +41,7 @@ final class JourneyTests: XCTestCase {
         room("Today"); app.navigationBars.buttons["Settings"].tap(); shot("settings")
         for s in ["Focus", "Devices", "Signals", "Sensitive", "Your normal", "Backup", "Export and restore", "Privacy"] {
             tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch, s); shot(s.lowercased().replacingOccurrences(of: " ", with: "-"))
-            if s == "Devices" { tap(app.buttons["Steps"].firstMatch, "steps rule"); shot("rule"); back() }
+            if s == "Devices" { tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Steps'")).firstMatch, "steps rule"); shot("rule"); back() }
             back()
         }
         tap(app.buttons["Delete everything"], "delete"); shot("delete")

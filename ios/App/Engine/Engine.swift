@@ -50,8 +50,17 @@ actor Engine {
     func tell(_ work: @Sendable (Desk) -> Void) { if let desk { work(desk) } }
     func undo() { desk?.undo() }
 
-    func enterSample() { if made == nil { made = Desk.companion.sample() } }
-    func leaveSample() { made = nil }
+    /// The made-up days take a few seconds to make, so they are begun while the welcome is being read.
+    private struct Made: @unchecked Sendable { let desk: Desk }
+    private var making: Task<Made, Never>?
+    func prepareSample() { if made == nil, making == nil { making = Task.detached(priority: .utility) { Made(desk: Desk.companion.sample()) } } }
+    func enterSample() async {
+        prepareSample()
+        let ready = await making?.value
+        if let ready { made = ready.desk }
+        making = nil
+    }
+    func leaveSample() { made = nil; making = nil }
 
     // MARK: Bringing readings in
 

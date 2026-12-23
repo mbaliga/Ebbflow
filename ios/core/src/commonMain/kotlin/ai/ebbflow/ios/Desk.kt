@@ -62,9 +62,9 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
     private fun touched() { held = null }
 
     internal fun fill() {
-        val a = ms(); val s = SampleRecord.generate(200, ledger.today(), zone(), until = a); val b = ms()
+        val a = ms(); val s = SampleRecord.generate(160, ledger.today(), zone(), until = a); val b = ms()
         // An iPhone shows no app what the phone itself was used for, so the made-up person has none of it here.
-        ledger.mine = s.mine; ledger.add(s.observations.filter { o -> FOREIGN.none { o.key.startsWith(it) } }, s.labels); val c = ms(); ledger.settleChanged()
+        ledger.mine = s.mine; ledger.add(s.observations.filter { o -> FOREIGN.none { o.key.startsWith(it) } }, s.labels + mapOf(SourceGraph.appNode("sample.app") to "Sample app", SourceGraph.appNode(SampleRecord.SRC) to "By hand")); val c = ms(); ledger.settleChanged()
         took = "made in ${b - a} ms, kept in ${c - b}, settled in ${ms() - c}"
     }
 

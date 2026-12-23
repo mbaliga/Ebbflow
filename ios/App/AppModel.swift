@@ -38,6 +38,7 @@ final class AppModel {
     func open() async {
         guard !opened else { return }
         opened = true; ready = await engine.open()
+        if !started { await engine.prepareSample() }
         await show()
         #if DEBUG
         switch Fixtures.journey {

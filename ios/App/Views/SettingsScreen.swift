@@ -87,7 +87,7 @@ struct DevicesScreen: View {
                         }
                     }
                 }
-                if !s.measures.isEmpty { Section("Measures") { ForEach(s.measures) { m in NavigationLink(value: Route.rule(m.key)) { LabeledContent(m.label, value: s.ruled.contains(m.key) ? "Yours" : "") } } } }
+                if !s.measures.isEmpty { Section("Measures") { ForEach(s.measures) { m in NavigationLink(value: Route.rule(m.key)) { if s.ruled.contains(m.key) { LabeledContent(m.label, value: "Yours") } else { Text(m.label) } } } } }
             }
         }
         .navigationTitle("Devices").navigationBarTitleDisplayMode(.inline)
