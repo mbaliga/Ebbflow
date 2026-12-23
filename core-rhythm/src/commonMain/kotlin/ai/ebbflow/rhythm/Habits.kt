@@ -1,0 +1,233 @@
+package ai.ebbflow.rhythm
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.isoDayNumber
+import kotlinx.serialization.Serializable
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.tan
+
+/** Something the person does again and again at about the same time, seen in the record and not yet named by them. */
+@Serializable
+data class FoundHabit(
+    val id: String, val key: String,
+    /** `Walk around 07:00`. */
+    val label: String,
+    /** Days of the week, Monday 1. */
+    val days: List<Int>,
+    /** Minutes after midnight. */
+    val at: Int,
+    /** On how many of the last such days. */
+    val seen: Int, val of: Int,
+)
+
+/** Something a person can start to keep an eye on with one tap. */
+@Serializable
+data class HabitIdea(val key: String, val label: String, val how: HabitHow, val step: Double = 1.0, /** Short words for the choices of a scale. */ val scale: List<String> = emptyList())
+
+object Habits {
+    const val PREFIX = "habit."
+
+    val IDEAS = listOf(
+        HabitIdea("water.ml", "Water", HabitHow.AMOUNT, 250.0),
+        HabitIdea("caffeine.mg", "Coffee", HabitHow.AMOUNT, 80.0),
+        HabitIdea("reading.minutes", "Reading", HabitHow.AMOUNT, 15.0),
+        HabitIdea("mindful.minutes", "Mindful time", HabitHow.AMOUNT, 10.0),
+        HabitIdea("energy.felt", "Energy", HabitHow.SCALE, scale = listOf("Empty", "Low", "Fair", "Good", "Full")),
+        HabitIdea("mood", "Mood", HabitHow.SCALE, scale = listOf("Awful", "Low", "Okay", "Good", "Great")),
+        HabitIdea("stress.felt", "Stress", HabitHow.SCALE, scale = listOf("None", "Little", "Some", "High", "Extreme")),
+        HabitIdea("alcohol.drinks", "Alcohol", HabitHow.AMOUNT, 1.0),
+        HabitIdea("smoking.count", "Smoking", HabitHow.AMOUNT, 1.0),
+        HabitIdea("weight.kg", "Weight", HabitHow.AMOUNT, 0.1),
+        HabitIdea("cycle.flow", "Period", HabitHow.SCALE, scale = listOf("None", "Spotting", "Light", "Medium", "Heavy")),
+    )
+    fun scale(key: String): List<String> = IDEAS.firstOrNull { it.key == key }?.scale?.ifEmpty { null } ?: listOf("1", "2", "3", "4", "5")
+    /** `cycle.flow` counts from nothing, every other scale from one. */
+    fun lowest(key: String) = if (key == "cycle.flow") 0 else 1
+
+    /** The signal key for a habit a person names themselves. */
+    fun keyFor(label: String, taken: Set<String>): String {
+        val plain = buildString { for (c in label.lowercase()) if (c in 'a'..'z' || c in '0'..'9') append(c) else if (isNotEmpty() && last() != '-') append('-') }.trimEnd('-').take(24).trimEnd('-')
+        val base = PREFIX + plain.ifEmpty { hex(sha256(label.encodeToByteArray()), 4) }
+        return generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in taken }
+    }
+
+    /** Tells the engine how the person's own habits behave, so a day without one is a zero. */
+    fun declare(mine: Mine) = mine.habits.filter { it.key.startsWith(PREFIX) }.forEach { h ->
+        Signals.declare(SignalKind(h.key, h.label, if (h.how == HabitHow.SCALE) "of 5" else "count", Category.PRACTICE,
+            if (h.how == HabitHow.SCALE) DailyRollup.MEAN else DailyRollup.SUM, absent = if (h.how == HabitHow.SCALE) Absent.UNKNOWN else Absent.ZERO))
+    }
+
+    // Finding.
+
+    private class Track(val key: String, val label: String, /** Enough in a two hour window to call it that. */ val least: Double)
+    private val TRACKS = listOf(Track("steps", "Walk", 1500.0), Track("exercise.minutes", "Workout", 10.0), Track("bocal.practice.minutes", "Practice", 5.0),
+        Track("runout.listening.minutes", "Listening", 10.0), Track("mindful.minutes", "Mindful time", 5.0), Track("reading.minutes", "Reading", 5.0))
+    const val WEEKS = 8
+    private const val MIN_SHARE = 0.6
+
+    /**
+     * Looks for behaviour that comes back: in the same two hours, on at least six of ten such days, over at
+     * least four weeks. The largest set of days it holds for wins, so a daily walk is not told as seven habits.
+     */
+    fun find(a: Analysis, zone: TimeZone, readings: (Collection<String>, LocalDate, LocalDate) -> List<Observation>): List<FoundHabit> {
+        val until = a.today.minusDays(1); val from = until.minusDays(WEEKS * 7 - 1)
+        val tracks = TRACKS.filter { it.key in a.days.keys }
+        val own = a.mine.habits.filter { it.active }
+        val rows = readings(tracks.map { it.key }, from, until).filter { it.res != Resolution.DAY && it.value > 0 }.groupBy { it.key }
+        return tracks.flatMap { t ->
+            val known = a.days.days(t.key).subMap(from, until.plusDays(1)).keys
+            val by = rows[t.key].orEmpty().groupBy { Series.localDate(it) }
+            val hours = known.associateWith { d -> DoubleArray(24).also { h -> by[d].orEmpty().forEach { h[Series.localHour(it)] += it.value } } }
+            best(hours, t).mapNotNull { (days, hour, hit, of) ->
+                val at = around(hours, days, hour)
+                FoundHabit("${t.key}@${days.joinToString("")}@$hour", t.key, "${t.label} around ${Say.clock(at)}", days, at, hit, of)
+                    .takeIf { f -> f.id !in a.mine.notHabits && own.none { it.key == f.key && it.at != null && abs(it.at - f.at) <= 90 } }
+            }
+        }
+    }
+
+    private data class Best(val days: List<Int>, val hour: Int, val hit: Int, val of: Int)
+
+    private fun best(hours: Map<LocalDate, DoubleArray>, t: Track): List<Best> {
+        val out = mutableListOf<Best>(); val taken = HashSet<Int>()
+        for (set in listOf((1..7).toList(), (1..5).toList(), listOf(6, 7)) + (1..7).map { listOf(it) }) {
+            val own = hours.entries.filter { it.key.dayOfWeek.isoDayNumber in set }
+            if (own.map { it.key.toEpochDay() / 7 }.distinct().size < 4 || own.size < 5) continue
+            val hits = (0..22).associateWith { h -> own.count { it.value[h] + it.value[h + 1] >= t.least } }
+            for ((h, n) in hits.entries.sortedByDescending { it.value }) {
+                if (n < MIN_SHARE * own.size || (h - 2..h + 2).any { it in taken }) continue
+                // Walking at every hour is not a habit at one of them.
+                if (n < 1.3 * hits.values.sorted()[hits.size * 3 / 4]) continue
+                out += Best(set, h, n, own.size); taken += h
+                if (out.count { it.days == set } == 2) break
+            }
+        }
+        return out.take(3)
+    }
+
+    private fun around(hours: Map<LocalDate, DoubleArray>, days: List<Int>, hour: Int): Int {
+        var a = 0.0; var b = 0.0
+        hours.forEach { (d, h) -> if (d.dayOfWeek.isoDayNumber in days) { a += h[hour]; b += h[hour + 1] } }
+        return hour * 60 + 30 + ((if (a + b > 0) b / (a + b) else 0.0) * 60 / 15).toInt() * 15
+    }
+
+    // Following.
+
+    /** Whether [h] happened on [day]: null when nobody was recording. */
+    fun happened(h: Habit, a: Analysis, day: LocalDate): Boolean? {
+        val v = a.days.days(h.key)[day] ?: return if (h.how == HabitHow.AUTOMATIC || h.how == HabitHow.SCALE) null else false
+        return v > 0
+    }
+
+    // A person's own readings.
+
+    fun reading(h: Habit, day: LocalDate, value: Double, now: Long, zone: TimeZone): Observation {
+        // One a day for a tick or a scale, so a second tap changes the first; amounts add up.
+        val at = if (h.how == HabitHow.AMOUNT && h.key != "weight.kg") (if (day == localDay(now, zone)) now else day.atMs(12, 0, zone) + now % 3_600_000) else day.atMs((h.at ?: 720) / 60, (h.at ?: 720) % 60, zone)
+        val kind = Signals.kindOf(h.key)
+        return Observation.of(h.key, at, value, kind.unit, Resolution.SESSION, Mine.ME, zone.id, privacy = if (h.key in Signals.SENSITIVE) PrivacyClass.MEDICAL else PrivacyClass.PRIVATE)
+    }
+}
+
+/** One day of a habit in the week strip. */
+@Serializable
+enum class Cell { DONE, MISSED, UNKNOWN, AHEAD }
+
+@Serializable
+data class HabitRow(
+    val id: String, val key: String, val label: String, val how: HabitHow, val step: Double,
+    /** Monday first. */
+    val week: List<Cell>, val texts: List<String?>,
+    /** This week so far, and what the person means to. */
+    val done: Int, val goal: Int?,
+    /** `3 of 4`, `1.2 L`, `Good`. */
+    val text: String,
+    /** Days it happened in each of the last weeks, oldest first, to 7. */
+    val weeks: List<Int>,
+    val today: Double?, val at: Int?, val scale: List<String>, val aloud: String,
+)
+
+@Serializable
+data class HabitsView(
+    /** Monday of the week. */
+    val week: Long, val today: Int, val rows: List<HabitRow>, val found: List<FoundHabit>,
+    val tests: List<TestView>, val ideas: List<HabitIdea>, val checkin: Checkin, /** What the evening asks for. */ val evening: List<HabitRow>,
+) {
+    companion object {
+        const val STEADY_WEEKS = 12
+
+        fun of(a: Analysis, found: List<FoundHabit>, tests: List<TestView>): HabitsView {
+            val monday = a.today.minusDays(a.today.dayOfWeek.isoDayNumber - 1)
+            val rows = a.mine.habits.filter { it.active }.map { row(it, a, monday) }
+            val have = rows.map { it.key }.toSet()
+            return HabitsView(monday.toEpochDay(), a.today.dayOfWeek.isoDayNumber - 1, rows, found, tests,
+                Habits.IDEAS.filter { it.key !in have && (it.key !in Signals.SENSITIVE || it.key in a.mine.open) }, a.mine.checkin,
+                rows.filter { it.how != HabitHow.AUTOMATIC && it.today == null })
+        }
+
+        fun row(h: Habit, a: Analysis, monday: LocalDate): HabitRow {
+            val days = a.days.days(h.key); val since = LocalDate.parse(h.since)
+            val cells = (0..6).map { i ->
+                val d = monday.plusDays(i)
+                when {
+                    d > a.today -> Cell.AHEAD
+                    Habits.happened(h, a, d) == true -> Cell.DONE
+                    d == a.today || (d < since && h.how != HabitHow.AUTOMATIC) || Habits.happened(h, a, d) == null -> Cell.UNKNOWN
+                    else -> Cell.MISSED
+                }
+            }
+            val scale = if (h.how == HabitHow.SCALE) Habits.scale(h.key) else emptyList(); val low = Habits.lowest(h.key)
+            fun text(v: Double) = if (h.how == HabitHow.SCALE) scale.getOrNull(kotlin.math.round(v).toInt() - low) ?: Say.oneDecimal(v) else Say.value(h.key, v)
+            val today = days[a.today]?.takeIf { it > 0 || h.how == HabitHow.SCALE }
+            val done = cells.count { it == Cell.DONE }
+            val words = when {
+                h.daysAWeek != null -> "$done of ${h.daysAWeek}"
+                (h.how == HabitHow.AMOUNT || h.how == HabitHow.SCALE) && today != null -> text(today)
+                h.how == HabitHow.AMOUNT || h.how == HabitHow.SCALE -> "–"
+                else -> "$done this week"
+            }
+            val weeks = (STEADY_WEEKS downTo 1).map { w -> val m = monday.minusWeeks(w); (0..6).count { Habits.happened(h, a, m.plusDays(it)) == true } }
+            return HabitRow(h.id, h.key, h.label, h.how, h.step, cells,
+                (0..6).map { i -> days[monday.plusDays(i)]?.takeIf { it > 0 }?.let(::text) }, done, h.daysAWeek, words, weeks, today, h.at, scale, "${h.label}, $words")
+        }
+    }
+}
+
+/** The light outside, from the date and a whole degree of latitude the person chose. Nothing finer is kept. */
+object Daylight {
+    /** Sunrise to sunset in minutes, with the usual half degree of refraction and the sun's own size. */
+    fun minutes(latitude: Int, day: LocalDate): Double {
+        val tilt = asin(0.39779 * cos(2 * PI / 365.25 * (day.dayOfYear - 172.0)))
+        val lat = latitude.coerceIn(-89, 89) * PI / 180
+        val x = (sin(-0.833 * PI / 180) - sin(lat) * sin(tilt)) / (cos(lat) * cos(tilt))
+        return when { x <= -1 -> 1440.0; x >= 1 -> 0.0; else -> 2 * acos(x) * 720 / PI }
+    }
+
+    fun table(latitude: Int, from: LocalDate, until: LocalDate): Map<LocalDate, Double> = (from.toEpochDay()..until.toEpochDay()).map(::dayOf).associateWith { kotlin.math.round(minutes(latitude, it)) }
+}
+
+/** Late use, first look and last look, from the stretches the screen was on. */
+object Evenings {
+    private const val LATE_FROM = 22
+    private const val NIGHT_ENDS = 4
+
+    /** [day] runs to four the next morning here: what a person calls the same evening. */
+    fun rows(on: List<Span>, day: LocalDate, zone: TimeZone): List<Observation> {
+        val from = day.atMs(NIGHT_ENDS, 0, zone); val end = day.plusDays(1).atMs(NIGHT_ENDS, 0, zone); val late = day.atMs(LATE_FROM, 0, zone)
+        val used = Spans.union(on).mapNotNull { s -> val a = maxOf(s.start, from); val b = minOf(s.end, end); if (b > a) Span(a, b) else null }
+        if (used.isEmpty()) return emptyList()
+        val midnight = day.startMs(zone); val at = day.atMs(23, 0, zone)
+        fun row(kind: SignalKind, v: Double) = Observation.of(kind.key, at, v, kind.unit, Resolution.DAY, PhoneStates.SRC, zone.id, algo = PhoneStates.ALGO, app = PhoneStates.OWN, deviceKind = DeviceKind.PHONE)
+        return listOf(
+            row(Signals.SCREEN_LATE, used.sumOf { maxOf(0L, it.end - maxOf(it.start, late)) } / 60_000.0),
+            row(Signals.PHONE_FIRST, (used.first().start - midnight) / 60_000.0),
+            row(Signals.PHONE_LAST, (used.last().end - midnight) / 60_000.0),
+        )
+    }
+}

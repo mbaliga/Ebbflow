@@ -31,7 +31,7 @@ object SampleRecord {
     private val PHONE = SourceRef("sample.phone", "Sample phone", DeviceKind.PHONE)
     private val OWN = SourceRef(PhoneStates.OWN, null, DeviceKind.PHONE)
 
-    data class Result(val observations: List<Observation>, val labels: Map<String, String>)
+    data class Result(val observations: List<Observation>, val labels: Map<String, String>, val mine: Mine = Mine())
 
     private val APPS = listOf(
         "app.minutes:sample.reader" to "Reader (sample)",
@@ -65,6 +65,8 @@ object SampleRecord {
             device = ref.device, algo = ALGO, app = ref.app, deviceKind = ref.kind)
         fun keep() = density >= 1.0 || rnd.nextDouble() < density
 
+        val mine = if (days >= 90) mine(endDay) else Mine()
+        val test = mine.tests.firstOrNull()
         var lastSleep = 430.0
         var lastLateScreen = 30.0
         val first = endDay.minusDays(days - 1L)
@@ -72,10 +74,13 @@ object SampleRecord {
             val day = first.plusDays(i.toLong())
             val weekend = day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY
             val newHabit = i >= days - 9 && days >= 30
+            val kinds = mine.kindsOn(day).map { it.id }
+            val ill = DayKind.ILL.id in kinds; val away = DayKind.TRAVEL.id in kinds
+            val put = test?.on(day) == true // the day the made-up test is on
 
             // Activity: three walks a day, more at weekends.
             if (keep()) {
-                val total = (if (weekend) 9500.0 else 7200.0) + rnd.nextDouble(-1500.0, 1500.0)
+                val total = ((if (weekend) 9500.0 else 7200.0) + rnd.nextDouble(-1500.0, 1500.0)) * (if (ill) 0.25 else if (away) 1.5 else 1.0)
                 val charging = i % 3 == 1 // the watch is on its charger at midday every third day
                 listOf(8 to 0.35, 13 to 0.2, 18 to 0.45).forEach { (h, share) ->
                     for (q in 0 until 3) {
@@ -91,7 +96,7 @@ object SampleRecord {
                     if (hour >= 7 && !(charging && hour == 13)) out += by(beat, WATCH)
                     if (hour < 9 || hour >= 22 || (charging && hour == 13)) out += by(beat.copy(value = beats - 2.0), RING)
                 }
-                if (rnd.nextDouble() < if (weekend) 0.7 else 0.35) {
+                if (rnd.nextDouble() < (if (weekend) 0.7 else 0.35) && !ill) {
                     val m = 25.0 + rnd.nextDouble(0.0, 35.0)
                     out += by(obs(Resolver.WORKOUT + "running", "min", Resolution.SESSION, at(day, 7), m.roundToInt().toDouble(), at(day, 7) + m.roundToInt() * 60_000L), WATCH)
                 } else {
@@ -115,7 +120,7 @@ object SampleRecord {
 
             // Resting heart rate: a short night shows up in the next morning's reading.
             if (keep()) {
-                val rhr = 60.0 + (430.0 - lastSleep) / 30.0 + rnd.nextDouble(-1.8, 1.8)
+                val rhr = 60.0 + (430.0 - lastSleep) / 30.0 + rnd.nextDouble(-1.8, 1.8) + if (ill) 7.0 else 0.0
                 out += by(obs("hr.resting", "bpm", Resolution.DAY, at(day, 8), (rhr * 10).roundToInt() / 10.0), RING)
             }
             lastSleep = sleep
@@ -128,7 +133,7 @@ object SampleRecord {
                     val base = when (h) {
                         in 7..8 -> 9.0; in 9..12 -> 6.0; in 13..17 -> 7.0; in 18..20 -> 14.0; else -> 18.0
                     }
-                    val minutes = max(0.0, (base + rnd.nextDouble(-5.0, 6.0)) * scale)
+                    val minutes = max(0.0, (base + rnd.nextDouble(-5.0, 6.0) + if (h >= 22) rnd.nextDouble(-12.0, 14.0) else 0.0) * if (put && h >= 22) 0.1 else scale)
                     if (minutes < 1) continue
                     out += obs("screen.minutes", "min", Resolution.SAMPLE, at(day, h), minutes.roundToInt().toDouble(), at(day, h, 59))
                     out += obs("app.sessions", "count", Resolution.SAMPLE, at(day, h), (minutes / 3 + rnd.nextInt(0, 4)).roundToInt().toDouble(), at(day, h, 59))
@@ -148,6 +153,8 @@ object SampleRecord {
                 }
             }
             if (keep()) {
+                val looks = out.filter { it.key == "phone.screen.minutes" && it.atMs >= at(day, 4) }.map { Span(it.atMs, it.untilMs!!) }
+                Evenings.rows(looks, day, zone).forEach { o -> out += by(obs(o.key, o.unit, o.res, o.atMs, o.value), OWN) }
                 fun state(key: String, from: Int, to: Int, looked: Boolean) = (from until to).forEach { h ->
                     out += by(obs(key, "min", Resolution.SAMPLE, at(day, h), 60.0, at(day, h) + 3_600_000L), OWN).copy(edgeMs = if (looked) 450_000L else null)
                 }
@@ -157,6 +164,15 @@ object SampleRecord {
                 out += by(obs("phone.rest.minutes", "min", Resolution.DAY, at(day, 7), 420.0 + rnd.nextInt(-40, 70), null), OWN)
             }
             lastLateScreen = if (lateScreen > 0) lateScreen else lastLateScreen
+
+            // What the made-up person writes down: energy most evenings, water and coffee through the day, a short read.
+            if (days >= 90 && i >= days - 70) {
+                fun own(key: String, h: Int, v: Double) { val k = Signals.kindOf(key); out += obs(key, k.unit, Resolution.SESSION, at(day, h, rnd.nextInt(0, 50)), v) }
+                if (rnd.nextDouble() < 0.9) own("energy.felt", 21, (3.2 + (sleep - 430) / 45 + rnd.nextDouble(-0.8, 0.8)).roundToInt().coerceIn(1, 5).toDouble())
+                repeat(3 + rnd.nextInt(0, 4)) { own("water.ml", 8 + it * 2, 250.0) }
+                repeat(1 + rnd.nextInt(0, 3)) { own("caffeine.mg", 8 + it * 3, 80.0) }
+                if (rnd.nextDouble() < if (weekend) 0.4 else 0.7) own("reading.minutes", 22, 15.0)
+            }
 
             // Runout: an evening listen most days, a commute listen on weekdays.
             if (keep()) {
@@ -189,7 +205,24 @@ object SampleRecord {
                 }
             }
         }
-        return Result(out.filter { (it.untilMs ?: it.atMs) <= until }, APPS.toMap())
+        return Result(out.filter { (it.untilMs ?: it.atMs) <= until }, APPS.toMap(), mine)
+    }
+
+    /** What the made-up person told Ebbflow: a trip, a cold, habits, and a finished six-week test. */
+    fun mine(endDay: LocalDate): Mine {
+        val since = endDay.minusDays(70).toString(); val start = endDay.minusDays(52)
+        val plan = SelfTests.plan(SelfTests.DAYS, Random(4))
+        return Mine(
+            marks = listOf(Mark("sample-trip", DayKind.TRAVEL.id, endDay.minusDays(37).toString(), endDay.minusDays(33).toString()), Mark("sample-cold", DayKind.ILL.id, endDay.minusDays(66).toString(), endDay.minusDays(63).toString())),
+            habits = listOf(
+                Habit("sample-read", "reading.minutes", "Reading", HabitHow.AMOUNT, 15.0, daysAWeek = 4, since = since),
+                Habit("sample-water", "water.ml", "Water", HabitHow.AMOUNT, 250.0, since = since),
+                Habit("sample-coffee", "caffeine.mg", "Coffee", HabitHow.AMOUNT, 80.0, since = since),
+                Habit("sample-energy", "energy.felt", "Energy", HabitHow.SCALE, since = since),
+            ),
+            tests = listOf(SelfTest("sample-test", "No phone after ${Say.clock(22 * 60)}", "screen.late.minutes", "sleep.minutes", 1, start.toString(), plan, plan.indices.associateWith { it % 9 != 4 })),
+            checkin = Checkin(true),
+        )
     }
 
     /** True for anything the generator made. */

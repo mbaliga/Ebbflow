@@ -149,13 +149,43 @@ class Ledger(
     /** Withdraws everything [srcs] wrote. The rows stay in the export with the moment they were withdrawn. */
     fun withdraw(srcs: List<String>): Int { val n = srcs.sumOf { store.withdrawSource(it, now()) }; settleAll(); return n }
 
+    /** Changes what the person made, in one step. Returns what was there, for an undo. */
+    fun change(by: (Mine) -> Mine): Mine { val was = mine; mine = by(was); return was }
+
+    /** Writes a habit down for [day]. A tick or a scale is one a day, so writing it again changes it; amounts add up. */
+    fun log(h: Habit, day: LocalDate, value: Double = if (h.how == HabitHow.AMOUNT) h.step else 1.0): Observation {
+        Habits.declare(mine)
+        val o = Habits.reading(h, day, value, now(), zone())
+        store.replace(listOf(o)); return o
+    }
+
+    /** Takes back everything the person wrote for [h] on [day]. The ids, for an undo with [unretract]. */
+    fun unlog(h: Habit, day: LocalDate): List<Observation> {
+        val own = store.ofSource(Mine.ME, day.toEpochDay(), day.toEpochDay()).filter { it.key == h.key && it.isActive }
+        store.withdraw(own.map { it.id }, now(), Reconcile.BY_PERSON); return own
+    }
+    fun unretract(rows: List<Observation>) = store.replace(rows)
+
     // Working it out.
 
-    private fun keys(): List<String> = (settled.keys + store.plainSources().map { it.key }).distinct().filterNot(Resolver::isRaw).sorted()
+    private fun keys(): List<String> = available(settled.keys + store.plainSources().map { it.key })
+
+    /** What can be shown. Sensitive signals stay out until each is turned on, also when another app wrote them. */
+    private fun available(keys: Set<String>): List<String> {
+        val m = mine
+        return keys.filterNot { Resolver.isRaw(it) || it == Signals.DAY_LENGTH.key || (it in Signals.SENSITIVE && it !in m.open) || it in m.merged }.sorted()
+    }
+
+    /** Behaviour that comes back and that the person has not named yet. */
+    fun findHabits(a: Analysis): List<FoundHabit> = Habits.find(a, zone(), ::hours)
+    fun habits(a: Analysis): HabitsView = HabitsView.of(a, findHabits(a), a.testViews)
 
     /** One value per signal per day. */
     fun table(): DayTable {
-        val covered = store.coverage().mapValues { (_, d) -> d.map(::dayOf) }
+        val m = mine; Habits.declare(m)
+        // The person was there to write a habit down on every day since they began to keep it.
+        val covered = store.coverage().mapValues { (_, d) -> d.map(::dayOf) } +
+            (Mine.ME to (m.habits.minOfOrNull { it.since }?.let { (LocalDate.parse(it).toEpochDay() until today().toEpochDay()).map(::dayOf) } ?: emptyList()))
         val srcs = store.plainSources().groupBy({ it.key }, { it.src })
         val totals = store.plainDays()
         val plain = totals.groupBy { it.key }.mapValues { (key, rows) ->
@@ -165,7 +195,17 @@ class Ledger(
         }
         val body = settled.values.flatMap { it.values }
         val today = today()
-        return DayTable.of(body, DayTable(plain, totals.associate { it.key to it.unit }), body.mapNotNullTo(HashSet()) { r -> r.day.takeIf { it != today } })
+        val span = store.span()
+        val light = m.latitude?.takeIf { span != null }?.let { mapOf(Signals.DAY_LENGTH.key to Daylight.table(it, dayOf(span!!.first), today)) }.orEmpty()
+        return DayTable.of(body, DayTable(merged(plain, m) + light, totals.associate { it.key to it.unit }), body.mapNotNullTo(HashSet()) { r -> r.day.takeIf { it != today } })
+    }
+
+    /** Signals the person joined are one: the one that stays wins where both have a day. */
+    private fun merged(plain: Map<String, Map<LocalDate, Double>>, m: Mine): Map<String, Map<LocalDate, Double>> {
+        if (m.merged.isEmpty()) return plain
+        val out = plain.toMutableMap()
+        m.merged.forEach { (gone, stays) -> val g = out.remove(gone); if (g != null) out[stays] = g + out[stays].orEmpty() }
+        return out
     }
 
     /** Readings hour by hour: settled hours for signals several devices record, plain readings for the rest. */
@@ -179,7 +219,7 @@ class Ledger(
     fun analyse(): Analysis {
         val z = zone(); val today = today(); val at = clock()
         val table = table()
-        val available = table.keys.filterNot(Resolver::isRaw).sorted()
+        val available = available(table.keys)
         val selected = selected(available)
         val history = store.baselines(); val previous = history.firstOrNull()
         val recent = hours(selected, today.minusWeeks(Perspective.WEEKS), today)
@@ -195,12 +235,19 @@ class Ledger(
         return Analysis(
             today = today, hour = hour, snapshot = snapshot, days = table,
             resolved = settled.mapValues { it.value.toMap() },
-            perspectives = selected.mapNotNull { k -> Perspective.of(table, k, today, byKey[k].orEmpty(), hour)?.let { k to it } }.toMap(),
             readings = counts.values.sum(), counts = counts,
             sources = SourceGraph.of(settled.values.flatMap { d -> d.values.filter { it.day >= month } },
                 store.plainSources().filterNot { it.key.startsWith(Signals.APP_MINUTES_PREFIX) }.map { Triple(it.key, it.src, it.days) }),
             rules = rules, mine = mine, labels = store.labels(), available = available, selected = selected, baselines = baselines,
+            soFar = selected.filter { k -> Signals.kindOf(k).rollup == DailyRollup.SUM && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour) },
+            hours = byKey,
         )
+    }
+
+    private fun upTo(rows: List<Observation>, hour: Int): Map<LocalDate, Double> {
+        val out = HashMap<LocalDate, Double>()
+        for (o in rows) if (o.res != Resolution.DAY && o.res != Resolution.PERIOD && Series.localHour(o) < hour) { val d = Series.localDate(o); out[d] = (out[d] ?: 0.0) + o.value }
+        return out
     }
 
     // Taking it with you.
@@ -274,12 +321,33 @@ class Analysis(
     val days: DayTable,
     /** The settled days with who told them and why, for signals several devices record. */
     val resolved: Map<String, Map<LocalDate, Resolved>>,
-    val perspectives: Map<String, DayInPerspective>,
     val readings: Long, val counts: Map<String, Long>,
     val sources: SourceGraph,
     val rules: SourceRules, val mine: Mine, val labels: Map<String, String>,
     val available: List<String>, val selected: Set<String>,
     val baselines: List<BaselineFile>,
+    /** For counts: each recent day up to the hour it is now. A day without a reading by then is missing. */
+    val soFar: Map<String, Map<LocalDate, Double>> = emptyMap(),
+    private val hours: Map<String, List<Observation>> = emptyMap(),
 ) {
+    /** The day hour by hour: amounts, or the mean level. Null where there is no reading. */
+    fun hoursOf(key: String, day: LocalDate): List<Double?> {
+        val own = hours[key].orEmpty().filter { it.res != Resolution.DAY && Series.localDate(it) == day }.groupBy { Series.localHour(it) }
+        val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
+        return List(24) { h -> own[h]?.let { r -> if (sum) r.sumOf { it.value } else r.map { it.value }.average() } }
+    }
+    val views: Views by lazy { Views(this) }
+
+    /** The links and how far each one climbed, the surest first. Worked out when it is first asked for: not on the main thread. */
+    val links: List<LinkFinding> by lazy {
+        LinkStudy(days, mine, today.minusDays(1)).study(snapshot?.graph?.edges.orEmpty()).sortedWith(compareByDescending<LinkFinding> { it.explainedBy == null }.thenByDescending { it.step }.thenByDescending { kotlin.math.abs(it.effect) })
+    }
+    val tests: List<TestResult> by lazy { mine.tests.map { SelfTests.result(it, days, today) } }
+    val linkViews: List<LinkView> by lazy { links.map { LinkView.of(it, this, tests) } }
+    val testViews: List<TestView> by lazy { tests.map { TestView.of(it, this) }.reversed() }
+
+    /** A link's step, with a test of it counted. */
+    fun stepOf(f: LinkFinding): Step = if (tests.any { it.verdict == Verdict.LIKELY && it.test.from == f.a && it.test.result == f.b }) Step.E5 else f.step
+
     fun labelOf(key: String): String = mine.names[key] ?: labels[key] ?: Signals.kindOf(key).label
 }

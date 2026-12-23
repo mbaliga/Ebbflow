@@ -67,6 +67,7 @@ object DayNames {
     private val WEEK = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
     fun full(day: LocalDate) = WEEK[day.dayOfWeek.isoDayNumber - 1]
+    fun fullOf(iso: Int) = WEEK[iso - 1]
     fun short(day: LocalDate) = full(day).take(3)
     fun week(): List<String> = WEEK.map { it.take(3) }
     fun month(m: Int) = MONTHS[m - 1]

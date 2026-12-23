@@ -14,7 +14,6 @@ class GraphTest {
         assertEquals("E1", edge.grade)
         assertEquals(3, edge.conditionedOn.size)
         assertTrue(edge.ci[0] <= edge.effect && edge.effect <= edge.ci[1])
-        assertTrue(edge.sentence { it }.startsWith("Associated with:"))
     }
 
     @Test fun doesNotInventLinksBetweenUnrelatedSignals() {

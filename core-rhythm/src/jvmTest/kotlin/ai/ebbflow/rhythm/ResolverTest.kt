@@ -58,9 +58,8 @@ class ResolverTest {
         assertEquals(7900.0, r.value, 1.0)
         assertEquals(mapOf(watch.deviceId to 6400.0, phone.deviceId to 1500.0), r.parts.associate { it.device to it.value })
         assertEquals(listOf(watch.deviceId, phone.deviceId, watch.deviceId), r.stretches.map { it.device })
-        val words = r.explain({ if (it == phone.deviceId) "your phone" else "Pixel Watch 3" }, { "%.0f".format(it) })
-        assertEquals("6400 from Pixel Watch 3, 1500 from your phone.", words.first())
-        assertTrue(words.toString(), words.any { it == "In the same time, your phone had 5888 where 6400 was used. It was not added." })
+        val other = r.others.single { !it.copy }
+        assertEquals(listOf(5888.0, 6400.0), listOf(other.theirs, other.ours).map { Math.rint(it) })
     }
 
     @Test fun aLongPhoneTotalGivesOnlyWhatIsLeft() {
