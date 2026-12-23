@@ -103,6 +103,7 @@ class ViewsTest {
         val r = SampleRecord.generate(150, today, zone, until = now); l.mine = r.mine; l.add(r.observations, r.labels); l.settleChanged(); val a = l.analyse()
         val said = a.linkViews.flatMap { it.accounted + listOfNotNull(it.explainedBy, it.reason, it.title, it.aloud) } + a.views.today().rows.flatMap { listOfNotNull(it.label, it.text, it.tag, it.aloud) }
         assertTrue(said.none { ':' in it.replace(Regex("\\d:\\d"), "") || '_' in it }, said.filter { ':' in it }.take(3).toString())
+        val shown = a.views.main(); assertTrue("phone.screen.minutes" in shown && "screen.minutes" !in shown, "one line for one thing: $shown")
         assertEquals("next to Wednesdays", "next to " + Say.inline("Wednesdays")); assertEquals("weekdays", Say.inline("Weekdays"))
     }
 }
