@@ -64,6 +64,10 @@ class MainActivity : ComponentActivity() {
             val state by vm.state.collectAsStateWithLifecycle()
             val message by vm.message.collectAsStateWithLifecycle()
             var tab by rememberSaveable { mutableIntStateOf(0) }
+            // The day across time (epoch day and signal), or one signal, opened over the rooms.
+            var openDay by rememberSaveable { mutableStateOf<Long?>(null) }
+            var openDayKey by rememberSaveable { mutableStateOf<String?>(null) }
+            var openSignal by rememberSaveable { mutableStateOf<String?>(null) }
             var recorder by rememberSaveable { mutableStateOf(false) }
             // A withdrawal waiting for the person's yes: source id to its name.
             var withdrawing by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
@@ -125,12 +129,20 @@ class MainActivity : ComponentActivity() {
                             onStop = eegVm::stop,
                             onBack = { recorder = false; vm.sync() },
                         )
+                    } else if (openSignal != null) {
+                        BackHandler { openSignal = null }
+                        SignalScreen(state, vm.repo, openSignal!!, onBack = { openSignal = null },
+                            onDay = { d -> openDayKey = openSignal; openDay = d.toEpochDay(); openSignal = null }, onKeep = { vm.setRules(it) })
+                    } else if (openDay != null) {
+                        BackHandler { openDay = null }
+                        DayScreen(state, vm.repo, LocalDate.ofEpochDay(openDay!!), openDayKey, onBack = { openDay = null }, onSignal = { openSignal = it })
                     } else Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when (tab) {
-                                0 -> RhythmScreen(state, onOpenSources = { tab = 4 }, onSample = { vm.enterSample() })
+                                0 -> RhythmScreen(state, onOpenSources = { tab = 4 }, onSample = { vm.enterSample() },
+                                    onDay = { openDayKey = null; openDay = LocalDate.now().toEpochDay() }, onSignal = { openSignal = it })
                                 1 -> ChangesScreen(state)
-                                2 -> GraphScreen(state)
+                                2 -> GraphScreen(state, onDay = { k -> openDayKey = k; openDay = LocalDate.now().minusDays(1).toEpochDay() }, onSignal = { openSignal = it })
                                 3 -> NormalScreen(state, onSelect = vm::select, onSaveBaseline = {
                                     saveBaseline.launch("baseline-${state.baselineHistory.firstOrNull()?.window?.until ?: LocalDate.now()}.json")
                                 })
@@ -144,6 +156,9 @@ class MainActivity : ComponentActivity() {
                                     },
                                     openUsage = { runCatching { startActivity(vm.repo.usageSource.settingsIntent()) } },
                                     openEeg = { recorder = true },
+                                    askHealth = { p -> healthPermissions.launch(setOf(p)) },
+                                    watchPhone = { vm.watchPhone() },
+                                    setRules = { vm.setRules(it) },
                                     allowFeed = { pkg -> feedPermission.launch(vm.repo.feedSource.permissionFor(pkg)) },
                                     withdraw = { id, title -> withdrawing = id to title },
                                     reconnect = { vm.reconnect(it) },
@@ -174,7 +189,7 @@ class MainActivity : ComponentActivity() {
                             riskyTone = HyleButtonTone.DANGER_OUTLINE,
                             facts = listOf(
                                 "You can connect it again later; what is withdrawn now stays withdrawn.",
-                                if (id == SourceIds.HEALTH) "Health Connect keeps its own copy. Change what it shares in Health Connect." else
+                                if (id == SourceIds.HEALTH) "Health Connect keeps its own copy. Change what it shares in Health Connect." else if (id == SourceIds.PHONE) "Ebbflow stops noting them until you start it again." else
                                     "The app keeps its own data. This only changes Ebbflow's record.",
                             ),
                         ),
@@ -206,7 +221,7 @@ class MainActivity : ComponentActivity() {
                 }
                 drawPath(p, tint, style = Stroke(2f))
             },
-            HyleTabSpec("Constellation") { tint ->
+            HyleTabSpec("Graph") { tint ->
                 val a = Offset(size.width * 0.2f, size.height * 0.7f)
                 val b = Offset(size.width * 0.5f, size.height * 0.2f)
                 val d = Offset(size.width * 0.8f, size.height * 0.65f)

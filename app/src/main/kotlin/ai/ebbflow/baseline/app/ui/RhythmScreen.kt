@@ -3,8 +3,6 @@ package ai.ebbflow.baseline.app.ui
 import ai.ebbflow.baseline.app.rhythm.RhythmState
 import ai.ebbflow.rhythm.Band
 import ai.ebbflow.rhythm.NormalStatus
-import ai.ebbflow.rhythm.Series
-import ai.ebbflow.rhythm.Signals
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +27,7 @@ import java.time.LocalTime
 
 /** Today against your normal, signal by signal: where you are, your usual range, and when in the day. */
 @Composable
-fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit, onSample: () -> Unit) {
+fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit, onSample: () -> Unit, onDay: () -> Unit, onSignal: (String) -> Unit) {
     val c = LocalHyleColors.current
     val snap = state.snapshot
     LazyColumn(Modifier.fillMaxWidth()) {
@@ -40,6 +38,7 @@ fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit, onSample: () -> 
                 style = MaterialTheme.typography.bodyMedium, color = c.textMid,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
             )
+            if (state.resolved.isNotEmpty()) Quiet("See the day across time >", onDay, Modifier.padding(horizontal = 12.dp))
         }
         if (snap == null || snap.baseline.signals.isEmpty()) {
             item {
@@ -64,8 +63,9 @@ fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit, onSample: () -> 
         val ordered = snap.baseline.signals.sortedWith(compareBy({ it.category.ordinal }, { it.key }))
         items(ordered, key = { it.key }) { normal ->
             val value = snap.today[normal.key]
-            val trail = Series.daily(state.observations, normal.key).filterKeys { !it.isBefore(today.minusDays(27)) }
-            HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            val trail = state.days.comparable(normal.key).tailMap(today.minusDays(27))
+            val here = state.perspectives[normal.key]
+            HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), onClick = { onSignal(normal.key) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()) {
                     Text(state.labelOf(normal.key), style = MaterialTheme.typography.titleMedium, color = c.textHigh)
@@ -77,8 +77,8 @@ fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit, onSample: () -> 
                 }
                 Text(
                     buildString {
-                        append(usualRange(normal.low, normal.high, normal.center, normal.unit, normal.n))
-                        if (value != null) append(when (normal.band(value)) {
+                        append(if (normal.comesAndGoes) howOften(normal) else usualRange(normal.low, normal.high, normal.center, normal.unit, normal.n))
+                        if (value != null && !normal.comesAndGoes) append(when (normal.band(value)) {
                             Band.BELOW -> ", today below"
                             Band.ABOVE -> ", today above"
                             Band.WITHIN -> ", today within"
@@ -87,8 +87,16 @@ fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit, onSample: () -> 
                     },
                     style = MaterialTheme.typography.bodySmall, color = c.textMid,
                 )
-                Spacer(Modifier.padding(4.dp))
-                BandBar(normal, value)
+                // The same weekday says more than an average day: a Monday is read against Mondays.
+                here?.reading()?.let { Text(it + (here.upToHour?.let { h -> " by $h:00" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = c.textHigh) }
+                Spacer(Modifier.padding(2.dp))
+                val like = here?.sameWeekday
+                if (like != null && like.days.size >= 3) {
+                    // Early on, every such day stood at nothing too: the line above says so, and a chart of zeros says less.
+                    if (here.value != 0.0 || like.days.any { it.second != 0.0 }) SpreadBar(like, here.value, "Today among your last ${like.days.size} ${like.label}")
+                    Text("Your last ${like.days.size} ${like.label}" + (here.upToHour?.let { h -> ", each up to $h:00" } ?: ""), style = MaterialTheme.typography.labelSmall, color = c.textMid)
+                } else BandBar(normal, value)
+                state.resolved[normal.key]?.get(today)?.let { Text(it.explain(state.names::inline) { v -> formatValue(v, normal.unit) }.first(), style = MaterialTheme.typography.labelSmall, color = c.textMid) }
                 DayTrail(trail, normal)
                 if (normal.hourly.isNotEmpty()) {
                     Spacer(Modifier.padding(2.dp))

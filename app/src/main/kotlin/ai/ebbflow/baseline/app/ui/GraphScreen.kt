@@ -5,14 +5,19 @@ import ai.ebbflow.baseline.app.ui.theme.Radium
 import ai.ebbflow.rhythm.Category
 import ai.ebbflow.rhythm.GraphEdge
 import ai.ebbflow.rhythm.GraphNode
+import ai.ebbflow.rhythm.Resolver
+import ai.ebbflow.rhythm.SourceGraph
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -51,6 +57,7 @@ import kotlin.math.sqrt
 /** A point on the unit sphere. */
 private data class V3(val x: Float, val y: Float, val z: Float) {
     operator fun plus(o: V3) = V3(x + o.x, y + o.y, z + o.z)
+    fun scale(k: Float) = V3(x * k, y * k, z * k)
     fun norm(): V3 { val l = sqrt(x * x + y * y + z * z).takeIf { it > 0 } ?: 1f; return V3(x / l, y / l, z / l) }
     fun rotate(yaw: Float, pitch: Float): V3 {
         val cy = cos(yaw); val sy = sin(yaw)
@@ -82,23 +89,33 @@ private fun layout(nodes: List<GraphNode>): Map<String, V3> {
  * Drag to turn it; tap a cell to light its links and read them in words below.
  */
 @Composable
-fun GraphScreen(state: RhythmState) {
+fun GraphScreen(state: RhythmState, onDay: (String) -> Unit, onSignal: (String) -> Unit) {
     val c = LocalHyleColors.current
     val graph = state.snapshot?.graph
     var yaw by remember { mutableFloatStateOf(0.6f) }
     var pitch by remember { mutableFloatStateOf(-0.35f) }
     var focus by remember { mutableStateOf<String?>(null) }
+    var sources by remember { mutableStateOf(false) }
     val measurer = rememberTextMeasurer()
 
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
-            HyleTitle("Constellation")
+            HyleTitle(if (sources) "Your sources" else "Constellation")
             Text(
-                "Each cell is one of your signals, gathered by kind. A filament joins two that rise and fall together. Drag to turn it, tap a cell to read its links.",
+                if (sources) "Devices on the left, what they tell on the right. Where lines meet, a rule settles which one is believed. A thicker line was used more often. Tap either side to follow it."
+                else "Each cell is one of your signals, gathered by kind. A filament joins two that rise and fall together. Drag to turn it, tap a cell to read its links.",
                 style = MaterialTheme.typography.bodyMedium, color = c.textMid,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
             )
         }
+        item {
+            Row(Modifier.padding(horizontal = 12.dp)) {
+                Quiet("What moves together", { sources = false; focus = null }, on = !sources)
+                Text("/", style = MaterialTheme.typography.bodyMedium, color = c.outline, modifier = Modifier.padding(vertical = 10.dp))
+                Quiet("Where it comes from", { sources = true; focus = null }, on = sources)
+            }
+        }
+        if (sources) { sourceItems(state, focus, { focus = it }, onDay, onSignal); return@LazyColumn }
         if (graph == null || graph.nodes.isEmpty()) {
             item {
                 HyleCard(Modifier.padding(16.dp)) {
@@ -132,10 +149,10 @@ fun GraphScreen(state: RhythmState) {
                         detectTapGestures { tap ->
                             val r = size.width * 0.38f
                             val center = Offset(size.width / 2f, size.height / 2f)
-                            val hit = graph.nodes.map { node ->
-                                val p = positions.getValue(node.id).rotate(yaw, pitch)
+                            val hit = positions.map { (id, at) ->
+                                val p = at.rotate(yaw, pitch)
                                 val s = 2.2f / (2.2f - p.z)
-                                node.id to hypot(center.x + p.x * r * s - tap.x, center.y + p.y * r * s - tap.y)
+                                id to hypot(center.x + p.x * r * s - tap.x, center.y + p.y * r * s - tap.y)
                             }.minByOrNull { it.second }
                             focus = hit?.takeIf { it.second < 36.dp.toPx() }?.first?.takeIf { it != focus }
                         }
@@ -171,36 +188,35 @@ fun GraphScreen(state: RhythmState) {
                 graph.edges.forEach { edge -> drawFilament(edge, positions, ::project, center, focus, c.violet) }
 
                 // Cells, back to front.
-                graph.nodes.map { it to project(positions.getValue(it.id)) }
-                    .sortedBy { it.second.third }
-                    .forEach { (node, proj) ->
-                        val (p, s, z) = proj
-                        val depth = (z + 1) / 2
-                        val lit = focus == null || focus == node.id ||
-                            graph.edges.any { (it.a == node.id || it.b == node.id) && (it.a == focus || it.b == focus) }
-                        val cell = (4f + 2.2f * ln(node.n.toFloat().coerceAtLeast(1f))).dp.toPx() * s
-                        val alpha = (0.35f + 0.65f * depth) * if (lit) 1f else 0.3f
-                        drawCircle(
-                            Brush.radialGradient(listOf(Radium.copy(alpha = 0.45f * alpha), Color.Transparent), p, cell * 2.6f),
-                            radius = cell * 2.6f, center = p,
-                        )
-                        categoryMark(node.category, p, cell, c.textHigh.copy(alpha = alpha))
-                        if (focus == node.id) drawCircle(Radium, cell * 1.7f, p, style = Stroke(1.5.dp.toPx()))
-                        if (depth > 0.45f || focus == node.id) {
-                            val text = measurer.measure(
-                                state.labelOf(node.id),
-                                TextStyle(fontSize = 11.sp, color = c.textHigh.copy(alpha = alpha)),
-                            )
-                            // Labels sit right of their cell, or left of it near the right edge, so none is cut off.
-                            val w = text.size.width.toFloat()
-                            val x = if (p.x + cell * 1.4f + w <= size.width) p.x + cell * 1.4f
-                            else (p.x - cell * 1.4f - w).coerceAtLeast(0f)
-                            drawText(text, topLeft = Offset(x, p.y - text.size.height / 2f))
-                        }
-                    }
+                val cells = graph.nodes.map { it to project(positions.getValue(it.id)) }.sortedBy { it.second.third }
+                fun lit(node: GraphNode) = focus == null || focus == node.id || graph.edges.any { (it.a == node.id || it.b == node.id) && (it.a == focus || it.b == focus) }
+                fun alpha(node: GraphNode, z: Float) = (0.35f + 0.65f * (z + 1) / 2) * if (lit(node)) 1f else 0.3f
+                fun radius(node: GraphNode, s: Float) = (4f + 2.2f * ln(node.n.toFloat().coerceAtLeast(1f))).dp.toPx() * s
+                cells.forEach { (node, proj) ->
+                    val (p, s, z) = proj; val cell = radius(node, s)
+                    drawCircle(Brush.radialGradient(listOf(Radium.copy(alpha = 0.45f * alpha(node, z)), Color.Transparent), p, cell * 2.6f), radius = cell * 2.6f, center = p)
+                    categoryMark(node.category, p, cell, c.textHigh.copy(alpha = alpha(node, z)))
+                    if (focus == node.id) drawCircle(Radium, cell * 1.7f, p, style = Stroke(1.5.dp.toPx()))
+                }
+                // Names go on last, the nearest first, and one that would lie over another is left off until the sphere turns.
+                val taken = mutableListOf<Rect>()
+                cells.sortedWith(compareBy({ it.first.id != focus }, { !lit(it.first) }, { -it.second.third })).forEach { (node, proj) ->
+                    val (p, s, z) = proj; val cell = radius(node, s)
+                    if ((z + 1) / 2 <= 0.45f && focus != node.id) return@forEach
+                    val text = measurer.measure(state.labelOf(node.id), TextStyle(fontSize = 11.sp, color = c.textHigh.copy(alpha = alpha(node, z))))
+                    // Names sit right of their cell, or left of it near the right edge, so none is cut off.
+                    val w = text.size.width.toFloat()
+                    val x = if (p.x + cell * 1.4f + w <= size.width) p.x + cell * 1.4f else (p.x - cell * 1.4f - w).coerceAtLeast(0f)
+                    val box = Rect(x, p.y - text.size.height / 2f, x + w, p.y + text.size.height / 2f)
+                    if (taken.any { it.overlaps(box) }) return@forEach
+                    taken += box
+                    drawText(text, topLeft = box.topLeft)
+                }
             }
         }
 
+        val near = focus
+        if (near != null && Resolver.settles(near)) item { Behind(state, near, onDay, onSignal) }
         val shown = graph.edges.filter { focus == null || it.a == focus || it.b == focus }
         item {
             Text(
@@ -229,6 +245,50 @@ fun GraphScreen(state: RhythmState) {
             }
         }
         item { Spacer(Modifier.padding(bottom = 80.dp)) }
+    }
+}
+
+/** The map of sources, and in words what the one touched does. */
+private fun LazyListScope.sourceItems(state: RhythmState, focus: String?, onFocus: (String?) -> Unit, onDay: (String) -> Unit, onSignal: (String) -> Unit) {
+    val rows = mapRows(state)
+    if (rows.isEmpty()) {
+        item { HyleCard(Modifier.padding(16.dp)) { Body("Nothing is recorded yet. Once a device or this phone records something, it shows here.", mid = true) } }
+        return
+    }
+    item { Spacer(Modifier.padding(6.dp)); SourceMap(state, focus, onFocus) }
+    val row = rows.firstOrNull { it.id == focus }
+    when {
+        row != null && row.settled -> item { Behind(state, row.id, onDay, onSignal) }
+        focus != null -> item {
+            val c = LocalHyleColors.current
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Text(sourceName(state, focus), style = MaterialTheme.typography.titleMedium, color = c.textHigh)
+                if (focus.startsWith("by:")) Body(rows.filter { focus in it.from }.flatMap { it.signals }.joinToString(", ") { state.labelOf(it) } + ". Nothing else can tell these, so there is nothing to settle.", Modifier.padding(top = 4.dp))
+                else state.sourceGraph.edges.filter { it.from == focus && it.relation == SourceGraph.Relation.MEASURES }.sortedByDescending { it.used ?: 0 }.forEach { e ->
+                    Body("${state.labelOf(e.to.removePrefix(SourceGraph.deciderOf("")))}: recorded on ${plural(e.days, "day")}, used on ${e.used ?: e.days}", Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+    }
+    item {
+        Text("Every reading keeps its source. Settling chooses between them and never deletes one, so a rule can be changed and the past worked out again.",
+            style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        Spacer(Modifier.padding(bottom = 80.dp))
+    }
+}
+
+/** What stands behind one signal, and the ways on from it. */
+@Composable
+private fun Behind(state: RhythmState, key: String, onDay: (String) -> Unit, onSignal: (String) -> Unit) {
+    val c = LocalHyleColors.current
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text(state.labelOf(key), style = MaterialTheme.typography.titleMedium, color = c.textHigh)
+        SourceTree(state, key, state.sourceGraph.behind(key))
+        Row {
+            Quiet("See it across a day >", { onDay(key) }, inset = false)
+            Text("/", style = MaterialTheme.typography.bodyMedium, color = c.outline, modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp))
+            Quiet("How it is settled >", { onSignal(key) }, inset = false)
+        }
     }
 }
 

@@ -11,8 +11,8 @@ class GraphTest {
     @Test fun findsThePlantedNextDayLink() {
         val edge = graph.edges.single { it.a == "sleep.minutes" && it.b == "hr.resting" && it.lag == 1 }
         assertTrue(edge.effect < -0.5)
-        assertEquals("association", edge.grade)
-        assertTrue(edge.conditionedOn.isEmpty())
+        assertEquals("E1", edge.grade)
+        assertEquals(3, edge.conditionedOn.size)
         assertTrue(edge.ci[0] <= edge.effect && edge.effect <= edge.ci[1])
         assertTrue(edge.sentence { it }.startsWith("Associated with:"))
     }

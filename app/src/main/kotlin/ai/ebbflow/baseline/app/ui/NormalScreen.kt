@@ -52,10 +52,12 @@ fun NormalScreen(state: RhythmState, onSelect: (String, Boolean) -> Unit, onSave
                 )
                 if (normal != null && key in state.selected) {
                     Text(
-                        if (normal.n < 3 || normal.low == normal.high) usualRange(normal.low, normal.high, normal.center, normal.unit, normal.n) + " (still learning)"
+                        if (normal.comesAndGoes) howOften(normal)
+                        else if (normal.n < 3 || normal.low == normal.high) usualRange(normal.low, normal.high, normal.center, normal.unit, normal.n) + " (still learning)"
                         else "Median ${formatValue(normal.center, normal.unit)}, usually ${formatValue(normal.low, normal.unit)} to " +
                             "${formatValue(normal.high, normal.unit)}, from ${plural(normal.n, "day")}" +
-                            if (normal.status == NormalStatus.TOO_FEW_DAYS) " (still learning)" else "",
+                            (if (normal.status == NormalStatus.TOO_FEW_DAYS) " (still learning)" else "") +
+                            (normal.sourceSince?.let { since -> ". Told in ${state.names.inline(normal.source!!)}'s count since $since" } ?: ""),
                         style = MaterialTheme.typography.bodySmall, color = c.textMid,
                         modifier = Modifier.padding(start = 32.dp, end = 20.dp, bottom = 6.dp),
                     )

@@ -1,9 +1,11 @@
 package ai.ebbflow.baseline.app.ingest
 
+import ai.ebbflow.rhythm.Absent
 import ai.ebbflow.rhythm.Category
 import ai.ebbflow.rhythm.DailyRollup
 import ai.ebbflow.rhythm.Observation
 import ai.ebbflow.rhythm.PrivacyClass
+import ai.ebbflow.rhythm.Reconcile
 import ai.ebbflow.rhythm.Resolution
 import ai.ebbflow.rhythm.SignalKind
 import android.content.Context
@@ -122,7 +124,7 @@ class FeedSource(private val context: Context) {
                 Observation(
                     id = "feed-$pkg-${r.id}", key = r.key, atMs = r.at, untilMs = r.until, value = r.value, unit = r.unit,
                     res = res, src = srcFor(pkg), device = pkg, privacy = PrivacyClass.PRIVATE,
-                    algo = r.algo ?: "rhythm-feed/1", zone = r.zone, retractedAtMs = r.retracted,
+                    algo = r.algo ?: "rhythm-feed/1", zone = r.zone, retractedAtMs = r.retracted, retractedBy = r.retracted?.let { Reconcile.BY_SOURCE },
                     supersedes = r.supersedes?.let { "feed-$pkg-$it" },
                 )
             }.getOrNull()
@@ -133,7 +135,10 @@ class FeedSource(private val context: Context) {
             val cat = Category.entries.firstOrNull { it.name.equals(category, ignoreCase = true) } ?: Category.OTHER
             val roll = DailyRollup.entries.firstOrNull { it.name.equals(rollup, ignoreCase = true) } ?: DailyRollup.SUM
             val cleanLabel = label.trim().take(40).ifBlank { key }
-            return runCatching { SignalKind(key, cleanLabel, unit.ifBlank { "value" }, cat, roll) }.getOrNull()
+            return runCatching { 
+                // An app that counts something serves nothing on a day it did not happen.
+                SignalKind(key, cleanLabel, unit.ifBlank { "value" }, cat, roll, absent = if (roll == DailyRollup.SUM) Absent.ZERO else Absent.UNKNOWN)
+            }.getOrNull()
         }
     }
 }

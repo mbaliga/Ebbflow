@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        RhythmRepository.get(applicationContext).sync()
+        RhythmRepository.get(applicationContext).sync(closed = true)
         return Result.success()
     }
 

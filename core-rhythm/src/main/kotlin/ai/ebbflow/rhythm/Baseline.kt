@@ -54,7 +54,7 @@ data class BaselineFile(
 
     companion object {
         const val SCHEMA = "baseline/1"
-        const val ALGO = "baseline-community/1"
+        const val ALGO = "baseline-community/2"
 
         val JSON = Json { prettyPrint = true; encodeDefaults = false; explicitNulls = false; ignoreUnknownKeys = true }
 
@@ -98,7 +98,20 @@ data class SignalNormal(
     val weekday: Map<String, Double> = emptyMap(),
     /** 24 hourly values: share of the day's total for counters, mean level for levels; null = no readings. */
     val hourly: List<Double?> = emptyList(),
+    /**
+     * For habits, where a day without a reading is a zero: the days in the window it happened on, and the
+     * median of those days. "On 9 of 28 days, about 32 min" says more than a median of zero.
+     */
+    @SerialName("active_days") val activeDays: Int? = null,
+    @SerialName("center_active") val centerActive: Double? = null,
+    /** Set once the signal has changed device: the device this normal is told in, and since when. */
+    val source: String? = null,
+    @SerialName("source_since") val sourceSince: String? = null,
 ) {
+    /** A habit that skips many days: how often it happens says more than its usual range. */
+    val comesAndGoes: Boolean get() = activeDays != null && n > 0 && activeDays.toDouble() / n < 0.7
+
+
     /** How far a day's value sits from the center, in spreads. */
     fun deviation(value: Double): Double = (value - center) / spread
 
@@ -130,13 +143,25 @@ class BaselineCalculator(
         computedAt: Instant,
         zone: ZoneId,
         supersedes: String? = null,
+    ): BaselineFile = compute(DayTable.of(observations), observations, selected, until, computedAt, zone, supersedes)
+
+    /** [recent] holds at least the window's readings of the selected signals; only their hours are used. */
+    fun compute(
+        table: DayTable,
+        recent: List<Observation>,
+        selected: Collection<String>,
+        until: LocalDate,
+        computedAt: Instant,
+        zone: ZoneId,
+        supersedes: String? = null,
     ): BaselineFile {
         val from = until.minusDays(windowDays - 1L)
+        val windowed = recent.filter { Series.localDate(it) in from..until }.groupBy { it.key }
         val signals = selected.distinct().sorted().mapNotNull { key ->
-            val days = Series.daily(observations, key).filterKeys { it in from..until }
+            val days = table.comparable(key, until).filterKeys { it in from..until }
             if (days.isEmpty()) return@mapNotNull null
-            val windowed = observations.filter { Series.localDate(it) in from..until }
-            normalFor(key, days, Series.hourly(windowed, key), observations)
+            normalFor(key, days, Series.hourly(windowed[key].orEmpty(), key), table.unit(key))
+                .copy(source = table.shifts[key].orEmpty().lastOrNull { it.date <= until }?.to, sourceSince = table.shifts[key].orEmpty().lastOrNull { it.date <= until }?.day)
         }
         val window = BaselineFile.Window(from.toString(), until.toString(), windowDays)
         val at = computedAt.atZone(zone).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
@@ -155,13 +180,13 @@ class BaselineCalculator(
         key: String,
         days: Map<LocalDate, Double>,
         hourly: List<Double?>,
-        all: List<Observation>,
+        unit: String,
     ): SignalNormal {
-        val unit = all.firstOrNull { it.key == key }?.unit ?: "value"
         val kind = Signals.kindOf(key, unit)
         val values = days.values.toList()
         val center = Stats.median(values)
         val floor = maxOf(abs(center) * 0.01, 1e-6)
+        val active = if (kind.absent == Absent.ZERO) values.filter { it > 0 } else null
         val weekday = days.entries
             .groupBy({ it.key.dayOfWeek }, { it.value })
             .filterValues { it.size >= 3 }
@@ -183,6 +208,8 @@ class BaselineCalculator(
             spread = round(Stats.robustSpread(values, floor)),
             weekday = weekday,
             hourly = if (hourly.all { it == null }) emptyList() else hourly.map { it?.let(::round) },
+            activeDays = active?.size,
+            centerActive = active?.takeIf { it.isNotEmpty() }?.let { round(Stats.median(it)) },
         )
     }
 

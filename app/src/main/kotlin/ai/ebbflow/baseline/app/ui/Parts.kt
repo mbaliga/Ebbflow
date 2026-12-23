@@ -58,6 +58,10 @@ fun usualRange(low: Double, high: Double, center: Double, unit: String, days: In
     if (days < 3 || low == high) "So far ${formatValue(center, unit)}, from ${plural(days, "day")}"
     else "Usually ${formatValue(low, unit)} to ${formatValue(high, unit)}"
 
+/** For a habit that skips days: how often it happens says more than a range that starts at zero. */
+fun howOften(n: SignalNormal): String =
+    if ((n.activeDays ?: 0) == 0) "Not in the last ${n.n} days" else "On ${n.activeDays} of the last ${n.n} days, about ${formatValue(n.centerActive ?: 0.0, n.unit)}"
+
 /** Readable value in the signal's own unit. */
 fun formatValue(value: Double, unit: String): String = when (unit) {
     "min" -> if (value >= 90) "${(value / 60).toInt()} h ${(value % 60).roundToInt()} min" else "${value.roundToInt()} min"
@@ -65,6 +69,7 @@ fun formatValue(value: Double, unit: String): String = when (unit) {
         val m = ((value % 1440) + 1440) % 1440
         "%d:%02d".format((m / 60).toInt(), (m % 60).roundToInt().coerceAtMost(59))
     }
+    ai.ebbflow.rhythm.ChangeDetector.DAYS_A_WEEK -> "%.1f days a week".format(value)
     "fraction" -> "${(value * 100).roundToInt()}%"
     "count" -> if (abs(value) >= 1000) "%,d".format(value.roundToInt()) else value.roundToInt().toString()
     "m" -> if (value >= 1000) "%.1f km".format(value / 1000) else "${value.roundToInt()} m"

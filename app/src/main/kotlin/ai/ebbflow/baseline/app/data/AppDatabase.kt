@@ -8,8 +8,9 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [SignalQualitySample::class, ObservationRow::class, BaselineRow::class, LabelRow::class],
-    version = 3,
+    entities = [SignalQualitySample::class, ObservationRow::class, BaselineRow::class, LabelRow::class,
+        ResolvedRow::class, CoverageRow::class, LookRow::class],
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -26,7 +27,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 NAME,
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
 
         /**
@@ -92,6 +93,46 @@ abstract class AppDatabase : RoomDatabase() {
                     """CREATE TABLE IF NOT EXISTS `labels` (
                         `key` TEXT NOT NULL, `label` TEXT NOT NULL, PRIMARY KEY(`key`))""".trimIndent(),
                 )
+            }
+        }
+
+        /**
+         * Where each reading came from, whose day it belongs to, and the settled days. No reading is
+         * changed or removed: the new columns are filled in from what is there.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf("`retractedBy` TEXT", "`app` TEXT", "`deviceKind` TEXT", "`edgeMs` INTEGER", "`day` INTEGER NOT NULL DEFAULT 0")
+                    .forEach { db.execSQL("ALTER TABLE `observations` ADD COLUMN $it") }
+                // An app's own feed can withdraw a reading; everything else withdrawn so far was withdrawn by the person.
+                db.execSQL("UPDATE observations SET retractedBy = CASE WHEN src LIKE 'app:%' THEN 'source' ELSE 'person' END WHERE retractedAtMs IS NOT NULL")
+                fillDays(db)
+                db.execSQL("DROP INDEX IF EXISTS `index_observations_src`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_observations_key_day` ON `observations` (`key`, `day`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_observations_src_day` ON `observations` (`src`, `day`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_observations_supersedes` ON `observations` (`supersedes`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `resolved` (`key` TEXT NOT NULL, `day` INTEGER NOT NULL, `value` REAL NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`key`, `day`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `coverage` (`src` TEXT NOT NULL, `day` INTEGER NOT NULL, PRIMARY KEY(`src`, `day`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `looks` (`atMs` INTEGER NOT NULL, `sound` TEXT NOT NULL, `dnd` INTEGER NOT NULL, `dark` INTEGER, `seen` INTEGER NOT NULL, PRIMARY KEY(`atMs`))")
+            }
+        }
+
+        /** The local day of every reading, one statement per zone and per stretch between clock changes. */
+        private fun fillDays(db: SupportSQLiteDatabase) {
+            val zones = mutableListOf<Triple<String, Long, Long>>()
+            db.query("SELECT zone, MIN(atMs), MAX(atMs) FROM observations GROUP BY zone").use { c ->
+                while (c.moveToNext()) zones += Triple(c.getString(0), c.getLong(1), c.getLong(2))
+            }
+            for ((name, first, last) in zones) {
+                val rules = java.time.ZoneId.of(name).rules
+                var at = java.time.Instant.ofEpochMilli(first)
+                while (at.toEpochMilli() <= last) {
+                    val next = rules.nextTransition(at)?.instant ?: java.time.Instant.ofEpochMilli(last + 1)
+                    val shift = rules.getOffset(at).totalSeconds * 1000L
+                    db.execSQL("UPDATE observations SET day = (atMs + ?) / 86400000 WHERE zone = ? AND atMs >= ? AND atMs < ?",
+                        arrayOf<Any>(shift, name, at.toEpochMilli(), next.toEpochMilli()))
+                    at = next
+                }
             }
         }
     }

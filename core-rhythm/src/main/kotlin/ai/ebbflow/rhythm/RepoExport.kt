@@ -12,6 +12,7 @@ import java.io.OutputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipEntry
@@ -49,6 +50,7 @@ class ZipSink(out: OutputStream) : RepoSink, AutoCloseable {
  * - `local/streams/<yyyy>/<yyyy-mm>-<src>/stream.md` + `data.jsonl`: every observation, retracted ones
  *   included (they carry `retracted`), one stream per source per month (stream/1, irregular, jsonl)
  * - `local/metrics/<key>.jsonl`: one line per day (metric/1, D-AU)
+ * - `local/ebbflow/state.json`: names, choices and coverage, so an export can be restored ([RepoImport])
  * - `local/baseline/<id>.json`: every Baseline file, newest and superseded alike (baseline/1)
  * - `derived/ebbflow/`: changes, the graph and the ontology. Rebuildable; never truth.
  *
@@ -62,15 +64,28 @@ class RepoExport(
     private val json = Json { explicitNulls = false; encodeDefaults = true }
     private val pretty = Json { prettyPrint = true; explicitNulls = false; encodeDefaults = true }
 
+    /** The whole record at once, for tests and small records. The app writes it in the parts below. */
     fun export(
         sink: RepoSink,
         observations: List<Observation>,
         baselines: List<BaselineFile>,
         changes: List<ChangeEvent>,
         graph: SignalGraph?,
+        state: EbbflowState = EbbflowState(),
     ) {
-        val stamp = now().atZone(zone).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+        writeManifest(sink)
+        writeState(sink, state)
+        observations.groupBy { it.src to YearMonth.from(Series.localDate(it)) }
+            .toSortedMap(compareBy({ it.second }, { it.first }))
+            .forEach { (part, rows) -> writeStream(sink, part.first, part.second, rows) }
+        writeMetrics(sink, DayTable.of(observations))
+        writeBaselines(sink, baselines)
+        writeDerived(sink, changes, graph)
+    }
 
+    /** First, always: a reader knows from it whether it can read the rest. */
+    fun writeManifest(sink: RepoSink) {
+        val stamp = now().atZone(zone).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
         sink.write("manifest.json", pretty.encodeToString(JsonObject.serializer(), buildJsonObject {
             put("format", 1)
             put("created", stamp)
@@ -78,12 +93,23 @@ class RepoExport(
             putJsonObject("writers") { put("ebbflow", appVersion) }
             put("held", false)
         }).toByteArray())
+    }
 
-        writeStreams(sink, observations)
-        writeMetrics(sink, observations)
+    fun writeState(sink: RepoSink, state: EbbflowState) =
+        sink.write(EbbflowState.PATH, pretty.encodeToString(EbbflowState.serializer(), state).toByteArray())
 
+    fun writeBaselines(sink: RepoSink, baselines: List<BaselineFile>) =
         baselines.forEach { sink.write("local/baseline/${it.id}.json", it.toJson().toByteArray()) }
 
+    /** The settled days with the rule that decided them, and the graph of where the numbers come from. */
+    fun writeResolved(sink: RepoSink, days: List<Resolved>, sources: SourceGraph?) {
+        days.groupBy { it.key }.toSortedMap().forEach { (key, rows) ->
+            sink.write("derived/ebbflow/resolved/${key.replace(':', '-')}.jsonl", lines(rows.sortedBy { it.dayText }.map { json.encodeToString(Resolved.serializer(), it) }))
+        }
+        if (sources != null) sink.write("derived/ebbflow/graph/sources.json", pretty.encodeToString(SourceGraph.serializer(), sources).toByteArray())
+    }
+
+    fun writeDerived(sink: RepoSink, changes: List<ChangeEvent>, graph: SignalGraph?) {
         sink.write("derived/ebbflow/changes.jsonl", lines(changes.map { json.encodeToString(ChangeEvent.serializer(), it) }))
         if (graph != null) {
             sink.write("derived/ebbflow/graph/nodes.jsonl", lines(graph.nodes.map { json.encodeToString(GraphNode.serializer(), it) }))
@@ -92,12 +118,11 @@ class RepoExport(
         }
     }
 
-    private fun writeStreams(sink: RepoSink, observations: List<Observation>) {
-        val groups = observations.groupBy { o ->
-            val day = Series.localDate(o)
-            "%04d/%04d-%02d-%s".format(day.year, day.year, day.monthValue, o.src.replace(':', '-'))
-        }.toSortedMap()
-        for ((folder, rows) in groups) {
+    /** One source's readings of one month: a sidecar that describes them, then the readings. */
+    fun writeStream(sink: RepoSink, src: String, month: YearMonth, rows: List<Observation>) {
+        if (rows.isEmpty()) return
+        val folder = "%04d/%04d-%02d-%s".format(month.year, month.year, month.monthValue, src.replace(':', '-'))
+        run {
             val sorted = rows.sortedWith(compareBy({ it.atMs }, { it.id }))
             val data = lines(sorted.map { json.encodeToString(Observation.serializer(), it) })
             val sha = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
@@ -119,17 +144,17 @@ class RepoExport(
                 appendLine("ver: { app: \"ebbflow $appVersion\", algo: \"observation/1\" }")
                 appendLine("---")
                 appendLine()
-                appendLine("One observation per line: id, key, at, until, value, unit, res, src, class, zone, retracted, supersedes.")
+                appendLine("One observation per line: id, key, at, until, value, unit, res, src, class, zone, retracted, retracted_by, supersedes.")
             }
             sink.write("local/streams/$folder/stream.md", sidecar.toByteArray())
             sink.write("local/streams/$folder/data.jsonl", data)
         }
     }
 
-    private fun writeMetrics(sink: RepoSink, observations: List<Observation>) {
-        for (key in Series.keys(observations)) {
-            val unit = observations.first { it.key == key }.unit
-            val days = Series.daily(observations, key)
+    fun writeMetrics(sink: RepoSink, table: DayTable) {
+        for (key in table.keys.sorted()) {
+            val unit = table.unit(key)
+            val days = table.days(key)
             val rows = days.map { (day: LocalDate, v: Double) ->
                 json.encodeToString(JsonObject.serializer(), buildJsonObject {
                     put("id", "$day-${key.replace(':', '-')}")

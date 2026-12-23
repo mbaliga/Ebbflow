@@ -51,6 +51,13 @@ data class Observation(
     val zone: String,
     @SerialName("retracted") val retractedAtMs: Long? = null,
     val supersedes: String? = null,
+    /** Who withdrew it: [Reconcile.BY_PERSON], or [Reconcile.BY_SOURCE] when the source no longer has it. */
+    @SerialName("retracted_by") val retractedBy: String? = null,
+    /** The app that passed the reading on, when that is not [src] itself. [device] is then the device that took it. */
+    val app: String? = null,
+    @SerialName("device_kind") val deviceKind: DeviceKind? = null,
+    /** Set when the edges were looked up from time to time and not logged: how far off they may be, in milliseconds. */
+    @SerialName("edge_ms") val edgeMs: Long? = null,
 ) {
     init {
         require(id.isNotBlank()) { "id is required" }
@@ -79,10 +86,12 @@ data class Observation(
             device: String? = null,
             privacy: PrivacyClass = PrivacyClass.PRIVATE,
             algo: String? = null,
+            app: String? = null,
+            deviceKind: DeviceKind? = null,
         ): Observation = Observation(
-            id = stableId(src, key, atMs, untilMs, device),
+            id = stableId(src, key, atMs, untilMs, if (app == null) device else "$app>${device.orEmpty()}"),
             key = key, atMs = atMs, untilMs = untilMs, value = value, unit = unit, res = res,
-            src = src, device = device, privacy = privacy, algo = algo, zone = zone,
+            src = src, device = device, privacy = privacy, algo = algo, zone = zone, app = app, deviceKind = deviceKind,
         )
 
         fun stableId(src: String, key: String, atMs: Long, untilMs: Long?, device: String?): String {
