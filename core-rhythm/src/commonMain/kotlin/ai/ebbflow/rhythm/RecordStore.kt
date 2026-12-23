@@ -29,7 +29,9 @@ interface RecordStore {
     /** Which source recorded which of those signals on which day. */
     fun bodySeen(from: Long, until: Long): List<Seen>
     fun bodyDays(): List<Long>
-    /** Every other signal: sum, mean and last reading of each day. Readings a newer one supersedes, and periods, do not count. */
+    /**
+     * Every other signal: sum, mean and last reading of each day. Readings a newer one supersedes, and periods, do not count. The last
+     * reading has to be right only for signals told by it ([DailyRollup.LAST]). */
     fun plainDays(): List<DayTotal>
     fun plainSources(): List<KeySource>
     fun plainReadings(keys: Collection<String>, from: Long, until: Long): List<Observation>

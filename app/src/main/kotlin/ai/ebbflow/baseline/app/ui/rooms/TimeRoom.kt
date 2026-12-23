@@ -137,7 +137,7 @@ private fun YearPane(s: Scene, act: Acts) {
         if (keys.size > 5 && !more) Word("More", { more = true }, Modifier.flush(), strong = false)
         BoxColumns(y.months, y.lo, y.hi, y.aloud, Modifier.padding(top = 18.dp), tall = 250.dp)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) { Mid(Say.value(k, y.lo)); Spacer(Modifier.weight(1f)); Mid(Say.value(k, y.hi)) }
-        Words(listOf("All days") + DayNames.week(), only, { only = it }, Modifier.padding(top = 18.dp))
+        Words(listOf("All") + DayNames.week(), only, { only = it }, Modifier.padding(top = 18.dp), near = 7.dp)
         Part("Weekdays"); BoxColumns(y.week, y.lo, y.hi, y.week.joinToString(", ") { g -> "${g.label} ${g.mid?.let { Say.aloud(k, it) } ?: "none"}" }, atIn = (only - 1).takeIf { it >= 0 })
         Spacer(Modifier.height(36.dp))
     }

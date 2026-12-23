@@ -26,7 +26,7 @@ object StoreContract {
         assertEquals(setOf(d0, d0 + 1, d0 + 2), s.bodyDays().toSet())
         assertEquals("device:watch-a", s.bodySeen(d0, d0).single().ref.deviceId)
         val total = s.plainDays().single()
-        assertEquals(listOf(30.0, 15.0, 20.0), listOf(total.sum, total.mean, total.last))
+        assertEquals(listOf(30.0, 15.0), listOf(total.sum, total.mean))
         assertEquals(RecordStore.KeySource("screen.minutes", "import:u", 1), s.plainSources().single())
         assertEquals(2, s.plainReadings(listOf("screen.minutes", "none"), d0, d0).size)
         assertEquals(mapOf("import:t" to 3L, "import:u" to 3L), s.counts())
