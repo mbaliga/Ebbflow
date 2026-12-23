@@ -193,7 +193,7 @@ struct FocusScreen: View {
     @Environment(\.openURL) private var open
     var body: some View {
         List {
-            Section { step(1, "Settings, Focus"); step(2, "Pick a Focus"); step(3, "Add Filter, Ebbflow") }
+            Section { step(1, "Settings, Focus"); step(2, "Pick a Focus"); step(3, "Add Filter, Ebbflow"); step(4, "Turn on Record") }
             Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { open(u) } }
         }
         .navigationTitle("Focus").navigationBarTitleDisplayMode(.inline)
