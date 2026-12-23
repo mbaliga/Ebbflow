@@ -48,9 +48,9 @@ final class AppModel {
         if !ready { ready = await engine.open() }
         guard started, ready else { return }
         if let r = running { return await r.value }
-        let health = healthAsked, sensitive = Set(UserDefaults.standard.stringArray(forKey: "sensitive") ?? [])
+        let health = healthAsked
         let job = Task {
-            await engine.sync(health: health, open: sensitive) { await AppModel.shared.show() }
+            await engine.sync(health: health) { await AppModel.shared.show() }
             await engine.backUp(always: false)
         }
         running = job; syncing = true
@@ -106,13 +106,8 @@ final class AppModel {
 
     /// A sensitive signal is asked of Health only here, at the moment it is switched on.
     func choose(_ s: SignalRow, _ on: Bool) async {
-        if s.sensitive {
-            var open = Set(UserDefaults.standard.stringArray(forKey: "sensitive") ?? []); if on { open.insert(s.key) } else { open.remove(s.key) }
-            UserDefaults.standard.set(Array(open), forKey: "sensitive")
-            if on, healthAsked, !sample { try? await engine.askHealth(also: HealthTypes.all.filter { $0.key == s.key }) }
-        }
         await tell { $0.choose(key: s.key, on: on) }
-        if on, s.sensitive, !sample { await sync() }
+        if on, s.sensitive, healthAsked, !sample { try? await engine.askHealth(); await sync() }
     }
 
     func withdrawHealth() async { healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.withdrawHealth(); await show() }
@@ -135,7 +130,7 @@ final class AppModel {
 
     func deleteEverything() async {
         await engine.deleteEverything(); Backup.stop(); Inbox.empty(); FocusLog.empty(); Glance.erase()
-        for k in ["started", "health", "synced", "sensitive"] { UserDefaults.standard.removeObject(forKey: k) }
+        for k in ["started", "health", "synced"] { UserDefaults.standard.removeObject(forKey: k) }
         started = false; healthAsked = false; lastSync = nil
         await show()
     }

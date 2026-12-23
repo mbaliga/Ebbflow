@@ -104,6 +104,8 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
     fun sourceGraph(): String = json(LifeGraph.serializer(), LifeGraph.sources(a(), ::nameOf))
     fun links(): String = json(kotlinx.serialization.builtins.ListSerializer(LinkView.serializer()), a().linkViews.filter { it.say != LinkWord.Say.NO })
     fun mainKeys(): String = json(kotlinx.serialization.builtins.ListSerializer(Name.serializer()), a().views.main().map { Name(it, a().labelOf(it)) })
+    /** The sensitive signals the person turned on. */
+    fun opened(): List<String> = ledger.mine.open.toList()
     val empty: Boolean get() = store.span() == null
 
     // What only the iPhone's screens need.

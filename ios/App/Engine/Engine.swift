@@ -55,11 +55,13 @@ actor Engine {
 
     // MARK: Bringing readings in
 
-    func askHealth(also: [HealthTypes] = []) async throws { try await reader.ask(HealthTypes.all.filter { !$0.sensitive } + also) }
+    /// A sensitive kind is asked for only once the person turned it on.
+    private var allowed: [HealthTypes] { let open = Set(record?.opened() ?? []); return HealthTypes.all.filter { !$0.sensitive || open.contains($0.key) } }
+    func askHealth() async throws { try await reader.ask(allowed) }
 
-    func listen(_ changed: @escaping @Sendable () async -> Void) { reader.watch(HealthTypes.all.filter { !$0.sensitive }, changed) }
+    func listen(_ changed: @escaping @Sendable () async -> Void) { reader.watch(allowed, changed) }
 
-    func sync(health: Bool, open: Set<String>, partly: @Sendable () async -> Void) async {
+    func sync(health: Bool, partly: @Sendable () async -> Void) async {
         guard self.open(), let record else { return }
         for l in Inbox.waiting() { record.log(key: l.key, value: l.value, at: l.at.ms); Inbox.done(l) }
         let events = FocusLog.events()
@@ -68,7 +70,7 @@ actor Engine {
             record.focus(batch: b, from: first.at.ms); FocusLog.forget(before: .now.addingTimeInterval(-3 * 86_400))
         }
         if health, HealthReader.available {
-            let types = HealthTypes.all.filter { !$0.sensitive || open.contains($0.key) }
+            let types = allowed
             for t in types { try? await recent(t, record) }
             record.settle()
             await partly()
@@ -135,7 +137,7 @@ actor Engine {
 
     /// Looks through all of Health again, for an app that has just brought old readings in.
     func readAgain() { for t in HealthTypes.all { record?.keep(name: "hk.mark.\(t.id)", text: nil); record?.keep(name: "hk.back.\(t.id)", text: nil) } }
-    func firstAllowed() async -> Date? { await reader.firstAllowed(HealthTypes.all.filter { !$0.sensitive }) }
+    func firstAllowed() async -> Date? { await reader.firstAllowed(allowed) }
 
     func withdrawHealth() { record?.withdrawHealth(); readAgain() }
 
