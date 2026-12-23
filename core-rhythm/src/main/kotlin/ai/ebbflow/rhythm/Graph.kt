@@ -86,7 +86,7 @@ class GraphBuilder(
         build(DayTable.of(observations), from, until)
 
     fun build(table: DayTable, from: LocalDate, until: LocalDate): SignalGraph {
-        val series = table.keys.associateWith { key -> table.days(key).subMap(from, until.plusDays(1)) }
+        val series = table.keys.associateWith { key -> table.comparable(key, until).let { it.subMap(from, until.plusDays(1)) } }
             .filterValues { it.size >= minDays }
 
         val nodes = series.map { (key, days) ->
@@ -173,7 +173,7 @@ class GraphBuilder(
         if (a in NIGHT && b in NIGHT) return true
         // Every count of using the phone rises with using the phone.
         val phone = { k: String ->
-            k == "screen.minutes" || k == "app.sessions" || k.startsWith(Signals.APP_MINUTES_PREFIX) || k.startsWith("liftoff.")
+            k == "screen.minutes" || k == "app.sessions" || k.startsWith("phone.") || k.startsWith(Signals.APP_MINUTES_PREFIX) || k.startsWith("liftoff.")
         }
         if (phone(a) && phone(b)) return true
         // Two counts from one app (minutes and sessions of the same listening) move together by construction.

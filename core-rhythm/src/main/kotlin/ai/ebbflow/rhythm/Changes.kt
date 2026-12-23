@@ -67,7 +67,7 @@ class ChangeDetector(
         detect(DayTable.of(observations), keys)
 
     fun detect(table: DayTable, keys: Collection<String> = table.keys): List<ChangeEvent> =
-        keys.distinct().flatMap { key -> detect(key, table.days(key), table.unit(key)) }.sortedWith(compareBy({ it.from }, { it.key }))
+        keys.distinct().flatMap { key -> table.stretches(key).flatMap { detect(key, it, table.unit(key)) } }.sortedWith(compareBy({ it.from }, { it.key }))
 
     private data class Flag(
         val day: LocalDate,

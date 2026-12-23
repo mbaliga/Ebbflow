@@ -86,7 +86,7 @@ object Perspective {
     fun of(table: DayTable, key: String, day: LocalDate, readings: List<Observation> = emptyList(), hourNow: Int? = null, weeks: Int = WEEKS): DayInPerspective? {
         val soFar = hourNow != null && Signals.kindOf(key).rollup == DailyRollup.SUM && readings.any { it.key == key && it.res != Resolution.DAY }
         val from = day.minusWeeks(weeks.toLong())
-        val days = table.days(key).subMap(from, day.plusDays(1)).let { whole ->
+        val days = table.comparable(key, day).subMap(from, day.plusDays(1)).let { whole ->
             if (soFar) upTo(readings, key, hourNow!!, whole.keys) else whole
         }
         val value = days[day] ?: return null
@@ -100,7 +100,7 @@ object Perspective {
 
     /** Monday to Sunday, each with its own days, over the [weeks] weeks before [until]. */
     fun byWeekday(table: DayTable, key: String, until: LocalDate, weeks: Int = WEEKS): List<DayGroup> {
-        val days = table.days(key).subMap(until.minusWeeks(weeks.toLong()).plusDays(1), until.plusDays(1))
+        val days = table.comparable(key, until).subMap(until.minusWeeks(weeks.toLong()).plusDays(1), until.plusDays(1))
         return DayOfWeek.entries.map { dow ->
             DayGroup(dow.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), days.entries.filter { it.key.dayOfWeek == dow }.map { it.key to it.value })
         }
@@ -110,7 +110,7 @@ object Perspective {
     fun byMonth(table: DayTable, key: String, until: LocalDate, months: Int = 12, only: DayOfWeek? = null): List<DayGroup> {
         val last = YearMonth.from(until)
         return (months - 1 downTo 0).map { last.minusMonths(it.toLong()) }.mapNotNull { m ->
-            val days = table.days(key).subMap(m.atDay(1), minOf(m.atEndOfMonth(), until).plusDays(1)).entries
+            val days = table.comparable(key, until).subMap(m.atDay(1), minOf(m.atEndOfMonth(), until).plusDays(1)).entries
                 .filter { only == null || it.key.dayOfWeek == only }.map { it.key to it.value }
             if (days.isEmpty()) null else DayGroup(m.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), days)
         }

@@ -24,6 +24,8 @@ data class EbbflowState(
     val off: Set<String> = emptySet(),
     /** Source name to the epoch days it covered, as from-to pairs. */
     val coverage: Map<String, List<List<Long>>> = emptyMap(),
+    /** How sources are weighed, when the person changed it. */
+    val rules: SourceRules? = null,
 ) {
     companion object {
         const val PATH = "local/ebbflow/state.json"

@@ -11,6 +11,8 @@ data class RhythmSnapshot(
     val graph: SignalGraph,
     /** Today's value against normal, per selected signal that has a value today. */
     val today: Map<String, Double>,
+    /** When a chosen signal began to be told by another device. Never reported as a change in the person. */
+    val shifts: List<SourceShift> = emptyList(),
 )
 
 /**
@@ -60,6 +62,7 @@ class RhythmEngine(
             // The graph covers the signals the person chose, so a hundred apps never crowd out sleep and heart.
             graph = graphs.build(chosen, today.minusDays(graphDays - 1L), today.minusDays(1)),
             today = todays,
+            shifts = chosen.shifts.values.flatten().sortedByDescending { it.day },
         )
     }
 

@@ -25,20 +25,4 @@ object Reconcile {
         val withdraw = stored.filter { it.isActive && it.id !in now }.map { it.id }
         return Plan(write, withdraw)
     }
-
-    /**
-     * Rows of an old record that count the same thing twice. The first beta stored each app's step,
-     * distance and sleep records side by side, so a phone and a watch added up. For each day this keeps the
-     * one app that recorded most and returns the ids of the rest, to be withdrawn.
-     */
-    fun oldDuplicates(rows: List<Observation>): List<String> =
-        rows.filter { it.isActive && it.algo == OLD_IMPORT && it.key in OLD_KEYS }
-            .groupBy { it.key to Series.localDate(it) }.values
-            .flatMap { day ->
-                val best = day.groupBy { it.device }.maxBy { (_, r) -> r.sumOf { it.value } }.key
-                day.filter { it.device != best }.map { it.id }
-            }
-
-    const val OLD_IMPORT = "hc-import/1"
-    private val OLD_KEYS = setOf("steps", "distance", "energy.active", "sleep.minutes", "sleep.midpoint", "exercise.minutes")
 }

@@ -23,69 +23,100 @@ object Spans {
         return out
     }
 
-    /** Total length of [a] that lies inside [b]; both are made disjoint first. */
-    fun overlap(a: List<Span>, b: List<Span>): Long {
-        val ua = union(a); val ub = union(b)
-        return ua.sumOf { x -> ub.sumOf { y -> (minOf(x.end, y.end) - maxOf(x.start, y.start)).coerceAtLeast(0) } }
+    /** The time that is in both; [a] and [b] must each be sorted and disjoint, as [union] gives them. */
+    fun meet(a: List<Span>, b: List<Span>): List<Span> {
+        val out = mutableListOf<Span>(); var i = 0; var j = 0
+        while (i < a.size && j < b.size) {
+            val s = maxOf(a[i].start, b[j].start); val e = minOf(a[i].end, b[j].end)
+            if (e > s) out += Span(s, e)
+            if (a[i].end < b[j].end) i++ else j++
+        }
+        return out
     }
+
+    /** Total length of [a] that lies inside [b]; both are made disjoint first. */
+    fun overlap(a: List<Span>, b: List<Span>): Long = meet(union(a), union(b)).sumOf { it.length }
 }
 
 enum class SleepStage { AWAKE, LIGHT, DEEP, REM, ASLEEP }
 
 /** One sleep session as an app wrote it. [stages] may be empty: many apps only know start and end. */
-data class SleepSession(
-    val span: Span,
-    val origin: String,
-    val zone: String,
-    val stages: List<Pair<Span, SleepStage>> = emptyList(),
-)
-
-/** One exercise session as an app wrote it. */
-data class ExerciseSession(val span: Span, val origin: String, val zone: String)
+data class SleepSession(val span: Span, val ref: SourceRef, val zone: String, val stages: List<Pair<Span, SleepStage>> = emptyList())
 
 /**
  * Turns sleep sessions into nights.
  *
- * Two apps often record the same night, and one app may cut a night in two. Sessions that overlap are one
- * sleep, told by the app that knows its stages (or, failing that, by the one that recorded most of it).
- * Time awake is taken out. The longest sleep that ends on a day is that day's night; shorter ones are
- * naps, and a lone short daytime sleep is a nap and never a night.
+ * Sessions that overlap are one sleep, however many devices recorded it, and one of them tells it. Time
+ * awake is taken out. The longest sleep that ends on a day is that day's night; shorter ones are naps, and
+ * a lone short daytime sleep is a nap and never a night.
  */
 object Nights {
     private const val MINUTE = 60_000.0
     private const val JOIN_GAP_MS = 60L * 60_000
+    private const val CARRY_ON_MS = 60L * 60_000
     private const val NAP_MAX_MS = 3L * 3_600_000
 
+    /** Raw readings: a session, and each stage inside it. They are kept as they came and never shown as signals. */
+    const val SESSION = "sleep.session"
+    const val STAGE = "sleep.stage."
+    fun isRaw(key: String) = key == SESSION || key.startsWith(STAGE)
+
     data class Sleep(
-        val span: Span, val origin: String, val zone: String,
+        val span: Span, val ref: SourceRef, val zone: String,
         val asleepMin: Double, val awakeMin: Double, val deepMin: Double, val remMin: Double, val hasStages: Boolean,
+        /** Who told which part. Nearly always one device; two when the first stopped partway. */
+        val told: List<SleepSession> = emptyList(),
+        /** The same sleep as the devices that were not chosen have it. */
+        val others: List<Sleep> = emptyList(),
     ) {
         val wakeDay: LocalDate get() = Instant.ofEpochMilli(span.end).atZone(ZoneId.of(zone)).toLocalDate()
     }
 
-    /** The separate sleeps in [sessions], each counted once however many apps recorded it. */
-    fun sleeps(sessions: List<SleepSession>): List<Sleep> {
-        // Sleeps: groups of sessions that overlap in time, whoever recorded them.
+    /** A session as the raw readings that go into the record. */
+    fun rows(s: SleepSession, src: String, algo: String): List<Observation> = (listOf(SESSION to s.span) +
+        s.stages.map { (span, stage) -> STAGE + stage.name.lowercase() to span }).filter { it.second.length > 0 }.map { (key, span) ->
+        Observation.of(key, span.start, span.length / MINUTE, "min", Resolution.SESSION, src, s.zone, untilMs = span.end,
+            device = s.ref.device, algo = algo, app = s.ref.app, deviceKind = s.ref.kind)
+    }
+
+    /** The sessions in raw readings, each with the stages its own source recorded inside it. */
+    fun sessions(rows: List<Observation>): List<SleepSession> = rows.filter { isRaw(it.key) && it.untilMs != null }.groupBy { SourceRef.of(it) }
+        .flatMap { (ref, own) ->
+            val stages = own.filter { it.key != SESSION }.mapNotNull { o ->
+                SleepStage.entries.firstOrNull { STAGE + it.name.lowercase() == o.key }?.let { Span(o.atMs, o.untilMs!!) to it }
+            }
+            own.filter { it.key == SESSION }.map { o ->
+                val span = Span(o.atMs, o.untilMs!!)
+                SleepSession(span, ref, o.zone, stages.filter { it.first.overlaps(span) })
+            }
+        }
+
+    /** The separate sleeps in [sessions]. [pick] says which source tells each one. */
+    fun sleeps(sessions: List<SleepSession>, pick: (List<SleepSession>) -> SourceRef): List<Sleep> {
         val groups = mutableListOf<MutableList<SleepSession>>()
         var end = Long.MIN_VALUE
         for (s in sessions.filter { it.span.length > 0 }.sortedBy { it.span.start }) {
-            if (groups.isEmpty() || s.span.start >= end) groups += mutableListOf(s) else groups.last() += s
+            // A short wake in the middle does not make two nights.
+            if (groups.isEmpty() || s.span.start > end + JOIN_GAP_MS) groups += mutableListOf(s) else groups.last() += s
             end = maxOf(end, s.span.end)
         }
-        val told = groups.map { group ->
-            group.groupBy { it.origin }.values.maxWith(
-                compareBy<List<SleepSession>>({ rows -> if (rows.any { it.stages.isNotEmpty() }) 1 else 0 },
-                    { rows -> Spans.union(rows.map { it.span }).sumOf { it.length } }).thenByDescending { it.first().origin },
-            )
+        return groups.map { g ->
+            val ref = pick(g)
+            val by = g.groupBy { it.ref }
+            val told = by.getValue(ref).toMutableList()
+            // Watch off at three and ring on until seven is one night. A phone's guess at bedtime is not enough to stretch it.
+            for (r in by.keys.filter { it != ref && it.kind != DeviceKind.PHONE && it.kind != DeviceKind.UNKNOWN }.sortedBy { it.id }) for (s in by.getValue(r)) {
+                var from = s.span.start
+                val open = mutableListOf<Span>()
+                for (t in Spans.union(told.map { it.span })) {
+                    if (t.start > from) open += Span(from, minOf(t.start, s.span.end).coerceAtLeast(from))
+                    from = maxOf(from, t.end)
+                }
+                if (from < s.span.end) open += Span(from, s.span.end)
+                open.filter { it.length >= CARRY_ON_MS }.forEach { told += s.copy(span = it) }
+            }
+            toSleep(told).copy(told = told.sortedBy { it.span.start }, others = by.filterKeys { it != ref }.values.map(::toSleep))
         }
-        // A short wake in the middle does not make two nights.
-        val joined = mutableListOf<MutableList<SleepSession>>()
-        for (rows in told) {
-            val prev = joined.lastOrNull()
-            if (prev != null && rows.minOf { it.span.start } - prev.maxOf { it.span.end } <= JOIN_GAP_MS) prev += rows
-            else joined += rows.toMutableList()
-        }
-        return joined.map(::toSleep)
     }
 
     private fun toSleep(rows: List<SleepSession>): Sleep {
@@ -95,38 +126,29 @@ object Nights {
         val gaps = (whole.length - inBed.sumOf { it.length }) / MINUTE
         val awake = of(SleepStage.AWAKE)
         val main = rows.maxBy { it.span.length }
-        return Sleep(
-            span = whole, origin = main.origin, zone = main.zone,
-            asleepMin = inBed.sumOf { it.length } / MINUTE - awake, awakeMin = awake + gaps,
-            deepMin = of(SleepStage.DEEP), remMin = of(SleepStage.REM), hasStages = rows.any { it.stages.isNotEmpty() },
-        )
+        return Sleep(whole, main.ref, main.zone, inBed.sumOf { it.length } / MINUTE - awake, awake + gaps,
+            of(SleepStage.DEEP), of(SleepStage.REM), rows.any { it.stages.isNotEmpty() })
     }
 
-    /** The day records of every wake day in [sessions]: the night's length, timing and stages, and naps. */
-    fun observations(sessions: List<SleepSession>, src: String, algo: String = ALGO): List<Observation> {
-        val out = mutableListOf<Observation>()
-        for ((_, sleeps) in sleeps(sessions).groupBy { it.wakeDay }.toSortedMap()) {
-            val longest = sleeps.maxBy { it.asleepMin }
-            val night = longest.takeUnless { isDaytimeNap(it) }
-            val napMin = sleeps.filter { it !== night }.sumOf { it.asleepMin }
-            val anchor = night ?: longest
-            fun obs(key: SignalKind, value: Double) {
-                out += Observation.of(key.key, anchor.span.end, Math.round(value * 10) / 10.0, key.unit, Resolution.DAY, src,
-                    anchor.zone, device = anchor.origin, algo = algo)
-            }
-            if (night != null) {
-                obs(Signals.SLEEP_MINUTES, night.asleepMin)
-                val midnight = night.wakeDay.atStartOfDay(ZoneId.of(night.zone)).toInstant().toEpochMilli()
-                obs(Signals.SLEEP_MIDPOINT, ((night.span.start + night.span.end) / 2 - midnight) / MINUTE)
-                if (night.hasStages) {
-                    obs(Signals.SLEEP_DEEP, night.deepMin)
-                    obs(Signals.SLEEP_REM, night.remMin)
-                    obs(Signals.SLEEP_AWAKE, night.awakeMin)
-                }
-            }
-            obs(Signals.SLEEP_NAPS, napMin) // an explicit zero on nights without one: sleep was being recorded
-        }
+    /** What one day's [sleeps] come to: the night's length, timing and stages, and naps. */
+    fun values(sleeps: List<Sleep>): List<Triple<SignalKind, Double, Sleep>> {
+        val longest = sleeps.maxBy { it.asleepMin }
+        val night = longest.takeUnless(::isDaytimeNap)
+        val out = mutableListOf<Triple<SignalKind, Double, Sleep>>()
+        if (night != null) listOf(Signals.SLEEP_MINUTES, Signals.SLEEP_MIDPOINT, Signals.SLEEP_DEEP, Signals.SLEEP_REM, Signals.SLEEP_AWAKE)
+            .forEach { k -> valueOf(k.key, night)?.let { out += Triple(k, it, night) } }
+        // An explicit zero on days without a nap: sleep was being recorded.
+        out += Triple(Signals.SLEEP_NAPS, sleeps.filter { it !== night }.sumOf { it.asleepMin }, night ?: longest)
         return out
+    }
+
+    fun valueOf(key: String, s: Sleep): Double? = when (key) {
+        "sleep.minutes" -> s.asleepMin
+        "sleep.midpoint" -> ((s.span.start + s.span.end) / 2 - s.wakeDay.atStartOfDay(ZoneId.of(s.zone)).toInstant().toEpochMilli()) / MINUTE
+        "sleep.deep.minutes" -> s.deepMin.takeIf { s.hasStages }
+        "sleep.rem.minutes" -> s.remMin.takeIf { s.hasStages }
+        "sleep.awake.minutes" -> s.awakeMin.takeIf { s.hasStages }
+        else -> null
     }
 
     private fun isDaytimeNap(s: Sleep): Boolean {
@@ -134,18 +156,4 @@ object Nights {
         val from = Instant.ofEpochMilli(s.span.start).atZone(zone); val to = Instant.ofEpochMilli(s.span.end).atZone(zone)
         return s.span.length < NAP_MAX_MS && from.toLocalDate() == to.toLocalDate() && from.hour >= 9 && to.hour < 21
     }
-
-    const val ALGO = "nights/1"
-}
-
-/** Exercise minutes with the same workout counted once when two apps recorded it. */
-object Workouts {
-    const val ALGO = "workouts/1"
-
-    fun observations(sessions: List<ExerciseSession>, src: String): List<Observation> =
-        Spans.union(sessions.map { it.span }.filter { it.length > 0 }).map { span ->
-            val main = sessions.filter { it.span.overlaps(span) }.maxBy { it.span.length }
-            Observation.of(Signals.EXERCISE_MINUTES.key, span.start, span.length / 60_000.0, "min", Resolution.SESSION, src,
-                main.zone, untilMs = span.end, device = main.origin, algo = ALGO)
-        }
 }

@@ -104,6 +104,9 @@ data class SignalNormal(
      */
     @SerialName("active_days") val activeDays: Int? = null,
     @SerialName("center_active") val centerActive: Double? = null,
+    /** Set once the signal has changed device: the device this normal is told in, and since when. */
+    val source: String? = null,
+    @SerialName("source_since") val sourceSince: String? = null,
 ) {
     /** A habit that skips many days: how often it happens says more than its usual range. */
     val comesAndGoes: Boolean get() = activeDays != null && n > 0 && activeDays.toDouble() / n < 0.7
@@ -155,9 +158,10 @@ class BaselineCalculator(
         val from = until.minusDays(windowDays - 1L)
         val windowed = recent.filter { Series.localDate(it) in from..until }.groupBy { it.key }
         val signals = selected.distinct().sorted().mapNotNull { key ->
-            val days = table.days(key).filterKeys { it in from..until }
+            val days = table.comparable(key, until).filterKeys { it in from..until }
             if (days.isEmpty()) return@mapNotNull null
             normalFor(key, days, Series.hourly(windowed[key].orEmpty(), key), table.unit(key))
+                .copy(source = table.shifts[key].orEmpty().lastOrNull { it.date <= until }?.to, sourceSince = table.shifts[key].orEmpty().lastOrNull { it.date <= until }?.day)
         }
         val window = BaselineFile.Window(from.toString(), until.toString(), windowDays)
         val at = computedAt.atZone(zone).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)

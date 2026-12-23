@@ -82,8 +82,16 @@ object Signals {
     val SLEEP_REM = SignalKind("sleep.rem.minutes", "REM sleep", "min", Category.SLEEP, DailyRollup.SUM)
     val SLEEP_AWAKE = SignalKind("sleep.awake.minutes", "Awake at night", "min", Category.SLEEP, DailyRollup.SUM)
     val SLEEP_NAPS = SignalKind("sleep.nap.minutes", "Naps", "min", Category.SLEEP, DailyRollup.SUM)
-    val SCREEN_MINUTES = SignalKind("screen.minutes", "Phone use", "min", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val SCREEN_MINUTES = SignalKind("screen.minutes", "App use", "min", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
     val APP_SESSIONS = SignalKind("app.sessions", "App switches", "count", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    /** What Ebbflow records from the phone itself ([PhoneStates]). */
+    val PHONE_SCREEN = SignalKind("phone.screen.minutes", "Screen on", "min", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val PHONE_UNLOCKS = SignalKind("phone.unlocks", "Unlocks", "count", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val PHONE_REST = SignalKind("phone.rest.minutes", "Longest rest from the phone", "min", Category.DEVICE, DailyRollup.LAST)
+    val PHONE_DARK = SignalKind("phone.dark.minutes", "Dark theme", "min", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val PHONE_DND = SignalKind("phone.dnd.minutes", "Do Not Disturb", "min", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val PHONE_SILENT = SignalKind("phone.silent.minutes", "Silent", "min", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val PHONE_VIBRATE = SignalKind("phone.vibrate.minutes", "Vibrate only", "min", Category.DEVICE, DailyRollup.SUM, absent = Absent.ZERO)
     val EEG_MINUTES = SignalKind("eeg.minutes", "EEG recorded", "min", Category.MIND, DailyRollup.SUM)
     val EEG_USABLE = SignalKind("eeg.usable", "EEG usable channels", "fraction", Category.MIND, DailyRollup.MEAN)
 
@@ -101,7 +109,7 @@ object Signals {
         STEPS, DISTANCE, ACTIVE_ENERGY, EXERCISE_MINUTES,
         HEART_RATE, RESTING_HEART_RATE, HRV,
         SLEEP_MINUTES, SLEEP_MIDPOINT, SLEEP_DEEP, SLEEP_REM, SLEEP_AWAKE, SLEEP_NAPS,
-        SCREEN_MINUTES, APP_SESSIONS,
+        SCREEN_MINUTES, APP_SESSIONS, PHONE_SCREEN, PHONE_UNLOCKS, PHONE_REST, PHONE_DARK, PHONE_DND, PHONE_SILENT, PHONE_VIBRATE,
         EEG_MINUTES, EEG_USABLE,
         LIFTOFF_HOME_RETURNS, LIFTOFF_LAUNCHES, LIFTOFF_SEARCHES,
         RUNOUT_LISTENING, RUNOUT_SESSIONS,

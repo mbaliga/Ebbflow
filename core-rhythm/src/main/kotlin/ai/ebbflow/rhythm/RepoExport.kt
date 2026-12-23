@@ -101,6 +101,14 @@ class RepoExport(
     fun writeBaselines(sink: RepoSink, baselines: List<BaselineFile>) =
         baselines.forEach { sink.write("local/baseline/${it.id}.json", it.toJson().toByteArray()) }
 
+    /** The settled days with the rule that decided them, and the graph of where the numbers come from. */
+    fun writeResolved(sink: RepoSink, days: List<Resolved>, sources: SourceGraph?) {
+        days.groupBy { it.key }.toSortedMap().forEach { (key, rows) ->
+            sink.write("derived/ebbflow/resolved/${key.replace(':', '-')}.jsonl", lines(rows.sortedBy { it.dayText }.map { json.encodeToString(Resolved.serializer(), it) }))
+        }
+        if (sources != null) sink.write("derived/ebbflow/graph/sources.json", pretty.encodeToString(SourceGraph.serializer(), sources).toByteArray())
+    }
+
     fun writeDerived(sink: RepoSink, changes: List<ChangeEvent>, graph: SignalGraph?) {
         sink.write("derived/ebbflow/changes.jsonl", lines(changes.map { json.encodeToString(ChangeEvent.serializer(), it) }))
         if (graph != null) {
