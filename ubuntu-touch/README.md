@@ -40,6 +40,7 @@ cd ubuntu-touch && clickable build --arch arm64
 - `tools/look.sh` plays a script in the window and keeps pictures; it fails if the window complains.
 - `tools/use.sh` makes and ticks a habit with a pointer and a keyboard, then looks in the record.
 - `tools/steps.sh` runs beside a stand-in for the phone's step counter.
+- `tools/old-kit.sh` plays the same scripts on 20.04's Qt 5.12, with the core of the 20.04 package.
 - `tools/confined.py` runs the package inside Ubuntu Touch's own confinement.
 
 Not covered: a real step counter, the phone's file chooser, sound, and speed and battery on a phone. Imports are tested on made-up files.

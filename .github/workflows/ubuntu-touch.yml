@@ -88,6 +88,9 @@ jobs:
         run: ubuntu-touch/tools/use.sh "$RUNNER_TEMP/window/ebbflow"
       - name: With a stand-in step counter
         run: sudo -E env "PATH=$PATH" PYTHON=/usr/bin/python3 ubuntu-touch/tools/steps.sh "$RUNNER_TEMP/window/ebbflow" "$RUNNER_TEMP/pictures"
+      - name: The 20.04 package on 20.04's own Qt
+        if: matrix.arch == 'arm64'
+        run: ubuntu-touch/tools/old-kit.sh ubuntu-touch/build/click-20.04/*.click "$RUNNER_TEMP/pictures/20.04"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "pictures-${{ matrix.arch }}", path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
