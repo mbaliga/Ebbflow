@@ -34,7 +34,7 @@ jobs:
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
       - name: Build the app and the journey test
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --no-daemon --console=plain
 
       - name: Enable KVM
         run: |
