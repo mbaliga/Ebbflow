@@ -2,6 +2,7 @@
 kotlin = "2.1.0"
 junit = "4.13.2"
 serialization = "1.7.3"
+datetime = "0.6.2"
 
 # Android / app stack. The :app module needs the Android SDK to build; CI only
 # builds :core-eeg-community (pure JVM). Versions are pinned to a set known to be mutually
@@ -22,6 +23,7 @@ uiautomator = "2.3.0"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
@@ -31,6 +33,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 [libraries]
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
 
 # AndroidX core / lifecycle / activity
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }

@@ -1,0 +1,114 @@
+package ai.ebbflow.rhythm
+
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * Everything a person tells Ebbflow that is not a reading: kinds of day, trips and illness, habits, tests and
+ * their word on what the engine found. It travels in `ebbflow-state/1`, so a backup carries it to any platform.
+ * Readings they log or correct are [Observation]s from [ME].
+ */
+@Serializable
+data class Mine(
+    val marks: List<Mark> = emptyList(),
+    val kinds: List<DayKind> = emptyList(),
+    val habits: List<Habit> = emptyList(),
+    /** Found habits the person said no to, by [FoundHabit.id]. */
+    @SerialName("not_habits") val notHabits: Set<String> = emptySet(),
+    val tests: List<SelfTest> = emptyList(),
+    val words: List<LinkWord> = emptyList(),
+    /** Names the person gave to signals and devices. */
+    val names: Map<String, String> = emptyMap(),
+    /** Signals shown as one: the key that goes to the key that stays. */
+    val merged: Map<String, String> = emptyMap(),
+    /** Sensitive signals the person turned on ([Signals.SENSITIVE]). */
+    val open: Set<String> = emptySet(),
+    /** Degrees north, whole, for the length of the day. Never an exact place. */
+    val latitude: Int? = null,
+    /** Apps that may read the normal and the links. */
+    val readers: Set<String> = emptySet(),
+    val checkin: Checkin = Checkin(),
+) {
+    /** The kinds of day in force on [day], the person's order. */
+    fun kindsOn(day: LocalDate): List<DayKind> = marks.filter { it.covers(day) }.map { kind(it.kind) }.distinct()
+    fun kind(id: String): DayKind = (kinds + DayKind.BUILT_IN).firstOrNull { it.id == id } ?: DayKind(id, id, apart = false)
+    fun allKinds(): List<DayKind> = DayKind.BUILT_IN + kinds.filter { k -> DayKind.BUILT_IN.none { it.id == k.id } }
+
+    companion object { const val ME = "me" }
+}
+
+/** A stretch of days the person named: a trip, a cold, exams, a new job. */
+@Serializable
+data class Mark(val id: String, val kind: String, val from: String, /** Null while it goes on. */ val until: String? = null, val note: String? = null) {
+    val first: LocalDate get() = LocalDate.parse(from)
+    val last: LocalDate? get() = until?.let(LocalDate::parse)
+    fun covers(day: LocalDate): Boolean = day >= first && last.let { it == null || day <= it }
+}
+
+/** [apart] kinds are compared only with each other: a day in bed is not a slow Tuesday. */
+@Serializable
+data class DayKind(val id: String, val label: String, val apart: Boolean = true) {
+    companion object {
+        val TRAINING = DayKind("training", "Training")
+        val TRAVEL = DayKind("travel", "Travel")
+        val ILL = DayKind("ill", "Ill")
+        val OFF = DayKind("off", "Day off")
+        val BUILT_IN = listOf(TRAINING, TRAVEL, ILL, OFF, DayKind("exam", "Exam", apart = false), DayKind("job", "New job", apart = false), DayKind("other", "Other", apart = false))
+    }
+}
+
+/** How a habit is written down. */
+@Serializable
+enum class HabitHow {
+    /** It happened. */
+    @SerialName("done") DONE,
+    /** So much of it. */
+    @SerialName("amount") AMOUNT,
+    /** One to five. */
+    @SerialName("scale") SCALE,
+    /** Another source records it. */
+    @SerialName("automatic") AUTOMATIC,
+}
+
+@Serializable
+data class Habit(
+    val id: String,
+    /** The signal it is kept in: a known key, or `habit.<id>`. */
+    val key: String,
+    val label: String,
+    val how: HabitHow,
+    /** What one tap adds, for amounts. */
+    val step: Double = 1.0,
+    /** Days a week the person means to. Null: just keeping an eye on it. */
+    @SerialName("days_a_week") val daysAWeek: Int? = null,
+    /** When it usually happens, in minutes after midnight, and how far from it still counts. */
+    val at: Int? = null,
+    val within: Int = 60,
+    /** Remind at [at] on days it has not happened. */
+    val remind: Boolean = false,
+    /** Set for a habit Ebbflow found and the person kept. */
+    val found: Boolean = false,
+    val since: String,
+    val ended: String? = null,
+) {
+    val active: Boolean get() = ended == null
+}
+
+@Serializable
+data class Checkin(val on: Boolean = false, val at: Int = 21 * 60)
+
+/** The person's word on a link. It outranks the engine. */
+@Serializable
+data class LinkWord(val a: String, val b: String, val say: Say, /** For [Say.REASON]: a signal key or `kind:<id>`. */ val reason: String? = null) {
+    @Serializable
+    enum class Say {
+        /** "It can't be." Kept, and not shown as a finding. */
+        @SerialName("no") NO,
+        /** "There is another reason": it is accounted for from then on. */
+        @SerialName("reason") REASON,
+        /** Never look at this pair again. */
+        @SerialName("forget") FORGET,
+    }
+    fun about(x: String, y: String) = (a == x && b == y) || (a == y && b == x)
+}
