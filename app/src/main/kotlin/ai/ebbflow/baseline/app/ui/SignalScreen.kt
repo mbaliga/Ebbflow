@@ -92,9 +92,9 @@ private fun Settling(state: RhythmState, repo: RhythmRepository, key: String, un
     fun set(m: MeasureRule) { draft = draft.copy(measures = if (m == MeasureRule()) draft.measures - group else draft.measures + (group to m)) }
 
     val behind = state.sourceGraph.behind(key)
-    // The order as it stands: what the person put first, then by kind, then the main device.
+    // The order as it stands: what the person put first, then by kind, then the main device, then the one worn on more days.
     val devices = behind.map { it.from }.sortedWith(compareBy({ d -> measure.first.indexOf(d).let { if (it < 0) Int.MAX_VALUE else it } },
-        { draft.order.indexOf(state.names.kindOf(it)) }, { if (it == draft.main) 0 else 1 }, { d -> -(behind.first { it.from == d }.led ?: 0.0) }))
+        { draft.order.indexOf(state.names.kindOf(it)) }, { if (it == draft.main) 0 else 1 }, { d -> -behind.first { it.from == d }.days }, { it }))
 
     Column(Modifier.padding(horizontal = 20.dp)) {
         Label("Where it comes from")
