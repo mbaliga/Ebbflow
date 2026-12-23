@@ -1,14 +1,14 @@
 # From here to TestFlight
 
-These steps need the developer's own Apple account. Nothing in this repository signs or uploads.
+These steps need the developer's own Apple account. Nothing here signs or uploads until its owner starts it.
 
-1. Join the Apple Developer Program (99 USD a year), if not done.
-2. In Xcode, open `ios/Ebbflow.xcodeproj` and pick your team for `Ebbflow`, `EbbflowWidgets` and `EbbflowIntents`. Xcode makes the certificates and registers the ids `xyz.mdhv.ebbflow`, `.widgets` and `.intents`, HealthKit and the group `group.xyz.mdhv.ebbflow`.
-3. Run it on your own iPhone first. The list below says what to look at.
-4. In App Store Connect, make a new app with the id `xyz.mdhv.ebbflow`.
-5. In Xcode: Product, Archive, Distribute App, TestFlight.
-6. Answer the encryption question yourself. Ebbflow locks backups with standard published ciphers (ChaCha20-Poly1305, scrypt) in its own code.
-7. Add yourself as an internal tester. No review is needed for that; outside testers need Apple's beta review and a public privacy page.
+1. Join the [Apple Developer Program](https://developer.apple.com/programs/) (99 USD a year), if not done.
+2. In App Store Connect, under Apps, make a new app with the id `xyz.mdhv.ebbflow`. If the id is not offered, add it first under Certificates, Identifiers & Profiles.
+3. Send a build, one of two ways:
+   - **Without a Mac:** under Users and Access, Integrations, make an App Store Connect API key with the Admin role. Put four secrets in this repository: `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (the whole file). After the merge, run **iPhone to TestFlight** under Actions. It has not been run yet, because that takes the key.
+   - **With a Mac and Xcode 26:** run `ios/scripts/build.sh`, open `ios/Ebbflow.xcodeproj`, pick your team for the three targets, then Product, Archive, Distribute App.
+4. Answer the encryption question yourself. Ebbflow locks backups with standard published ciphers (ChaCha20-Poly1305, scrypt) in its own code.
+5. Add yourself as an internal tester. No review is needed for that; outside testers need Apple's beta review and a public privacy page.
 
 ## Look at this on a real iPhone
 

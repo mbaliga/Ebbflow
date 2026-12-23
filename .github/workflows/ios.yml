@@ -51,6 +51,10 @@ jobs:
         run: ios/scripts/build.sh
       - name: Tests and every screen
         run: ios/scripts/journey.sh
+      - name: Release build for a real iPhone, unsigned
+        if: always()
+        working-directory: ios
+        run: xcodebuild build -project Ebbflow.xcodeproj -scheme Ebbflow -configuration Release -destination "generic/platform=iOS" -derivedDataPath Device CODE_SIGNING_ALLOWED=NO -quiet
       # The pictures go to one throwaway branch, so they can be looked at. It holds only the last run.
       - name: Publish the pictures
         if: always() && github.event_name != 'pull_request'
