@@ -128,7 +128,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
     fun signal(key: String, asked: LocalDate?, alike: String?): JsonElement {
         val day = asked ?: today
         val table = a.days; val normal = a.snapshot?.baseline?.signal(key)
-        val m = views.measure(key, day, like(alike)); val pick = like(alike)?.takeIf { it in views.likeness.choices(day) } ?: views.likeness.choices(day).first()
+        val m = views.measure(key, day, like(alike)); val pick = like(alike)?.takeIf { it in views.likeness.choices(day) } ?: views.likeness.first(day)
         val near = views.likeness.days(day, pick).filter { it in table.days(key) }.takeLast(11) + day
         val hours = ledger.hours(listOf(key), near.first(), day).filter { it.key == key && it.res != ai.ebbflow.rhythm.Resolution.DAY }.groupBy { Series.localDate(it) }
         val level = Signals.kindOf(key).rollup != DailyRollup.SUM
@@ -328,7 +328,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
     }
 
     private companion object {
-        val THROUGH = mapOf(Mine.ME to "By hand", "sample:ebbflow" to "Sample", "import:table" to "CSV", "import:phone-steps" to "Step counter", "import:phone" to "Phone", "import:phone-looks" to "Phone", "import:usage" to "App use",
+        val THROUGH = mapOf(Mine.ME to "By hand", "sample:ebbflow" to "Sample", "sample.app" to "Sample app", "import:table" to "CSV", "import:phone-steps" to "Step counter", "import:phone" to "Phone", "import:phone-looks" to "Phone", "import:usage" to "App use",
             "import:healthconnect" to "Health Connect", "import:healthkit" to "Apple Health", "import:samsunghealth" to "Samsung Health")
     }
 }
