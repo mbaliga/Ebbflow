@@ -13,7 +13,7 @@ adb install -r "$APP"
 adb install -r "$TEST"
 adb logcat -c || true
 
-adb shell am instrument -w -r -e class ai.ebbflow.baseline.app.JourneyTest \
+adb shell am instrument -w -r -e class ai.ebbflow.baseline.app.StoreTest,ai.ebbflow.baseline.app.JourneyTest \
   "$APP_ID.test/androidx.test.runner.AndroidJUnitRunner" | tee journey/instrument.txt
 
 adb exec-out run-as "$APP_ID" tar -C files -cf - screens > journey/screens.tar || true
@@ -23,4 +23,4 @@ adb logcat -d -b crash > journey/crash.txt || true
 adb logcat -d '*:W' | tail -n 4000 > journey/logcat-warnings.txt || true
 
 ls -la journey journey/screens 2>/dev/null || true
-grep -q "^OK (1 test)" journey/instrument.txt
+grep -qE "^OK \([0-9]+ tests\)" journey/instrument.txt

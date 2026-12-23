@@ -1,14 +1,20 @@
 package ai.ebbflow.baseline.app.ingest
 
 import ai.ebbflow.rhythm.Observation
+import ai.ebbflow.rhythm.PhoneStates
 import ai.ebbflow.rhythm.PrivacyClass
 import ai.ebbflow.rhythm.Resolution
+import ai.ebbflow.rhythm.ScreenEvent
 import ai.ebbflow.rhythm.Signals
+import ai.ebbflow.rhythm.Span
+import ai.ebbflow.rhythm.UsageEvent
+import ai.ebbflow.rhythm.UsageSessions
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Process
 import android.provider.Settings
 import java.time.Instant
@@ -33,22 +39,33 @@ class UsageSource(private val context: Context) {
 
     fun settingsIntent(): Intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
 
-    data class Result(val observations: List<Observation>, val labels: Map<String, String>)
+    data class Result(
+        val observations: List<Observation>, val labels: Map<String, String>,
+        /** False when Android would not answer (the phone is still locked after a restart): try again, do not call it a day without use. */
+        val read: Boolean = true,
+        /** True when Android's log knew the theme, so looks are not needed for it. */
+        val themeKnown: Boolean = false,
+    )
 
     fun read(since: Instant, now: Instant = Instant.now()): Result {
         if (!allowed()) return Result(emptyList(), emptyMap())
         val usm = context.getSystemService(UsageStatsManager::class.java)
         val zone = ZoneId.systemDefault()
-        val sessions = foregroundSessions(usm.queryEvents(since.toEpochMilli(), now.toEpochMilli()), now.toEpochMilli())
+        val from = since.toEpochMilli(); val to = now.toEpochMilli()
+        // Read from a while before the window, so an app that was open across its edge is not lost.
+        val events = usm.queryEvents(from - UsageSessions.LEAD_MS, to) ?: return Result(emptyList(), emptyMap(), read = false)
+        val seen = mutableListOf<UsageEvent>(); val screen = mutableListOf<ScreenEvent>()
+        collect(events, seen, screen)
+        val sessions = UsageSessions.sessions(seen, from, to)
 
         val minutes = HashMap<Pair<String, Long>, Double>() // (package, hour start) -> minutes
         val starts = HashMap<Long, Int>() // hour start -> sessions begun
         for (s in sessions) {
-            starts.merge(hourStart(s.startMs, zone), 1, Int::plus)
-            var t = s.startMs
-            while (t < s.endMs) {
+            if (s.startedHere) starts.merge(hourStart(s.span.start, zone), 1, Int::plus)
+            var t = s.span.start
+            while (t < s.span.end) {
                 val hour = hourStart(t, zone)
-                val end = minOf(s.endMs, hour + HOUR_MS)
+                val end = minOf(s.span.end, hour + HOUR_MS)
                 minutes.merge(s.pkg to hour, (end - t) / 60_000.0, Double::plus)
                 t = end
             }
@@ -68,7 +85,8 @@ class UsageSource(private val context: Context) {
         starts.forEach { (hour, n) ->
             out += obs(Signals.APP_SESSIONS.key, hour, hour + HOUR_MS, n.toDouble(), "count", Resolution.SAMPLE, zone)
         }
-        return Result(out, labels)
+        out += PhoneStates.screen(screen, from, to, zone.id) + PhoneStates.theme(screen, from, to, zone.id)
+        return Result(out, labels, themeKnown = screen.any { it.type == ScreenEvent.Type.THEME && it.atMs < to })
     }
 
     /**
@@ -97,33 +115,34 @@ class UsageSource(private val context: Context) {
         return Result(out, labels)
     }
 
-    private data class Session(val pkg: String, val startMs: Long, val endMs: Long)
+    /** The stretches with the screen on in a stretch of time, for the longest rest from the phone. */
+    fun screenOn(from: Instant, to: Instant): List<Span> {
+        if (!allowed()) return emptyList()
+        val events = context.getSystemService(UsageStatsManager::class.java).queryEvents(from.toEpochMilli(), to.toEpochMilli()) ?: return emptyList()
+        val screen = mutableListOf<ScreenEvent>()
+        collect(events, mutableListOf(), screen)
+        return PhoneStates.onSpans(screen, to.toEpochMilli())
+    }
 
-    private fun foregroundSessions(events: UsageEvents, nowMs: Long): List<Session> {
-        val out = mutableListOf<Session>()
-        var current: String? = null
-        var startedAt = 0L
-        fun close(at: Long) {
-            val pkg = current ?: return
-            if (at > startedAt) out += Session(pkg, startedAt, at)
-            current = null
-        }
+    private fun collect(events: UsageEvents, apps: MutableList<UsageEvent>, screen: MutableList<ScreenEvent>) {
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             when (e.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> {
-                    if (current != e.packageName) { close(e.timeStamp); current = e.packageName; startedAt = e.timeStamp }
+                UsageEvents.Event.ACTIVITY_RESUMED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.FRONT)
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.BACK)
+                UsageEvents.Event.SCREEN_INTERACTIVE -> screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.ON)
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> { screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.OFF); apps += UsageEvent(null, e.timeStamp, UsageEvent.Type.DARK) }
+                UsageEvents.Event.KEYGUARD_SHOWN -> apps += UsageEvent(null, e.timeStamp, UsageEvent.Type.DARK)
+                UsageEvents.Event.KEYGUARD_HIDDEN -> screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.UNLOCK)
+                UsageEvents.Event.DEVICE_SHUTDOWN -> { screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.SHUTDOWN); apps += UsageEvent(null, e.timeStamp, UsageEvent.Type.DARK) }
+                UsageEvents.Event.DEVICE_STARTUP -> screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.STARTUP)
+                UsageEvents.Event.CONFIGURATION_CHANGE -> e.configuration?.let {
+                    val night = it.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                    if (night != Configuration.UI_MODE_NIGHT_UNDEFINED) screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.THEME, night == Configuration.UI_MODE_NIGHT_YES)
                 }
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED ->
-                    if (current == e.packageName) close(e.timeStamp)
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.KEYGUARD_SHOWN,
-                UsageEvents.Event.DEVICE_SHUTDOWN -> close(e.timeStamp)
             }
         }
-        close(nowMs)
-        // A session longer than 6 hours is almost always a missed pause event; cap it rather than invent a day.
-        return out.map { if (it.endMs - it.startMs > MAX_SESSION_MS) it.copy(endMs = it.startMs + MAX_SESSION_MS) else it }
     }
 
     private fun labelFor(pkg: String): String = runCatching {
@@ -142,7 +161,6 @@ class UsageSource(private val context: Context) {
         const val SRC = "import:usage"
         const val SRC_DAILY = "import:usage-daily"
         private const val HOUR_MS = 3_600_000L
-        private const val MAX_SESSION_MS = 6 * HOUR_MS
 
         /** Package names become signal keys: lower case, separators collapsed (see Signals.KEY_PATTERN). */
         fun keyFor(pkg: String): String = pkg.lowercase()

@@ -5,9 +5,13 @@ import ai.ebbflow.baseline.app.ui.theme.Radium
 import ai.ebbflow.rhythm.Category
 import ai.ebbflow.rhythm.GraphEdge
 import ai.ebbflow.rhythm.GraphNode
+import ai.ebbflow.rhythm.Resolver
+import ai.ebbflow.rhythm.SourceGraph
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +55,7 @@ import kotlin.math.sqrt
 /** A point on the unit sphere. */
 private data class V3(val x: Float, val y: Float, val z: Float) {
     operator fun plus(o: V3) = V3(x + o.x, y + o.y, z + o.z)
+    fun scale(k: Float) = V3(x * k, y * k, z * k)
     fun norm(): V3 { val l = sqrt(x * x + y * y + z * z).takeIf { it > 0 } ?: 1f; return V3(x / l, y / l, z / l) }
     fun rotate(yaw: Float, pitch: Float): V3 {
         val cy = cos(yaw); val sy = sin(yaw)
@@ -76,28 +81,56 @@ private fun layout(nodes: List<GraphNode>): Map<String, V3> {
     }.toMap()
 }
 
+/** How far out a decider sits from its signal. */
+private const val DECIDER_AT = 1.16f
+
+/** Devices evenly around the outside, each with its apps a little further out beside it. */
+private fun originLayout(g: SourceGraph): Map<String, V3> {
+    val devices = g.nodes.filter { it.kind == SourceGraph.Kind.DEVICE }.map { it.id }.sorted()
+    val delivers = g.edges.filter { it.relation == SourceGraph.Relation.DELIVERS }
+    val alone = g.edges.filter { it.relation == SourceGraph.Relation.MEASURES && it.from.startsWith("via:") }.map { it.from }.distinct().sorted()
+    val outer = devices + alone
+    val out = HashMap<String, V3>()
+    outer.forEachIndexed { i, id ->
+        val a = 2 * PI * (i + 0.25) / outer.size.coerceAtLeast(1)
+        out[id] = V3(cos(a).toFloat(), (if (i % 2 == 0) 0.35f else -0.35f), sin(a).toFloat()).norm().scale(1.42f)
+    }
+    delivers.forEachIndexed { i, e -> val d = out[e.to] ?: return@forEachIndexed
+        if (e.from !in out) out[e.from] = V3(d.x * 1.12f, d.y + if (i % 2 == 0) 0.26f else -0.26f, d.z * 1.12f) }
+    return out
+}
+
 /**
  * The constellation: every signal you have is a cell on a sphere, grouped by what kind of signal it is,
  * with a hub per kind (the ontology) and filaments between signals that move together (the graph).
  * Drag to turn it; tap a cell to light its links and read them in words below.
  */
 @Composable
-fun GraphScreen(state: RhythmState) {
+fun GraphScreen(state: RhythmState, onDay: (String) -> Unit, onSignal: (String) -> Unit) {
     val c = LocalHyleColors.current
     val graph = state.snapshot?.graph
     var yaw by remember { mutableFloatStateOf(0.6f) }
     var pitch by remember { mutableFloatStateOf(-0.35f) }
     var focus by remember { mutableStateOf<String?>(null) }
+    var sources by remember { mutableStateOf(false) }
     val measurer = rememberTextMeasurer()
 
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             HyleTitle("Constellation")
             Text(
-                "Each cell is one of your signals, gathered by kind. A filament joins two that rise and fall together. Drag to turn it, tap a cell to read its links.",
+                if (sources) "Around your signals sit the devices that measure them. A decider before each signal settles which one is believed; the thicker the line, the more often that device led. Tap one to follow it."
+                else "Each cell is one of your signals, gathered by kind. A filament joins two that rise and fall together. Drag to turn it, tap a cell to read its links.",
                 style = MaterialTheme.typography.bodyMedium, color = c.textMid,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
             )
+        }
+        item {
+            Row(Modifier.padding(horizontal = 12.dp)) {
+                Quiet("What moves together", { sources = false; focus = null }, on = !sources)
+                Text("/", style = MaterialTheme.typography.bodyMedium, color = c.outline, modifier = Modifier.padding(vertical = 10.dp))
+                Quiet("Where it comes from", { sources = true; focus = null }, on = sources)
+            }
         }
         if (graph == null || graph.nodes.isEmpty()) {
             item {
@@ -109,6 +142,9 @@ fun GraphScreen(state: RhythmState) {
         }
 
         val positions = layout(graph.nodes)
+        // Devices and apps orbit outside the signals; a decider sits just above each signal it settles.
+        val origins = originLayout(state.sourceGraph)
+        val shownSignals = positions.keys
         val hubs: Map<Category, V3> = graph.nodes.groupBy { it.category }
             .mapValues { (_, ns) -> ns.map { positions.getValue(it.id) }.reduce(V3::plus).norm() }
 
@@ -128,20 +164,20 @@ fun GraphScreen(state: RhythmState) {
                             pitch = (pitch + drag.y / 300f).coerceIn(-1.4f, 1.4f)
                         }
                     }
-                    .pointerInput(graph) {
+                    .pointerInput(graph, sources) {
                         detectTapGestures { tap ->
-                            val r = size.width * 0.38f
+                            val r = size.width * if (sources) 0.27f else 0.38f
                             val center = Offset(size.width / 2f, size.height / 2f)
-                            val hit = graph.nodes.map { node ->
-                                val p = positions.getValue(node.id).rotate(yaw, pitch)
+                            val hit = (positions + if (sources) origins else emptyMap()).map { (id, at) ->
+                                val p = at.rotate(yaw, pitch)
                                 val s = 2.2f / (2.2f - p.z)
-                                node.id to hypot(center.x + p.x * r * s - tap.x, center.y + p.y * r * s - tap.y)
+                                id to hypot(center.x + p.x * r * s - tap.x, center.y + p.y * r * s - tap.y)
                             }.minByOrNull { it.second }
                             focus = hit?.takeIf { it.second < 36.dp.toPx() }?.first?.takeIf { it != focus }
                         }
                     },
             ) {
-                val r = size.minDimension * 0.38f
+                val r = size.minDimension * if (sources) 0.27f else 0.38f
                 val center = Offset(size.width / 2, size.height / 2)
                 fun project(v: V3): Triple<Offset, Float, Float> {
                     val p = v.rotate(yaw, pitch)
@@ -168,7 +204,42 @@ fun GraphScreen(state: RhythmState) {
                 }
 
                 // Graph: filaments between signals that move together.
-                graph.edges.forEach { edge -> drawFilament(edge, positions, ::project, center, focus, c.violet) }
+                if (!sources) graph.edges.forEach { edge -> drawFilament(edge, positions, ::project, center, focus, c.violet) }
+                else state.sourceGraph.edges.forEach { e ->
+                    val signal = e.to.removePrefix(SourceGraph.deciderOf(""))
+                    val at = positions[signal]
+                    when (e.relation) {
+                        SourceGraph.Relation.MEASURES -> if (at != null && origins[e.from] != null) {
+                            val lit = focus == null || focus == signal || focus == e.from
+                            val (a, _, _) = project(origins.getValue(e.from))
+                            val settledHere = e.to != signal
+                            val (b, _, _) = project(if (settledHere) at.scale(DECIDER_AT) else at)
+                            val led = (e.led ?: 1.0).toFloat()
+                            drawLine((if (focus != null && lit) Radium else c.textHigh).copy(alpha = (if (lit) 0.25f + 0.5f * led else 0.05f)), a, b, (0.8f + 3.5f * led).dp.toPx())
+                        }
+                        SourceGraph.Relation.SETTLES -> positions[e.to]?.let { v ->
+                            val lit = focus == null || focus == e.to || state.sourceGraph.behind(e.to).any { it.from == focus }
+                            val (a, s, _) = project(v.scale(DECIDER_AT)); val (b, _, _) = project(v)
+                            val tint = (if (focus != null && lit) Radium else c.violet).copy(alpha = if (lit) 0.95f else 0.15f)
+                            drawLine(tint, a, b, 1.6.dp.toPx())
+                            deciderMark(a, 5.dp.toPx() * s, tint)
+                        }
+                        SourceGraph.Relation.DELIVERS -> if (origins[e.from] != null && origins[e.to] != null) {
+                            val (a, _, _) = project(origins.getValue(e.from)); val (b, _, _) = project(origins.getValue(e.to))
+                            drawLine(c.textMid.copy(alpha = if (focus == null || focus == e.to || focus == e.from) 0.5f else 0.08f), a, b, 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)))
+                        }
+                    }
+                }
+                if (sources) origins.forEach { (id, v) ->
+                    val (p, s, z) = project(v)
+                    val device = id in state.names.devices
+                    val alpha = (0.5f + 0.5f * (z + 1) / 2) * if (focus == null || focus == id || state.sourceGraph.edges.any { (it.from == id && it.to.endsWith(":$focus")) || (it.from == id && it.to == focus) || (it.to == id && it.from == focus) }) 1f else 0.3f
+                    val r = (if (device) 9.dp else 4.dp).toPx() * s
+                    if (device) { drawCircle(c.ink, r, p); texture(androidx.compose.ui.geometry.Rect(p.x - r, p.y - r * 0.6f, p.x + r, p.y + r * 0.6f), Texture.of(state.names.devices.sorted().indexOf(id)), c.textHigh.copy(alpha = alpha)) }
+                    drawCircle(c.textHigh.copy(alpha = alpha), r, p, style = Stroke(1.3.dp.toPx()))
+                    val text = measurer.measure(state.names.of(id), TextStyle(fontSize = if (device) 12.sp else 10.sp, color = c.textHigh.copy(alpha = alpha)))
+                    drawText(text, topLeft = Offset((p.x - text.size.width / 2f).coerceIn(0f, (size.width - text.size.width).coerceAtLeast(0f)), p.y + r + 2.dp.toPx()))
+                }
 
                 // Cells, back to front.
                 graph.nodes.map { it to project(positions.getValue(it.id)) }
@@ -176,8 +247,8 @@ fun GraphScreen(state: RhythmState) {
                     .forEach { (node, proj) ->
                         val (p, s, z) = proj
                         val depth = (z + 1) / 2
-                        val lit = focus == null || focus == node.id ||
-                            graph.edges.any { (it.a == node.id || it.b == node.id) && (it.a == focus || it.b == focus) }
+                        val lit = focus == null || focus == node.id || (sources && state.sourceGraph.edges.any { it.from == focus && it.to.removePrefix(SourceGraph.deciderOf("")) == node.id }) ||
+                            !sources && graph.edges.any { (it.a == node.id || it.b == node.id) && (it.a == focus || it.b == focus) }
                         val cell = (4f + 2.2f * ln(node.n.toFloat().coerceAtLeast(1f))).dp.toPx() * s
                         val alpha = (0.35f + 0.65f * depth) * if (lit) 1f else 0.3f
                         drawCircle(
@@ -201,8 +272,35 @@ fun GraphScreen(state: RhythmState) {
             }
         }
 
-        val shown = graph.edges.filter { focus == null || it.a == focus || it.b == focus }
-        item {
+        val near = focus
+        if (near != null && near in shownSignals && Resolver.settles(near)) item {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text(state.labelOf(near), style = MaterialTheme.typography.titleMedium, color = c.textHigh)
+                SourceTree(state, near, state.sourceGraph.behind(near))
+                Row {
+                    Quiet("See it across a day >", { onDay(near) }, inset = false)
+                    Text("/", style = MaterialTheme.typography.bodyMedium, color = c.outline, modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp))
+                    Quiet("How it is settled >", { onSignal(near) }, inset = false)
+                }
+            }
+        }
+        if (sources) {
+            if (near != null && near in state.names.devices) item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Text(state.names.of(near), style = MaterialTheme.typography.titleMedium, color = c.textHigh)
+                    state.sourceGraph.edges.filter { it.from == near && it.relation == SourceGraph.Relation.MEASURES }.sortedByDescending { it.led ?: 1.0 }.forEach { e ->
+                        val signal = e.to.removePrefix(SourceGraph.deciderOf(""))
+                        Body("${state.labelOf(signal)}: led ${((e.led ?: 1.0) * 100).toInt()}% of days" + e.why.maxByOrNull { it.value }?.let { ", mostly because ${it.key.says}" }.orEmpty(), Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+            if (near == null) item {
+                Text("Every reading keeps its source. Settling chooses between them and never deletes one, so a rule can be changed and the past worked out again.",
+                    style = MaterialTheme.typography.bodySmall, color = c.textMid, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            }
+        }
+        val shown = if (sources) emptyList() else graph.edges.filter { focus == null || it.a == focus || it.b == focus }
+        if (!sources) item {
             Text(
                 "Tested ${graph.tested} pairs over ${graph.window.days} days; ${graph.edges.size} links held up. " +
                     "A link means two signals moved together, the same day or the next. It never means one caused the other.",

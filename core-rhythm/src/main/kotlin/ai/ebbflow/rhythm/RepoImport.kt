@@ -17,7 +17,6 @@ import java.util.zip.ZipInputStream
  */
 @Serializable
 data class EbbflowState(
-    val schema: String = "ebbflow-state/1",
     val labels: Map<String, String> = emptyMap(),
     /** Null when the person never chose and Ebbflow's own choice applies. */
     val selected: Set<String>? = null,
@@ -26,6 +25,7 @@ data class EbbflowState(
     val coverage: Map<String, List<List<Long>>> = emptyMap(),
     /** How sources are weighed, when the person changed it. */
     val rules: SourceRules? = null,
+    val schema: String = "ebbflow-state/1",
 ) {
     companion object {
         const val PATH = "local/ebbflow/state.json"

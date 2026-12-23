@@ -2,6 +2,7 @@ package ai.ebbflow.baseline.app.ui
 
 import ai.ebbflow.baseline.app.rhythm.RhythmRepository
 import ai.ebbflow.baseline.app.rhythm.RhythmState
+import ai.ebbflow.rhythm.SourceRules
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -26,6 +27,10 @@ class RhythmViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshSources() = viewModelScope.launch { repo.refreshSources() }
 
     fun select(key: String, on: Boolean) = viewModelScope.launch { repo.setSelected(key, on) }
+
+    fun setRules(rules: SourceRules) = viewModelScope.launch { repo.setRules(rules); _message.value = "Your record was settled again under the new rule." }
+
+    fun watchPhone() = viewModelScope.launch { repo.watchPhone() }
 
     fun export(uri: Uri) = viewModelScope.launch {
         if (repo.sampleMode) return@launch

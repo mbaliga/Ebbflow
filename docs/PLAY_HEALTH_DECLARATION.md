@@ -19,8 +19,14 @@ category Play shows.
 | Heart rate variability | READ_HEART_RATE_VARIABILITY | Tracks HRV against the person's normal and shows when it shifts. |
 | Sleep | READ_SLEEP | Shows sleep length and timing, and how sleep moves with other signals. |
 
-Not requested: any write permission, background reading, or history beyond the 30 days Health
-Connect allows by default.
+Two more permissions, each asked for on its own from the Sources screen and never at first launch:
+
+| Permission | Why Ebbflow needs it (user benefit) |
+|---|---|
+| READ_HEALTH_DATA_IN_BACKGROUND | Keeps the record complete on days the person does not open the app, so their normal and their changes are right. |
+| READ_HEALTH_DATA_HISTORY | Fills in up to two years once, so a normal and a same-weekday comparison do not have to wait for months. |
+
+Not requested: any write permission.
 
 ## Data safety
 
@@ -34,7 +40,9 @@ Connect allows by default.
 ## Other declarations
 
 - **Usage Access (PACKAGE_USAGE_STATS):** core feature (phone use as part of the person's rhythm),
-  disclosed on the Sources screen before the person opens the setting.
+  disclosed on the Sources screen before the person opens the setting. Ebbflow also reads screen on and
+  off, unlocks and theme changes from the same log. Sound mode and Do Not Disturb need no permission;
+  they are listed on the Sources screen and can be stopped there.
 - **Rhythm feed permissions** (`com.bos.sphere`, `com.runout.app`, `com.asoc.bocal` and `.beta`
   `…permission.READ_RHYTHM_FEED`): custom permissions defined by the developer's own apps, requested
   in-app one app at a time from the Sources screen. Hourly usage totals only; read on the device.

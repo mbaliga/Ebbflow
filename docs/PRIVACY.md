@@ -6,15 +6,19 @@ Draft for the Play listing, 21 December 2026. It must say the same as the in-app
 ## What Ebbflow is
 
 Ebbflow keeps a record of your own signals over time (steps, heart rate, heart rate variability, sleep,
-exercise, phone use and, if you have one, an EEG headset) so you can see your rhythm, your normal, and
+exercise, phone use, the state of the phone and, if you have one, an EEG headset) so you can see your rhythm, your normal, and
 when it changes.
 
 ## What it reads
 
 - **Health Connect**, only the types you allow: steps, distance, active calories, exercise sessions,
-  heart rate, resting heart rate, heart rate variability and sleep sessions. Ebbflow never writes to
-  Health Connect.
-- **Usage Access**, if you turn it on: which app was in the foreground and for how long.
+  heart rate, resting heart rate, heart rate variability and sleep sessions, each with the device and
+  the app it came from. If you allow it separately, Ebbflow also reads these while it is closed, or up
+  to two years back. Ebbflow never writes to Health Connect.
+- **Usage Access**, if you turn it on: which app was in the foreground and for how long, when
+  the screen was on, unlocks, and when dark theme was on.
+- **The phone itself**: its sound mode and whether Do Not Disturb is on, noted as they change once Usage
+  Access is on or you start it from the Sources screen, until you stop it.
 - **An MW75 Neuro headset**, if you connect one: signal quality per minute.
 - **Liftoff, Runout and Bocal**, if they are on your phone and you allow each one: hourly totals of
   how you used them (apps opened, searches run and returns home in Liftoff; minutes listened and

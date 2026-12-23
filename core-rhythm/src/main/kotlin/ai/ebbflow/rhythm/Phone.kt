@@ -25,7 +25,10 @@ data class StateLook(val atMs: Long, val sound: Sound, val doNotDisturb: Boolean
  * ([Observation.edgeMs]), so a view can draw them as looked up and not as known.
  */
 object PhoneStates {
+    /** From Android's own log of what the screen and the theme did. */
     const val SRC = "import:phone"
+    /** From Ebbflow's looks at what Android keeps no log of. */
+    const val SRC_LOOKS = "import:phone-looks"
     const val ALGO = "phone-state/1"
     private const val HOUR = 3_600_000L
     /** Longer without a look than this and nobody knows what the phone did. */
@@ -79,7 +82,7 @@ object PhoneStates {
                 val last = spans.lastOrNull()
                 if (last != null && last.first.end == span.start) spans[spans.lastIndex] = Span(last.first.start, span.end) to maxOf(last.second, edge) else spans += span to edge
             }
-            spans.mapNotNull { (s, edge) -> inWindow(s, from, to)?.let { it to edge } }.flatMap { (s, edge) -> pieces(kind, s, zone, edge) }
+            spans.mapNotNull { (s, edge) -> inWindow(s, from, to)?.let { it to edge } }.flatMap { (s, edge) -> pieces(kind, s, zone, edge, SRC_LOOKS) }
         }
     }
 
@@ -102,11 +105,11 @@ object PhoneStates {
         return if (b > a) Span(a, b) else null
     }
 
-    private fun pieces(kind: SignalKind, s: Span, zone: String, edgeMs: Long?): List<Observation> = buildList {
+    private fun pieces(kind: SignalKind, s: Span, zone: String, edgeMs: Long?, src: String = SRC): List<Observation> = buildList {
         var t = s.start
         while (t < s.end) {
             val end = minOf(s.end, (t / HOUR + 1) * HOUR)
-            add(Observation.of(kind.key, t, (end - t) / 60_000.0, "min", Resolution.SAMPLE, SRC, zone, untilMs = end, algo = ALGO, app = OWN, deviceKind = DeviceKind.PHONE).copy(edgeMs = edgeMs))
+            add(Observation.of(kind.key, t, (end - t) / 60_000.0, "min", Resolution.SAMPLE, src, zone, untilMs = end, algo = ALGO, app = OWN, deviceKind = DeviceKind.PHONE).copy(edgeMs = edgeMs))
             t = end
         }
     }

@@ -45,6 +45,16 @@ fun ChangesScreen(state: RhythmState) {
                 }
             }
         }
+        // A new watch counts differently. That is said here and never passed off as a change in the person.
+        items(state.snapshot?.shifts.orEmpty(), key = { "shift" + it.key + it.day }) { s ->
+            Text(
+                "From ${s.day}, ${state.labelOf(s.key).lowercase()} comes from ${state.names.inline(s.to)} and no longer from ${state.names.inline(s.from)}. " +
+                    if (s.offset == null) "They were hardly worn together, so your normal for it starts again from that day."
+                    else "Earlier days are read in the new device's count, from ${plural(s.compared, "day")} on which both recorded.",
+                style = MaterialTheme.typography.bodySmall, color = c.textMid,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            )
+        }
         items(changes, key = { it.key + it.from }) { change ->
             val kind = Signals.kindOf(change.key, change.unit)
             HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
