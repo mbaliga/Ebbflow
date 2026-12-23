@@ -5,6 +5,7 @@ import ai.ebbflow.rhythm.Observation
 import ai.ebbflow.rhythm.PrivacyClass
 import ai.ebbflow.rhythm.Resolution
 import ai.ebbflow.rhythm.Series
+import ai.ebbflow.rhythm.toEpochDay
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity

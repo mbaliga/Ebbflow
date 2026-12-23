@@ -342,9 +342,15 @@ class Analysis(
     }
     val views: Views by lazy { Views(this) }
 
+    /** A second count of the same thing: the phone's own screen log is exact, so app use steps back. Kept in the record and the normal, shown once. */
+    val twice: Set<String> = buildSet {
+        fun there(k: String) = k in selected && k !in mine.hidden && k in days.keys
+        if (there("phone.screen.minutes")) add("screen.minutes"); if (there("hrv.rmssd")) add("hrv.sdnn")
+    }
+
     /** The links and how far each one climbed, the surest first. Worked out when it is first asked for: not on the main thread. */
     val links: List<LinkFinding> by lazy {
-        LinkStudy(days, mine, today.minusDays(1)).study(snapshot?.graph?.edges.orEmpty()).sortedWith(compareByDescending<LinkFinding> { it.explainedBy == null }.thenByDescending { it.step }.thenByDescending { kotlin.math.abs(it.effect) })
+        LinkStudy(days, mine, today.minusDays(1)).study(snapshot?.graph?.edges.orEmpty().filter { it.a !in twice && it.b !in twice }).sortedWith(compareByDescending<LinkFinding> { it.explainedBy == null }.thenByDescending { it.step }.thenByDescending { kotlin.math.abs(it.effect) })
     }
     val tests: List<TestResult> by lazy { mine.tests.map { SelfTests.result(it, days, today) } }
     val linkViews: List<LinkView> by lazy { links.map { LinkView.of(it, this, tests) } }
