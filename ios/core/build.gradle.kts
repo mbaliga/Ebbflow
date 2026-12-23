@@ -33,7 +33,7 @@ kotlin {
         nativeMain { kotlin.srcDir(engine.resolve("nativeMain/kotlin")) }
         commonTest {
             // The engine's own check of what a store must do.
-            kotlin.srcDir(engine.resolve("commonTest/kotlin")).include("**/StoreContract.kt", "ai/ebbflow/ios/**")
+            kotlin.srcDir(engine.resolve("storeContract/kotlin"))
             dependencies { implementation(kotlin("test")) }
         }
     }

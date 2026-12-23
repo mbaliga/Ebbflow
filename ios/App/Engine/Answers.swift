@@ -95,7 +95,7 @@ struct TestPlan: Codable, Hashable { var ideas: [TestIdea], lengths: [Int] }
 struct TestIdea: Codable, Hashable { var change: String, from: String?, lag: Int, results: [TestResult] }
 struct TestResult: Codable, Hashable, Identifiable { var key, label: String, notice: [String?]; var id: String { key } }
 struct Found: Codable, Hashable { var state: String, readings: Int, dates: String }
-struct Reminder: Codable, Hashable { var id, text: String, at: Int, day: Int64? }
+struct Reminder: Codable, Hashable { var id, text: String, at: Int64 }
 
 extension Int64 {
     /// Midnight of an epoch day, here.

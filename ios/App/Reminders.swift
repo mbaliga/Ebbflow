@@ -11,9 +11,8 @@ enum Reminders {
         center.removeAllPendingNotificationRequests()
         for r in list.prefix(60) {
             let c = UNMutableNotificationContent(); c.title = r.text; c.sound = .default
-            var at = r.day.map { Calendar.current.dateComponents([.year, .month, .day], from: $0.date) } ?? DateComponents()
-            at.hour = r.at / 60; at.minute = r.at % 60
-            try? await center.add(UNNotificationRequest(identifier: r.id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: at, repeats: r.day == nil)))
+            let at = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: Date(ms: r.at))
+            try? await center.add(UNNotificationRequest(identifier: r.id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: at, repeats: false)))
         }
     }
 }

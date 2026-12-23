@@ -1,6 +1,5 @@
 package ai.ebbflow.ios
 
-import ai.ebbflow.rhythm.Dot
 import ai.ebbflow.rhythm.LinkView
 import kotlinx.serialization.Serializable
 
@@ -66,9 +65,6 @@ data class Result(val key: String, val label: String, /** What a test of each le
 @Serializable
 data class Found(/** `ok`, `locked`, `wrong` or `bad`. */ val state: String, val readings: Int = 0, val dates: String = "")
 
-/** What the evening, the habits and the tests ask the phone to remind of. */
+/** One of the engine's nudges, ready for the phone to hold. */
 @Serializable
-data class Reminder(val id: String, val text: String, val at: Int, /** Epoch day. Null: every day. */ val day: Long? = null)
-
-@Serializable
-data class Dots(val days: List<Dot>)
+data class Reminder(val id: String, val text: String, val at: Long)

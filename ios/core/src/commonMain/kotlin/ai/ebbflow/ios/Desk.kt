@@ -187,12 +187,10 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
     private fun results(keys: List<String>) = keys.map { k -> Result(k, a().labelOf(k), SelfTests.LENGTHS.map { n -> SelfTests.couldNotice(a().days, k, n, a().today.minusDays(1))?.let { Say.size(k, it).drop(1) } }) }
     fun refuses(change: String): Boolean = SelfTests.refuses(change)
 
+    /** The next two weeks of reminders, so the phone can hold them while the app is closed. */
     fun reminders(): String {
-        val m = ledger.mine; val today = ledger.today(); val out = ArrayList<Reminder>()
-        if (m.checkin.on) out += Reminder("evening", "How was today?", m.checkin.at)
-        m.habits.filter { it.active && it.remind && it.at != null }.forEach { out += Reminder("habit.${it.id}", it.label, it.at!!) }
-        m.tests.filter { it.stopped == null && it.remind != null }.forEach { t -> t.plan.indices.map { t.first.plusDays(it) }.filter { it >= today }.take(14).forEach { d -> out += Reminder("test.${t.id}.$d", if (t.on(d) == true) t.change else "Not today: ${Say.inline(t.change)}", t.remind!!, d.toEpochDay()) } }
-        return json(kotlinx.serialization.builtins.ListSerializer(Reminder.serializer()), out)
+        val m = ledger.mine; if (!m.checkin.on && m.habits.none { it.remind } && m.tests.none { it.remind != null }) return "[]"
+        val a = a(); return json(kotlinx.serialization.builtins.ListSerializer(Reminder.serializer()), Nudges.ahead(m, ms(), zone(), 14) { h, d -> Habits.happened(h, a, dayOf(d)) == true }.map { Reminder(it.key, it.title, it.atMs) })
     }
 
     // The person's say. Each can be undone once, until the next one.
