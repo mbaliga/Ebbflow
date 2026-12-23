@@ -12,7 +12,7 @@ SwiftUI on the shared engine in `core-rhythm/`. iOS 18 or later. No account, no 
 
 ## Build
 
-On a Mac with Xcode 26.4, a JDK 17 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+On a Mac with Xcode 26, a JDK 17 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```
 git submodule update --init

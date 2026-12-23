@@ -11,14 +11,17 @@ struct Root: View {
 
     var body: some View {
         if model.started {
+            VStack(spacing: 0) {
+            if model.sample { SampleBar() }
             TabView(selection: $room) {
                 stack { TodayScreen() }.tabItem { Label("Today", systemImage: "circle.dotted.circle") }.tag(0)
-                stack { TimeScreen() }.tabItem { Label("Time", systemImage: "timeline.selection") }.tag(1)
+                stack { TimeScreen() }.tabItem { Label("Time", systemImage: "calendar.day.timeline.left") }.tag(1)
                 stack { HabitsScreen() }.tabItem { Label("Habits", systemImage: "repeat") }.tag(2)
                 stack { GraphScreen() }.tabItem { Label("Graph", systemImage: "circle.hexagongrid") }.tag(3)
             }
-            .tint(Look.violet)
             .sensoryFeedback(.selection, trigger: room)
+            }
+            .background(Look.ground)
         } else {
             Welcome()
         }
@@ -46,7 +49,6 @@ struct Root: View {
                     }
                 }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { if model.sample { SampleBar() } }
         .safeAreaInset(edge: .bottom, spacing: 0) { UndoBar() }
     }
 }
@@ -76,7 +78,7 @@ struct Welcome: View {
                     Text("Ebbflow").font(.largeTitle).fontWeight(.medium)
                     Text("Find your rhythm").foregroundStyle(Look.mid)
                     Spacer(minLength: 30)
-                    Button { Task { await model.connectHealth() } } label: { Text("Connect Health").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).tint(Look.violet)
+                    Button { Task { await model.connectHealth() } } label: { Text("Connect Health").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).tint(Look.button)
                     Button { Task { await model.enterSample() } } label: { Text("See a sample").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.plain)
                 }
                 .padding(Look.edge).frame(minHeight: g.size.height)

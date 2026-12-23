@@ -53,7 +53,7 @@ struct ColumnsView: View {
                 }
             }
             .frame(height: height)
-            HStack(spacing: 0) { ForEach(Array(columns.enumerated()), id: \.offset) { _, c in Text(c.label).font(.caption2).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Look.mid).frame(maxWidth: .infinity) } }
+            HStack(spacing: 0) { ForEach(Array(columns.enumerated()), id: \.offset) { _, c in Text(c.label).font(.caption2).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Look.mid).frame(maxWidth: .infinity) } }.fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement().accessibilityLabel(title)
         .accessibilityChartDescriptor(ColumnsSound(title: title, columns: columns, lo: lo, hi: hi))
@@ -77,9 +77,9 @@ struct TraceView: View {
     var body: some View {
         Canvas { c, size in
             let n = trace.days.count; guard n > 1, trace.hi > trace.lo else { return }
-            let step = size.width / CGFloat(n)
+            let step = (size.width - 6) / CGFloat(n)
             func x(_ i: Int) -> CGFloat { (CGFloat(i) + 0.5) * step }
-            func y(_ v: Double) -> CGFloat { size.height - 5 - CGFloat((v - trace.lo) / (trace.hi - trace.lo)) * (size.height - 12) }
+            func y(_ v: Double) -> CGFloat { size.height - 8 - CGFloat((v - trace.lo) / (trace.hi - trace.lo)) * (size.height - 16) }
             for m in marks {
                 let a = max(CGFloat(m.from - from), 0) * step, b = CGFloat(m.until - from + 1) * step
                 c.fill(Path(CGRect(x: a, y: 0, width: max(b - a, 2), height: size.height)), with: .color(Look.ink.opacity(0.07)))

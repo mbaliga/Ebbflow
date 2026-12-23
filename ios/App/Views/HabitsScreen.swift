@@ -105,7 +105,7 @@ private struct FoundLine: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) { Text(found.label); Spacer(); Text("\(found.seen) of \(found.of)").foregroundStyle(Look.mid).monospacedDigit() }.accessibilityElement(children: .combine)
             HStack(spacing: 12) {
-                Button("Keep") { Task { await model.tell("Kept") { $0.keepFound(id: id) } } }.buttonStyle(.borderedProminent).tint(Look.violet)
+                Button("Keep") { Task { await model.tell("Kept") { $0.keepFound(id: id) } } }.buttonStyle(.borderedProminent).tint(Look.button)
                 Button("Not a habit") { Task { await model.tell("Dropped") { $0.notHabit(id: id) } } }.buttonStyle(.bordered).tint(Look.ink)
             }
         }

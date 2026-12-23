@@ -175,7 +175,7 @@ struct LinkScreen: View {
                     }
                     if let e = p.view.explainedBy { Section2(title: "Explained by") { Text(e) } }
                     if !p.view.accounted.isEmpty { Section2(title: "Taken out") { Text(p.view.accounted.joined(separator: ", ")).font(.subheadline) } }
-                    if p.testable { NavigationLink(value: Route.newTest(from: id.a, result: id.b, lag: id.lag, idea: p.idea)) { Text("Test it").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).tint(Look.violet) }
+                    if p.testable { NavigationLink(value: Route.newTest(from: id.a, result: id.b, lag: id.lag, idea: p.idea)) { Text("Test it").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).tint(Look.button) }
                 }
                 .padding(.horizontal, Look.edge).padding(.bottom, 40)
                 .toolbar { menu(p.view) }

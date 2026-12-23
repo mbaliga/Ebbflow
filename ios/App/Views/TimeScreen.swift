@@ -49,13 +49,12 @@ private struct DayLinesView: View {
         Asking(Ask(day: day, key: key), { $0.day(day: day, key: key) }) { (p: DayPicture) in
             VStack(alignment: .leading, spacing: Look.gap) {
                 HStack {
-                    Button("Day before", systemImage: "chevron.left") { self.day -= 1 }
+                    IconButton("Day before", "chevron.left") { self.day -= 1 }
                     Spacer()
                     Button { choosing = true } label: { Text(p.title).font(.headline).foregroundStyle(Look.ink).frame(minHeight: 44) }.accessibilityHint("Choose a day").accessibilityIdentifier("day")
                     Spacer()
-                    Button("Day after", systemImage: "chevron.right") { self.day += 1 }.disabled(day >= Date.now.epochDay)
+                    IconButton("Day after", "chevron.right") { self.day += 1 }.disabled(day >= Date.now.epochDay)
                 }
-                .labelStyle(Arrow())
                 if p.keys.count > 1 { Words(words: p.keys, chosen: p.key) { self.key = $0 } }
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
@@ -79,8 +78,6 @@ private struct DayLinesView: View {
                 .datePickerStyle(.graphical).labelsHidden().padding().tint(Look.violet).presentationDetents([.medium, .large])
         }
     }
-
-    private struct Arrow: LabelStyle { func makeBody(configuration: Configuration) -> some View { configuration.icon.frame(width: 44, height: 44).contentShape(Rectangle()) } }
 
     private func lanes(_ name: String, _ list: [Lane], _ p: DayPicture, textured: Bool) -> some View {
         Section2(title: name) {
@@ -210,7 +207,7 @@ private struct Weeks: View {
             }
             .frame(height: 24)
         }
-        .overlay(alignment: .trailing) { Button("Add", systemImage: "plus") { adding = true }.labelStyle(.iconOnly).frame(width: 44, height: 44).background(Look.ground.opacity(0.9)).accessibilityLabel("Add a trip or illness") }
+        .overlay(alignment: .trailing) { IconButton("Add a trip or illness", "plus") { adding = true }.background(Look.ground.opacity(0.9)) }
     }
 }
 

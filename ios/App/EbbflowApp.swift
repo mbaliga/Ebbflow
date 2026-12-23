@@ -9,7 +9,10 @@ struct EbbflowApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Root().environment(model).foregroundStyle(Look.ink)
+            Root().environment(model).tint(Look.violet)
+                #if DEBUG
+                .preferredColorScheme(ProcessInfo.processInfo.environment["EBBFLOW_DARK"] == nil ? nil : .dark)
+                #endif
                 .task { await model.open() }
         }
         .onChange(of: phase) { _, p in

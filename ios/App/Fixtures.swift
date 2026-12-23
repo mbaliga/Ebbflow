@@ -4,6 +4,15 @@ import HealthKit
 
 /// Puts a made-up month into the simulator's Health, from a watch, a ring and a phone at once. Debug builds only.
 enum Fixtures {
+    static let journey = ProcessInfo.processInfo.environment["EBBFLOW_JOURNEY"]
+
+    /// Each walk through the screens begins with an empty record.
+    static func startOver() {
+        guard journey != nil else { return }
+        try? FileManager.default.removeItem(at: Engine.folder)
+        for k in ["started", "health", "synced"] { UserDefaults.standard.removeObject(forKey: k) }
+    }
+
     static func fillHealth() async throws {
         let store = HKHealthStore()
         let steps = HKQuantityType(.stepCount), hr = HKQuantityType(.heartRate), rest = HKQuantityType(.restingHeartRate), sleep = HKCategoryType(.sleepAnalysis), water = HKQuantityType(.dietaryWater)
@@ -29,8 +38,9 @@ enum Fixtures {
             if at(8) < .now {
                 out.append(HKQuantitySample(type: rest, quantity: .init(unit: bpm, doubleValue: 56 + wobble * 4), start: at(7.5), end: at(7.5), device: ring, metadata: nil))
                 var t = at(-0.5 + wobble)
+                let long = 3600 * (0.9 + Double((back * 5) % 7) / 20)
                 for (v, h) in [(HKCategoryValueSleepAnalysis.asleepCore, 1.5), (.asleepDeep, 1.2), (.awake, 0.2), (.asleepCore, 2.0), (.asleepREM, 1.6)] {
-                    out.append(HKCategorySample(type: sleep, value: v.rawValue, start: t, end: t.addingTimeInterval(h * 3600), device: ring, metadata: nil)); t = t.addingTimeInterval(h * 3600)
+                    out.append(HKCategorySample(type: sleep, value: v.rawValue, start: t, end: t.addingTimeInterval(h * long), device: ring, metadata: nil)); t = t.addingTimeInterval(h * long)
                 }
             }
             if at(11) < .now { out.append(HKQuantitySample(type: water, quantity: .init(unit: .literUnit(with: .milli), doubleValue: 250 * Double(1 + back % 4)), start: at(11), end: at(11))) }

@@ -9,6 +9,8 @@ enum Look {
     static let mid = dynamic(light: .init(argb: 0xFF5E5A66), dark: .init(argb: 0xFFA29EA8))
     static let faint = dynamic(light: .init(argb: 0x240A0809), dark: HyleTokens.Color.colorPaletteInkFaint)
     static let violet = dynamic(light: .init(argb: 0xFF5B46D9), dark: HyleTokens.Color.colorPaletteAccentViolet)
+    /// Behind white words on a button, in both lights.
+    static let button = dynamic(light: .init(argb: 0xFF5B46D9), dark: .init(argb: 0xFF6650E0))
     /// Radium is a glow, so on white it gets an ink rim wherever it is drawn (`Lit`).
     static let radium = dynamic(light: .init(argb: 0xFFA9D63A), dark: .init(argb: 0xFFCCEC75))
     static let warn = dynamic(light: .init(argb: 0xFF8A5400), dark: HyleTokens.Color.colorPaletteSignalWarning)

@@ -42,6 +42,7 @@ struct TodayScreen: View {
                     Text([t.choices[t.chosen].label, t.upToHour.map { "to " + Clock.text($0 * 60) }].compactMap { $0 }.joined(separator: ", "))
                     Image(systemName: "chevron.up.chevron.down").font(.caption2)
                 }
+                .multilineTextAlignment(.leading)
                 .font(.subheadline).foregroundStyle(Look.mid).frame(minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Compared with \(t.choices[t.chosen].label)").accessibilityIdentifier("like")

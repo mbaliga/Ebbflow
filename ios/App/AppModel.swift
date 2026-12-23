@@ -6,7 +6,12 @@ import WidgetKit
 /// What every screen shares. The engine works off the main thread; each screen asks it for its own picture.
 @MainActor @Observable
 final class AppModel {
-    static let shared = AppModel()
+    static let shared: AppModel = {
+        #if DEBUG
+        Fixtures.startOver()
+        #endif
+        return AppModel()
+    }()
 
     private(set) var ready = false
     private(set) var started = UserDefaults.standard.bool(forKey: "started")
@@ -23,17 +28,18 @@ final class AppModel {
     private(set) var undoable: String?
 
     private let engine = Engine.shared
+    private var opened = false
     private var running: Task<Void, Never>?
     private var fading: Task<Void, Never>?
 
     // MARK: Opening and syncing
 
     func open() async {
-        guard !ready else { return }
-        ready = await engine.open()
+        guard !opened else { return }
+        opened = true; ready = await engine.open()
         await show()
         #if DEBUG
-        switch ProcessInfo.processInfo.environment["EBBFLOW_JOURNEY"] {
+        switch Fixtures.journey {
         case "health": try? await Fixtures.fillHealth(); await connectHealth()
         case "sample": await enterSample()
         default: break
@@ -45,8 +51,9 @@ final class AppModel {
 
     /// One sync at a time; asking again while one runs waits for that one.
     func sync() async {
+        guard started else { return }
         if !ready { ready = await engine.open() }
-        guard started, ready else { return }
+        guard ready else { return }
         if let r = running { return await r.value }
         let health = healthAsked
         let job = Task {

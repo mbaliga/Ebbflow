@@ -60,7 +60,8 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
 
     internal fun fill() {
         val s = SampleRecord.generate(200, ledger.today(), zone(), until = ms())
-        ledger.mine = s.mine; ledger.add(s.observations, s.labels); ledger.settleChanged()
+        // An iPhone shows no app what the phone itself was used for, so the made-up person has none of it here.
+        ledger.mine = s.mine; ledger.add(s.observations.filter { o -> FOREIGN.none { o.key.startsWith(it) } }, s.labels); ledger.settleChanged()
     }
 
     // Coming in.
@@ -295,6 +296,7 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
 
     companion object {
         private const val HOUR = 3_600_000L
+        private val FOREIGN = listOf("screen.", "app.", "phone.screen", "phone.unlocks", "phone.rest", "phone.dark", "phone.vibrate", "phone.first", "phone.last", "liftoff.", "runout.", "bocal.", "eeg.")
         private val DAY_KEYS = listOf("steps", "hr", "sleep.minutes", "exercise.minutes", "energy.active", "distance")
         private val JSON = Json { encodeDefaults = true; explicitNulls = false; allowSpecialFloatingPointValues = false }
         private fun <T> json(of: KSerializer<T>, v: T): String = JSON.encodeToString(of, v)

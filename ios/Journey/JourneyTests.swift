@@ -9,6 +9,8 @@ final class JourneyTests: XCTestCase {
 
     private func shot(_ name: String) {
         n += 1
+        // A picture of a wait says nothing: the screen gets its time first.
+        for _ in 0..<60 where app.activityIndicators.firstMatch.exists { Thread.sleep(forTimeInterval: 0.5) }
         Thread.sleep(forTimeInterval: 0.7)
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = String(format: "%02d-%@", n, name); a.lifetime = .keepAlways; add(a)
     }
@@ -18,7 +20,7 @@ final class JourneyTests: XCTestCase {
     private var headline: XCUIElement { app.descendants(matching: .any)["headline"] }
 
     func testSample() throws {
-        app.launch(); shot("welcome")
+        app.launchEnvironment["EBBFLOW_JOURNEY"] = "empty"; app.launch(); shot("welcome")
         tap(app.buttons["See a sample"], "sample")
         XCTAssert(headline.waitForExistence(timeout: 90))
         shot("today"); app.swipeUp(); shot("today-lower"); app.swipeDown()
@@ -68,10 +70,9 @@ final class JourneyTests: XCTestCase {
     func testLargeTextAndLight() {
         app.launchEnvironment["EBBFLOW_JOURNEY"] = "sample"
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
-        XCUIDevice.shared.appearance = .dark; app.launch()
+        app.launch()
         XCTAssert(headline.waitForExistence(timeout: 90)); shot("large-today"); room("Time"); shot("large-day"); room("Habits"); shot("large-habits"); room("Graph"); shot("large-graph")
-        app.terminate(); app.launchArguments = []; app.launch()
+        app.terminate(); app.launchArguments = []; app.launchEnvironment["EBBFLOW_DARK"] = "1"; app.launch()
         XCTAssert(headline.waitForExistence(timeout: 90)); shot("dark-today"); room("Time"); shot("dark-day"); room("Habits"); shot("dark-habits"); room("Graph"); shot("dark-graph")
-        XCUIDevice.shared.appearance = .light
     }
 }

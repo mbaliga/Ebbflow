@@ -21,7 +21,7 @@ if os.path.exists(m):
         test=re.sub(r'.*/|\(\)','',t.get('testIdentifier',''))
         for a in t.get('attachments',[]):
             f=os.path.join(raw,a['exportedFileName']); n=re.sub(r'_\d+_[0-9A-F-]{36}','',a.get('suggestedHumanReadableName','x'))
-            if f.endswith('.png'): shutil.copy(f,os.path.join(out,f'{test}-{n}'))
+            if f.endswith(('.png','.txt')): shutil.copy(f,os.path.join(out,f'{test}-{n}'))
 P
   for f in pictures/screens/*.png; do sips -Z 1300 "$f" >/dev/null 2>&1; done
   xcrun xcresulttool get test-results summary --path pictures/result.xcresult > pictures/summary.json 2>/dev/null

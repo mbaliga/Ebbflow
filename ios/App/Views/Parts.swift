@@ -47,7 +47,7 @@ struct Empty: View {
     var body: some View {
         VStack(spacing: 26) {
             Image(systemName: symbol).font(.system(size: 88, weight: .ultraLight)).foregroundStyle(Look.ink.opacity(0.22)).accessibilityHidden(true)
-            Button(button, action: action).buttonStyle(.borderedProminent).controlSize(.large).tint(Look.violet)
+            Button(button, action: action).buttonStyle(.borderedProminent).controlSize(.large).tint(Look.button)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 90)
     }
@@ -65,6 +65,15 @@ struct Info: View {
             .popover(isPresented: $open) {
                 Text(text).font(.footnote).fixedSize(horizontal: false, vertical: true).padding(16).frame(maxWidth: 280, alignment: .leading).presentationCompactAdaptation(.popover)
             }
+    }
+}
+
+/// A picture to press, a finger wide, with a name for those who hear it.
+struct IconButton: View {
+    let name: String, symbol: String, action: () -> Void
+    init(_ name: String, _ symbol: String, action: @escaping () -> Void) { self.name = name; self.symbol = symbol; self.action = action }
+    var body: some View {
+        Button(action: action) { Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel(name)
     }
 }
 

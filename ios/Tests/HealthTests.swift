@@ -4,11 +4,11 @@ import XCTest
 
 final class HealthTests: XCTestCase {
     private func o(_ d: String, _ k: String) -> Origin { Origin(app: "a", device: d, kind: k) }
-    private func t(_ h: Double) -> Date { Date(timeIntervalSince1970: 1_790_000_000 / 900 * 900 + h * 3600) }
+    private func t(_ h: Double) -> Date { Date(timeIntervalSince1970: 1_789_999_200 + h * 3600) }
 
     func testAppleDevicesAreToldApartByTheirHardware() {
         let w = HealthReader.origin(app: "com.apple.health.1234", source: "Sam's Watch", product: "Watch7,1", maker: "Apple Inc.", model: "Watch", name: "Apple Watch", hardware: "Watch7,1", byHand: false)
-        XCTAssertEqual(w, Origin(app: "com.apple.health", device: "Apple Watch Series 9", kind: "watch"))
+        XCTAssertEqual(w, Origin(app: "com.apple.health", appName: "Health", device: "Apple Watch Series 9", kind: "watch"))
         let p = HealthReader.origin(app: "com.apple.health.99", source: "Sam's iPhone", product: "iPhone17,1", maker: "Apple Inc.", model: "iPhone", name: "iPhone", hardware: "iPhone17,1", byHand: false)
         XCTAssertEqual(p.kind, "phone")
         XCTAssertFalse(p.device!.contains("Sam"), "a person's name never becomes a device's")
@@ -66,6 +66,18 @@ final class HealthTests: XCTestCase {
         let r: RulePicture? = await e.ask { $0.rule(key: "steps") }; XCTAssertEqual(r?.devices.count, 2)
         let plan: TestPlan? = await e.ask { $0.plan() }; XCTAssertEqual(plan?.lengths, [28, 42, 56])
         let re: [Reminder]? = await e.ask { $0.reminders() }; XCTAssertNotNil(re)
+    }
+
+    /// Each room on two hundred days, the first time and again. A Mac is quicker than a phone, so the bar is low.
+    func testRoomsOpenQuickly() async {
+        let e = Engine(); var lines: [String] = []; let clock = ContinuousClock()
+        let made = await clock.measure { await e.enterSample() }; lines.append("sample \(made)")
+        for (name, read) in [("today", { $0.today(day: 0, like: -1) }), ("today again", { $0.today(day: 0, like: -1) }), ("day", { $0.day(day: 0, key: "steps") }), ("weeks", { $0.weeks() }), ("year", { $0.year(key: "steps", weekday: 0) }),
+                             ("habits", { $0.habits() }), ("graph", { $0.graph() }), ("links", { $0.links() }), ("settings", { $0.settings() })] as [(String, @Sendable (Book) -> String?)] {
+            let took = await clock.measure { _ = await e.words(read) }
+            lines.append("\(name) \(took)"); XCTAssertLessThan(took, .seconds(5), name)
+        }
+        let a = XCTAttachment(string: lines.joined(separator: "\n")); a.name = "timing"; a.lifetime = .keepAlways; add(a)
     }
 
     func testDaysCrossToTheEngineAndBack() { for back in [0, 1, 40, 400] { let d = Calendar.current.startOfDay(for: .now.addingTimeInterval(Double(-back) * 86_400)); XCTAssertEqual(d.epochDay.date, d) } }
