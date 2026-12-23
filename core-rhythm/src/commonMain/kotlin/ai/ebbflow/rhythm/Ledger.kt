@@ -30,6 +30,9 @@ class Ledger(
     fun today(): LocalDate = localDay(clock().toEpochMilliseconds(), zone())
     private fun now() = clock().toEpochMilliseconds()
 
+    /** After the store was emptied ([RecordStore.clear]): nothing is remembered here either. */
+    fun forget() { settled.clear(); dirty.clear() }
+
     // Bringing readings in.
 
     /** Adds readings that never change once written. */
@@ -239,15 +242,16 @@ class Ledger(
             sources = SourceGraph.of(settled.values.flatMap { d -> d.values.filter { it.day >= month } },
                 store.plainSources().filterNot { it.key.startsWith(Signals.APP_MINUTES_PREFIX) }.map { Triple(it.key, it.src, it.days) }),
             rules = rules, mine = mine, labels = store.labels(), available = available, selected = selected, baselines = baselines,
-            soFar = selected.filter { k -> Signals.kindOf(k).rollup == DailyRollup.SUM && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour) },
+            soFar = selected.filter { k -> Signals.kindOf(k).rollup != DailyRollup.LAST && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour, Signals.kindOf(k).rollup == DailyRollup.SUM) },
             hours = byKey,
         )
     }
 
-    private fun upTo(rows: List<Observation>, hour: Int): Map<LocalDate, Double> {
-        val out = HashMap<LocalDate, Double>()
-        for (o in rows) if (o.res != Resolution.DAY && o.res != Resolution.PERIOD && Series.localHour(o) < hour) { val d = Series.localDate(o); out[d] = (out[d] ?: 0.0) + o.value }
-        return out
+    /** Each day as it stood at [hour]: the sum so far, or the mean level of the same hours. */
+    private fun upTo(rows: List<Observation>, hour: Int, sum: Boolean): Map<LocalDate, Double> {
+        val total = HashMap<LocalDate, Double>(); val n = HashMap<LocalDate, Int>()
+        for (o in rows) if (o.res != Resolution.DAY && o.res != Resolution.PERIOD && Series.localHour(o) < hour) { val d = Series.localDate(o); total[d] = (total[d] ?: 0.0) + o.value; n[d] = (n[d] ?: 0) + 1 }
+        return if (sum) total else total.mapValues { (d, v) -> v / n.getValue(d) }
     }
 
     // Taking it with you.
@@ -326,7 +330,7 @@ class Analysis(
     val rules: SourceRules, val mine: Mine, val labels: Map<String, String>,
     val available: List<String>, val selected: Set<String>,
     val baselines: List<BaselineFile>,
-    /** For counts: each recent day up to the hour it is now. A day without a reading by then is missing. */
+    /** Each recent day up to the hour it is now: counts so far, levels over the same hours. A day without a reading by then is missing. */
     val soFar: Map<String, Map<LocalDate, Double>> = emptyMap(),
     private val hours: Map<String, List<Observation>> = emptyMap(),
 ) {
@@ -349,5 +353,5 @@ class Analysis(
     /** A link's step, with a test of it counted. */
     fun stepOf(f: LinkFinding): Step = if (tests.any { it.verdict == Verdict.LIKELY && it.test.from == f.a && it.test.result == f.b }) Step.E5 else f.step
 
-    fun labelOf(key: String): String = mine.names[key] ?: labels[key] ?: Signals.kindOf(key).label
+    fun labelOf(key: String): String = if (key.startsWith("kind:")) key.removePrefix("kind:").let { id -> mine.allKinds().firstOrNull { it.id == id }?.label ?: id } else mine.names[key] ?: labels[key] ?: Signals.kindOf(key).label
 }

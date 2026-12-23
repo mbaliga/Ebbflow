@@ -52,4 +52,12 @@ class HabitsTest {
         val rows = Evenings.rows(on, d, zone).associate { it.key to it.value }
         assertEquals(50.0, rows["screen.late.minutes"]); assertEquals(430.0, rows["phone.first"]); assertEquals(1500.0, rows["phone.last"])
     }
+
+    @Test fun aWatchWithoutStagesDoesNotSayNoDeepSleep() {
+        val from = today.minusDays(1).atMs(23, 0, zone); val to = today.atMs(7, 0, zone); val watch = SourceRef("a", "W", DeviceKind.WATCH)
+        fun night(vararg s: Pair<Span, SleepStage>) = Resolver(SourceOrder(emptyMap())).day(Nights.rows(SleepSession(Span(from, to), watch, zone.id, s.toList()), "import:x", "t"), today).associate { it.resolved.key to it.resolved.value }
+        val plain = night(Span(from, to) to SleepStage.ASLEEP); assertTrue("sleep.deep.minutes" !in plain && "sleep.rem.minutes" !in plain && "sleep.awake.minutes" !in plain, plain.toString()); assertEquals(480.0, plain["sleep.minutes"])
+        val woke = night(Span(from, from + 3_600_000) to SleepStage.ASLEEP, Span(from + 3_600_000, from + 5_400_000) to SleepStage.AWAKE); assertEquals(30.0, woke["sleep.awake.minutes"]); assertTrue("sleep.deep.minutes" !in woke)
+        val staged = night(Span(from, from + 3_600_000) to SleepStage.LIGHT); assertEquals(0.0, staged["sleep.deep.minutes"])
+    }
 }

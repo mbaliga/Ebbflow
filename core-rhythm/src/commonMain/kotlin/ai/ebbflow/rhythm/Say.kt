@@ -1,5 +1,6 @@
 package ai.ebbflow.rhythm
 
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -113,7 +114,7 @@ object Say {
     }
 
     /** A label inside a line: `Resting heart rate` as `resting heart rate`, but `HRV` stays. */
-    fun inline(label: String): String = if (label.length > 1 && label[1].isUpperCase()) label else label.replaceFirstChar(Char::lowercase)
+    fun inline(label: String): String = if ((label.length > 1 && label[1].isUpperCase()) || DayOfWeek.entries.any { label.startsWith(it.name, ignoreCase = true) }) label else label.replaceFirstChar(Char::lowercase)
 
     // Devices and rules.
 
@@ -158,7 +159,7 @@ object Say {
     }
     fun reason(r: String, labelOf: (String) -> String): String = when (r) {
         "weekday" -> "Weekday"; "drift" -> "Slow drift"; "carry_over" -> "Carry-over"; "day_before" -> "Day before"
-        else -> if (r.startsWith("kind:")) labelOf(r) else labelOf(r)
+        else -> labelOf(r)
     }
 
     const val HEALTH_LIMIT = "Not a medical device."

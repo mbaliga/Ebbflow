@@ -25,7 +25,7 @@ class ViewsTest {
         val row = t.rows.single { it.key == "steps" }
         assertEquals(Place.HIGHEST, row.place); assertEquals("Highest of 11", row.tag); assertEquals("6,000", row.text)
         assertEquals("Many steps", t.headline)
-        assertTrue(row.aloud.contains("next to 10 mondays"), row.aloud)
+        assertTrue(row.aloud.contains("next to 10 Mondays"), row.aloud)
         assertEquals(Place.USUAL, l.analyse().views.today(like = Like(Like.By.WEEK_PART)).rows.single { it.key == "steps" }.place)
     }
 
@@ -34,6 +34,14 @@ class ViewsTest {
         val t = l.analyse().views.today(); val row = t.rows.single { it.key == "steps" }
         assertEquals(11, t.upToHour); assertEquals(3000.0, row.strip.at); assertTrue(row.strip.dots.all { it.v < 3100 })
         assertEquals("9,006", l.analyse().views.row("steps", monday.minusWeeks(6), Like(Like.By.WEEKDAY)).text)
+    }
+
+    @Test fun aPulseAtNoonIsComparedWithNoons() {
+        fun beat(d: LocalDate, h: Int, v: Double) = Observation.of("hr", d.atMs(h, 0, zone), v, "bpm", Resolution.SAMPLE, "import:x", zone.id, untilMs = d.atMs(h, 15, zone), device = "W", app = "a", deviceKind = DeviceKind.WATCH)
+        // Mornings are calm and evenings are not: at noon only the calm half of today is there.
+        val l = ledger(hour = 12).with((0..11).flatMap { w -> val d = monday.minusWeeks(w); (7..11).map { beat(d, it, 60.0 + w % 4 + if (w == 0) 2 else 0) } + if (w > 0) (15..20).map { beat(d, it, 95.0) } else emptyList() })
+        val row = l.analyse().views.today().rows.single { it.key == "hr" }
+        assertEquals(Place.USUAL, row.place); assertTrue(row.strip.dots.all { it.v < 65 }); assertEquals(62.0, row.strip.at)
     }
 
     @Test fun sickDaysAreNotSlowMondays() {
@@ -88,5 +96,13 @@ class ViewsTest {
         assertTrue(sum > 0.8 * box && sum < box, "$sum of $box")
         assertTrue(m.cells.all { area(it.corners) > 0.004 }, m.cells.minOf { area(it.corners) }.toString())
         assertTrue(m.cells.all { m.at(it.x, it.y) == it.id })
+    }
+
+    @Test fun wordsShownAreWordsAPersonReads() {
+        val today = monday.plusDays(2); val now = today.atMs(19, 0, zone); val l = Ledger(MemoryStore(), "t", { zone }, { kotlinx.datetime.Instant.fromEpochMilliseconds(now) })
+        val r = SampleRecord.generate(150, today, zone, until = now); l.mine = r.mine; l.add(r.observations, r.labels); l.settleChanged(); val a = l.analyse()
+        val said = a.linkViews.flatMap { it.accounted + listOfNotNull(it.explainedBy, it.reason, it.title, it.aloud) } + a.views.today().rows.flatMap { listOfNotNull(it.label, it.text, it.tag, it.aloud) }
+        assertTrue(said.none { ':' in it.replace(Regex("\\d:\\d"), "") || '_' in it }, said.filter { ':' in it }.take(3).toString())
+        assertEquals("next to Wednesdays", "next to " + Say.inline("Wednesdays")); assertEquals("weekdays", Say.inline("Weekdays"))
     }
 }
