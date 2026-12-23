@@ -1,6 +1,6 @@
 # Play Console: Health apps declaration and Data safety (draft answers)
 
-Drafted 21 December 2026 for the first Ebbflow beta. These are suggested answers for the owner to
+Drafted 21 December 2026, brought up to 1.0 on 23 December. These are suggested answers for the owner to
 enter in Play Console > App content. Nothing here has been submitted.
 
 ## Health apps declaration
@@ -18,6 +18,19 @@ category Play shows.
 | Resting heart rate | READ_RESTING_HEART_RATE | Tracks the person's resting heart rate against their normal and shows when it shifts. |
 | Heart rate variability | READ_HEART_RATE_VARIABILITY | Tracks HRV against the person's normal and shows when it shifts. |
 | Sleep | READ_SLEEP | Shows sleep length and timing, and how sleep moves with other signals. |
+| Floors climbed | READ_FLOORS_CLIMBED | Adds climbing to the daily activity rhythm. |
+| Respiratory rate | READ_RESPIRATORY_RATE | Shows the night's breathing rate against the person's normal. |
+| Oxygen saturation | READ_OXYGEN_SATURATION | Shows blood oxygen against the person's normal. |
+| Skin temperature | READ_SKIN_TEMPERATURE | Shows the night's difference from the person's own baseline. |
+| Hydration | READ_HYDRATION | Counts water, so a drinking habit need not be written down twice. |
+| Nutrition | READ_NUTRITION | Reads the caffeine in food records and nothing else, to compare with sleep. |
+| Mindfulness | READ_MINDFULNESS | Counts mindful minutes as a habit. |
+| Weight | READ_WEIGHT | Only after the person turns weight on: shows its slow change. |
+| Menstruation | READ_MENSTRUATION | Only after the person turns periods on: so the cycle can explain a change in other signals. |
+
+The first eight are asked for together from Sources. The next seven are asked for as a second step. Weight
+and menstruation are each asked for alone, and only once the person has switched that measure on under
+Settings > Sensitive.
 
 Two more permissions, each asked for on its own from the Sources screen and never at first launch:
 
@@ -34,8 +47,8 @@ Not requested: any write permission.
   no internet permission and sends nothing.
 - Data shared: **No.**
 - Data encrypted in transit: not applicable (nothing is transmitted).
-- Users can request deletion: uninstalling deletes everything; the person can also withdraw access in
-  Health Connect and Usage Access.
+- Users can request deletion: Settings > Delete everything wipes the record at once; uninstalling does
+  too; the person can also withdraw access in Health Connect and Usage Access.
 
 ## Other declarations
 
@@ -46,6 +59,10 @@ Not requested: any write permission.
 - **Rhythm feed permissions** (`com.bos.sphere`, `com.runout.app`, `com.asoc.bocal` and `.beta`
   `…permission.READ_RHYTHM_FEED`): custom permissions defined by the developer's own apps, requested
   in-app one app at a time from the Sources screen. Hourly usage totals only; read on the device.
+- **`xyz.mdhv.ebbflow.permission.READ_NORMAL`:** defined by Ebbflow for the developer's own apps on the same
+  phone. Ebbflow answers only apps the person switched on under Sharing, with their normal and links, never
+  readings. Nothing leaves the device.
+- **Notifications:** only reminders the person sets, and the recording notice.
 - **Foreground service (connected device):** used only while recording from the EEG headset.
 - **Privacy policy URL:** must point to `docs/PRIVACY.md`'s text hosted on a public page, matching the
   in-app page.
