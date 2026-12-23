@@ -26,9 +26,9 @@ object SampleRecord {
     const val DEVICE = "sample"
     const val ALGO = "ebbflow-sample/1"
 
-    private val WATCH = SourceRef("sample.watch", "Sample watch", DeviceKind.WATCH)
-    private val RING = SourceRef("sample.ring", "Sample ring", DeviceKind.RING)
-    private val PHONE = SourceRef("sample.phone", "Sample phone", DeviceKind.PHONE)
+    private val WATCH = SourceRef("sample.app", "Sample watch", DeviceKind.WATCH)
+    private val RING = SourceRef("sample.app", "Sample ring", DeviceKind.RING)
+    private val PHONE = SourceRef("sample.app", "Sample phone", DeviceKind.PHONE)
     private val OWN = SourceRef(PhoneStates.OWN, null, DeviceKind.PHONE)
 
     data class Result(val observations: List<Observation>, val labels: Map<String, String>, val mine: Mine = Mine())

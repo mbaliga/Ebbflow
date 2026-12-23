@@ -136,7 +136,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         fun n(id: String) = s.counts[id] ?: 0L
         add(SourceRow(SourceIds.HEALTH, "Health Connect", if (s.healthConnect == HealthConnectSource.Status.UNAVAILABLE) SourceRow.State.MISSING else state(SourceIds.HEALTH, s.health.any { it in HealthConnectSource.PERMISSIONS || it in HealthConnectSource.MORE }), n(SourceIds.HEALTH),
             when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; s.healthOn || n(SourceIds.HEALTH) > 0 -> null; else -> "Sleep, steps, heart, workouts" }))
-        add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { !s.usageOn && n(SourceIds.USAGE) == 0L }))
+        add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { n(SourceIds.USAGE) == 0L }))
         add(SourceRow(SourceIds.PHONE, "Phone state", state(SourceIds.PHONE, repo.watchesPhone()), n(SourceIds.PHONE), "Sound, Do Not Disturb, theme".takeIf { n(SourceIds.PHONE) == 0L }))
         s.feeds.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L)) }
     }

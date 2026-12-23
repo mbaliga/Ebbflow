@@ -80,7 +80,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
                 val found = if (end == ends.last()) a.links.filter { it.explainedBy == null }.map { LifeEdge(it.a, it.b, Relation.LINK, a.stepOf(it), it.effect.toFloat(), it.lag) }
                     else builder.build(table, end.minusDays(89), end).edges.map { LifeEdge(it.a, it.b, Relation.LINK, Step.E1, it.effect.toFloat(), it.lag) }
                 Frame("${DayNames.month(end.monthNumber)}${if (end.year != a.today.year) " ${end.year}" else ""}", end.toEpochDay(),
-                    nodes.keys.filter { (born[it]?.let { b -> b <= end } ?: true) && (gone[it]?.let { g -> g > end } ?: true) },
+                    nodes.keys.filter { (end == ends.last() || (born[it]?.let { b -> b <= end } ?: true)) && (gone[it]?.let { g -> g > end } ?: true) },
                     found.filter { e -> e.a in nodes && e.b in nodes && said.none { it.say != LinkWord.Say.REASON && it.about(e.a, e.b) } })
             }
             val joins = HashMap<String, Int>(); (edges + frames.last().links).forEach { e -> joins[e.a] = (joins[e.a] ?: 0) + 1; joins[e.b] = (joins[e.b] ?: 0) + 1 }
@@ -100,7 +100,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
 
         /** The sources of the numbers as the same kind of map: apps, devices, the rule that settles, and what they measure. */
         fun sources(a: Analysis, nameOf: (String) -> String): LifeGraph {
-            val keep = a.sources.nodes.filter { n -> n.kind != SourceGraph.Kind.SIGNAL || (n.id in a.selected && n.id !in a.mine.hidden) }
+            val keep = a.sources.nodes.filter { n -> n.kind != SourceGraph.Kind.SIGNAL || (n.id in a.selected && n.id !in a.mine.hidden && n.id !in SECOND) }
             val signals = keep.filter { it.kind == SourceGraph.Kind.SIGNAL }.map { it.id }.toSet()
             // A decider with nothing to decide is not drawn: its one device goes straight to the measure.
             val deciders = keep.filter { it.kind == SourceGraph.Kind.DECIDER && it.id.removePrefix("decider:") in signals }.associate { n -> n.id to a.sources.edges.count { it.to == n.id } }
@@ -114,8 +114,8 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
             val used = edges.flatMap { listOf(it.a, it.b) }.toSet()
             val nodes = keep.filter { it.id in used }.map { n ->
                 LifeNode(n.id, when (n.kind) { SourceGraph.Kind.SIGNAL -> Thing.SIGNAL; SourceGraph.Kind.DECIDER -> Thing.RULE; else -> Thing.SOURCE },
-                    when (n.kind) { SourceGraph.Kind.SIGNAL -> a.labelOf(n.id); SourceGraph.Kind.DECIDER -> "Rule"; else -> nameOf(n.id) },
-                    if (n.kind == SourceGraph.Kind.SIGNAL) Signals.kindOf(n.id).category else Category.DEVICE, if (n.kind == SourceGraph.Kind.DEVICE) 1f else if (n.kind == SourceGraph.Kind.DECIDER) 0.15f else 0.5f)
+                    when (n.kind) { SourceGraph.Kind.SIGNAL -> a.labelOf(n.id); SourceGraph.Kind.DECIDER -> "${a.labelOf(n.id.removePrefix("decider:"))} rule"; else -> nameOf(n.id) },
+                    if (n.kind == SourceGraph.Kind.SIGNAL) Signals.kindOf(n.id).category else Category.DEVICE, if (n.kind == SourceGraph.Kind.DEVICE) 1f else if (n.kind == SourceGraph.Kind.DECIDER) 0.4f else 0.5f)
             }
             return LifeGraph(nodes, edges, listOf(Frame("Now", a.today.toEpochDay(), nodes.map { it.id }, emptyList())), Cells.map(nodes, edges))
         }

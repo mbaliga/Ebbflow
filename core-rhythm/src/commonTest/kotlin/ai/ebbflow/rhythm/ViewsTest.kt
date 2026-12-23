@@ -98,6 +98,12 @@ class ViewsTest {
         assertTrue(m.cells.all { m.at(it.x, it.y) == it.id })
     }
 
+    @Test fun aYoungRecordIsComparedWithWhatItHas() {
+        fun young(n: Int) = ledger(hour = 20).with((1..n).map { val d = monday.minusDays(it); Observation.of("steps", d.atMs(9, 0, zone), 5000.0 + it, "count", Resolution.SAMPLE, "import:x", zone.id, untilMs = d.atMs(9, 30, zone), device = "W", app = "a", deviceKind = DeviceKind.WATCH) }).analyse()
+        assertEquals("All days", young(5).views.today().let { it.choices[it.chosen].label }); assertEquals("Weekdays", young(10).views.today().let { it.choices[it.chosen].label })
+        val g = LifeGraph.of(young(10)); assertEquals(g.nodes.map { it.id }.toSet(), g.frames.last().alive.toSet(), "everything there is has its name")
+    }
+
     @Test fun wordsShownAreWordsAPersonReads() {
         val today = monday.plusDays(2); val now = today.atMs(19, 0, zone); val l = Ledger(MemoryStore(), "t", { zone }, { kotlinx.datetime.Instant.fromEpochMilliseconds(now) })
         val r = SampleRecord.generate(150, today, zone, until = now); l.mine = r.mine; l.add(r.observations, r.labels); l.settleChanged(); val a = l.analyse()
