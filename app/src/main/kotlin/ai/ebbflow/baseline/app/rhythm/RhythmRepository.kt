@@ -652,7 +652,7 @@ class RhythmRepository private constructor(private val context: Context) {
             samplePrefs.edit().clear().apply()
             realPrefs.edit().putBoolean(K_SAMPLE, true).apply()
             val zone = ZoneId.systemDefault()
-            val sample = SampleRecord.generate(days, LocalDate.now(zone), zone, density = density)
+            val sample = SampleRecord.generate(days, LocalDate.now(zone), zone, density = density, until = System.currentTimeMillis())
             store(sample.observations, sample.labels)
             settledFor = null; settleAll()
             samplePrefs.edit().putLong(K_SYNC, System.currentTimeMillis()).apply()

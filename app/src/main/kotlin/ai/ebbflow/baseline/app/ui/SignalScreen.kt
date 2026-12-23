@@ -146,7 +146,7 @@ private fun unitOf(state: RhythmState, key: String) = Signals.kindOf(key, state.
 
 /**
  * The part of the graph behind one number: apps pass on what devices measure, and the decider under them
- * settles which one is believed. The thicker the line, the more often that device led.
+ * settles which one is believed. The thicker the line, the more often that device was used.
  */
 @Composable
 fun SourceTree(state: RhythmState, key: String, behind: List<SourceGraph.Edge>) {
@@ -156,13 +156,13 @@ fun SourceTree(state: RhythmState, key: String, behind: List<SourceGraph.Edge>) 
         behind.forEach { e ->
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.size(26.dp, 20.dp)) {
-                    val led = (e.led ?: 0.0).toFloat()
+                    val led = share(e)
                     drawLine(c.textHigh.copy(alpha = 0.35f + 0.6f * led), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), (1f + 5f * led).dp.toPx())
                 }
                 Column(Modifier.padding(start = 10.dp).weight(1f)) {
                     Text(state.names.of(e.from), style = MaterialTheme.typography.bodyLarge, color = c.textHigh)
                     Text(buildString {
-                        append("Recorded on ${plural(e.days, "day")}, led ${((e.led ?: 0.0) * 100).toInt()}% of them")
+                        append("Recorded on ${plural(e.days, "day")}, used on ${e.used ?: e.days}")
                         val via = apps.filter { it.to == e.from }.map { state.names.of(it.from) }.filter { it != state.names.of(e.from) }
                         if (via.isNotEmpty()) append(", through ${via.joinToString(" and ")}")
                     }, style = MaterialTheme.typography.bodySmall, color = c.textMid)
@@ -176,6 +176,9 @@ fun SourceTree(state: RhythmState, key: String, behind: List<SourceGraph.Edge>) 
         }
     }
 }
+
+/** How often a device was used, of the days it recorded. */
+fun share(e: SourceGraph.Edge): Float = ((e.used ?: e.days).toFloat() / e.days.coerceAtLeast(1)).coerceIn(0f, 1f)
 
 /** The decider's mark: two lines going in and one coming out. */
 fun androidx.compose.ui.graphics.drawscope.DrawScope.deciderMark(p: Offset, r: Float, color: androidx.compose.ui.graphics.Color) {

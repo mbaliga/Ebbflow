@@ -26,8 +26,8 @@ object SampleRecord {
     const val DEVICE = "sample"
     const val ALGO = "ebbflow-sample/1"
 
-    private val WATCH = SourceRef("sample.watch.app", "Sample watch", DeviceKind.WATCH)
-    private val RING = SourceRef("sample.ring.app", "Sample ring", DeviceKind.RING)
+    private val WATCH = SourceRef("sample.watch", "Sample watch", DeviceKind.WATCH)
+    private val RING = SourceRef("sample.ring", "Sample ring", DeviceKind.RING)
     private val PHONE = SourceRef("sample.phone", "Sample phone", DeviceKind.PHONE)
     private val OWN = SourceRef(PhoneStates.OWN, null, DeviceKind.PHONE)
 
@@ -49,6 +49,8 @@ object SampleRecord {
         zone: ZoneId,
         seed: Int = 11,
         density: Double = 1.0,
+        /** Nothing after this moment: today is made up only as far as now. */
+        until: Long = Long.MAX_VALUE,
     ): Result {
         require(days > 0) { "days must be positive" }
         require(density in 0.0..1.0) { "density is a share of days" }
@@ -187,7 +189,7 @@ object SampleRecord {
                 }
             }
         }
-        return Result(out, APPS.toMap())
+        return Result(out.filter { (it.untilMs ?: it.atMs) <= until }, APPS.toMap())
     }
 
     /** True for anything the generator made. */

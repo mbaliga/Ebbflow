@@ -93,6 +93,8 @@ data class SourceGraph(val nodes: List<Node>, val edges: List<Edge>) {
         val days: Int,
         /** For `measures`: the share of the settled days this device led. */
         val led: Double? = null,
+        /** For `measures`: the days on which any stretch of this device was used, however short. */
+        val used: Int? = null,
         /** For `measures`: why it led, and on how many days for each reason. */
         val why: Map<Why, Int> = emptyMap(),
         @EncodeDefault val algo: String = Resolver.ALGO,
@@ -114,19 +116,20 @@ data class SourceGraph(val nodes: List<Node>, val edges: List<Edge>) {
                 nodes[key] = Node(key, Kind.SIGNAL)
                 nodes[decider] = Node(decider, Kind.DECIDER, rule = days.last().rule, overlap = days.last().overlap.takeIf { it != Overlap.LEAD })
                 edges += Edge(decider, key, Relation.SETTLES, days.size)
-                val seen = HashMap<String, MutableSet<String>>(); val led = HashMap<String, MutableList<Set<Why>>>()
+                val seen = HashMap<String, MutableSet<String>>(); val used = HashMap<String, Int>(); val led = HashMap<String, MutableList<Set<Why>>>()
                 for (d in days) {
                     (d.parts.map { Triple(it.device, it.app, it.kind) } + d.others.map { Triple(it.device, it.app, it.kind) }).forEach { (device, app, kind) ->
                         nodes.putIfAbsent(device, Node(device, Kind.DEVICE, deviceKind = kind)); nodes.putIfAbsent(appNode(app), Node(appNode(app), Kind.APP))
                         seen.getOrPut(device) { HashSet() } += d.dayText
                         delivers.getOrPut(appNode(app) to device) { HashSet() } += d.dayText
                     }
+                    d.parts.map { it.device }.distinct().forEach { used.merge(it, 1, Int::plus) }
                     d.leadDevice?.let { lead -> led.getOrPut(lead) { mutableListOf() } += d.stretches.filter { it.device == lead }.mapTo(HashSet()) { it.why } }
                 }
                 seen.toSortedMap().forEach { (device, on) ->
                     val whys = led[device].orEmpty()
                     edges += Edge(device, decider, Relation.MEASURES, on.size, led = Math.round(100.0 * whys.size / days.size) / 100.0,
-                        why = whys.flatten().groupingBy { it }.eachCount().toSortedMap())
+                        used = used[device] ?: 0, why = whys.flatten().groupingBy { it }.eachCount().toSortedMap())
                 }
             }
             delivers.toSortedMap(compareBy({ it.first }, { it.second })).forEach { (k, on) -> edges += Edge(k.first, k.second, Relation.DELIVERS, on.size) }

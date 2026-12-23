@@ -2,6 +2,7 @@ package ai.ebbflow.baseline.app.rhythm
 
 import ai.ebbflow.baseline.app.data.KeySource
 import ai.ebbflow.rhythm.DeviceKind
+import ai.ebbflow.rhythm.PhoneStates
 import ai.ebbflow.rhythm.SourceRef
 import android.content.Context
 import android.os.Build
@@ -22,6 +23,8 @@ class SourceNames(private val names: Map<String, String> = emptyMap(), private v
         fun of(context: Context, rows: List<KeySource>): SourceNames {
             val names = HashMap<String, String>(); val kinds = HashMap<String, DeviceKind>()
             fun app(pkg: String): String = when {
+                pkg.startsWith("sample.") -> "a sample app"
+                pkg == PhoneStates.OWN -> "Ebbflow"
                 pkg == "android" || pkg.startsWith("com.android.healthconnect.phone") -> "Android"
                 else -> runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg.substringAfterLast('.'))
             }

@@ -227,7 +227,7 @@ class MainActivity : ComponentActivity() {
                 }
                 drawPath(p, tint, style = Stroke(2f))
             },
-            HyleTabSpec("Constellation") { tint ->
+            HyleTabSpec("Graph") { tint ->
                 val a = Offset(size.width * 0.2f, size.height * 0.7f)
                 val b = Offset(size.width * 0.5f, size.height * 0.2f)
                 val d = Offset(size.width * 0.8f, size.height * 0.65f)

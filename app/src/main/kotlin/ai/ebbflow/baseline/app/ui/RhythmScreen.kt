@@ -90,9 +90,11 @@ fun RhythmScreen(state: RhythmState, onOpenSources: () -> Unit, onSample: () -> 
                 // The same weekday says more than an average day: a Monday is read against Mondays.
                 here?.reading()?.let { Text(it + (here.upToHour?.let { h -> " by $h:00" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = c.textHigh) }
                 Spacer(Modifier.padding(2.dp))
-                if (here != null && here.sameKind.days.size >= 3) {
-                    SpreadBar(here.sameKind, here.value, "Today among your last ${here.sameKind.days.size} ${here.sameKind.label}")
-                    Text("Last ${here.sameKind.days.size} ${here.sameKind.label}" + if (here.upToHour != null) ", up to the same hour" else "", style = MaterialTheme.typography.labelSmall, color = c.textMid)
+                val like = here?.sameWeekday
+                if (like != null && like.days.size >= 3) {
+                    // Early on, every such day stood at nothing too: the line above says so, and a chart of zeros says less.
+                    if (here.value != 0.0 || like.days.any { it.second != 0.0 }) SpreadBar(like, here.value, "Today among your last ${like.days.size} ${like.label}")
+                    Text("Your last ${like.days.size} ${like.label}" + (here.upToHour?.let { h -> ", each up to $h:00" } ?: ""), style = MaterialTheme.typography.labelSmall, color = c.textMid)
                 } else BandBar(normal, value)
                 state.resolved[normal.key]?.get(today)?.let { Text(it.explain(state.names::inline) { v -> formatValue(v, normal.unit) }.first(), style = MaterialTheme.typography.labelSmall, color = c.textMid) }
                 DayTrail(trail, normal)

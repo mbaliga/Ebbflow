@@ -66,6 +66,7 @@ data class DayInPerspective(
         return when {
             below == n -> "Higher than all of your last $n $name"
             above == n -> "Lower than all of your last $n $name"
+            below == 0 && above == 0 && value == 0.0 -> "None so far, as on your last $n $name"
             below == 0 && above == 0 -> "The same as your last $n $name"
             below >= above && below * 4 >= n * 3 -> "Higher than $below of your last $n $name"
             above > below && above * 4 >= n * 3 -> "Lower than $above of your last $n $name"
