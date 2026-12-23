@@ -40,11 +40,13 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
     fun node(id: String) = nodes.firstOrNull { it.id == id }
 
     companion object {
+        /** Second counts of something already on the map. */
+        private val SECOND = setOf("runout.sessions", "bocal.sessions", "eeg.usable")
         private val STATES = setOf("mood", "energy.felt", "stress.felt")
 
         /** The person's life as a map: [months] back, one frame a month. */
         fun of(a: Analysis, months: Int = 12): LifeGraph {
-            val keys = a.selected.filter { it !in a.mine.hidden && a.days.days(it).size >= 7 && !it.startsWith(Signals.APP_MINUTES_PREFIX) }.sorted()
+            val keys = a.selected.filter { it !in a.mine.hidden && a.days.days(it).size >= 7 && !it.startsWith(Signals.APP_MINUTES_PREFIX) && it !in SECOND }.sorted()
             val nodes = LinkedHashMap<String, LifeNode>(); val edges = mutableListOf<LifeEdge>()
             val born = HashMap<String, LocalDate>(); val gone = HashMap<String, LocalDate>()
             for (k in keys) {
@@ -140,7 +142,9 @@ data class CellMap(/** Height over width. */ val tall: Float, val cells: List<Ce
  * same map, on every platform.
  */
 object Cells {
-    fun map(nodes: List<LifeNode>, edges: List<LifeEdge>, tall: Double = 1.15): CellMap {
+    /** Every cell keeps enough room for its name; what is joined to more gets a little more. */
+    private const val EVEN = 0.7
+    fun map(nodes: List<LifeNode>, edges: List<LifeEdge>, tall: Double = (0.85 + nodes.size * 0.015).coerceAtMost(1.45)): CellMap {
         val n = nodes.size; if (n == 0) return CellMap(tall.toFloat(), emptyList())
         val at = nodes.withIndex().associate { it.value.id to it.index }
         val x = DoubleArray(n); val y = DoubleArray(n)
@@ -166,8 +170,8 @@ object Cells {
             }
         }
         val outline = outline(tall)
-        val total = nodes.sumOf { it.weight.toDouble() + 0.35 }; val area = area(outline)
-        val want = DoubleArray(n) { (nodes[it].weight + 0.35) / total * area }; val w = DoubleArray(n)
+        val total = nodes.sumOf { it.weight.toDouble() + EVEN }; val area = area(outline)
+        val want = DoubleArray(n) { (nodes[it].weight + EVEN) / total * area }; val w = DoubleArray(n)
         var shapes = Array(n) { DoubleArray(0) }
         // Move each site to the middle of its cell and grow or shrink it towards its share, until the tissue is settled.
         repeat(90) { round ->

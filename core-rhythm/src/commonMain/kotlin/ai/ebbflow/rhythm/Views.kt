@@ -203,10 +203,14 @@ class Views(private val a: Analysis) {
         val chosen = choices.indexOf(like).coerceAtLeast(0); val pick = choices[chosen]
         val before = likeness.days(day, pick)
         val rows = main().map { row(it, day, pick, before) }.let { l -> val (yes, no) = l.withIndex().partition { it.value.value != null || it.index < FIRST }; (yes + no).map { it.value } }
+            // What the headline names comes first, so it can be seen without looking for it.
+            .let { l -> val o = odd(l); o + (l - o.toSet()) }
         return TodayView(day.toEpochDay(), Say.day(day, now), headline(rows, day, pick), likeness.kinds(day),
             choices.map { LikeChoice(it, likeness.label(day, it), likeness.days(day, it).count { d -> d in recorded }) }, chosen, rows, minOf(FIRST, rows.size),
             upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() })
     }
+
+    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= 5 && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= ODD }.sortedByDescending { abs(it.off) }.take(2)
 
     private fun headline(rows: List<MeasureRow>, day: LocalDate, like: Like): String {
         val told = rows.filter { it.value != null && it.strip.dots.size >= 5 }
@@ -214,7 +218,7 @@ class Views(private val a: Analysis) {
             val n = recorded.size
             return if (n == 0) "Nothing recorded yet" else if (rows.all { it.value == null }) "No readings" else Say.count(n, "day") + " recorded"
         }
-        val odd = told.filter { it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= ODD }.sortedByDescending { abs(it.off) }.take(2)
+        val odd = odd(rows)
         if (odd.isEmpty()) return if (day == now) "Usual so far" else "A usual ${likeness.one(day, like)}"
         val words = odd.map { Say.unusual(it.key, it.label, high = it.off > 0) }
         return words.first() + words.drop(1).joinToString("") { ", " + Say.inline(it) }

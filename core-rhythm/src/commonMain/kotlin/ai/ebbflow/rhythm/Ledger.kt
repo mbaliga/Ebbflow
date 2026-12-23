@@ -353,5 +353,5 @@ class Analysis(
     /** A link's step, with a test of it counted. */
     fun stepOf(f: LinkFinding): Step = if (tests.any { it.verdict == Verdict.LIKELY && it.test.from == f.a && it.test.result == f.b }) Step.E5 else f.step
 
-    fun labelOf(key: String): String = mine.names[key] ?: labels[key] ?: Signals.kindOf(key).label
+    fun labelOf(key: String): String = if (key.startsWith("kind:")) key.removePrefix("kind:").let { id -> mine.allKinds().firstOrNull { it.id == id }?.label ?: id } else mine.names[key] ?: labels[key] ?: Signals.kindOf(key).label
 }

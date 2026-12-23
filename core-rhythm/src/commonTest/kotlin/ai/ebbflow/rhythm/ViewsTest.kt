@@ -25,7 +25,7 @@ class ViewsTest {
         val row = t.rows.single { it.key == "steps" }
         assertEquals(Place.HIGHEST, row.place); assertEquals("Highest of 11", row.tag); assertEquals("6,000", row.text)
         assertEquals("Many steps", t.headline)
-        assertTrue(row.aloud.contains("next to 10 mondays"), row.aloud)
+        assertTrue(row.aloud.contains("next to 10 Mondays"), row.aloud)
         assertEquals(Place.USUAL, l.analyse().views.today(like = Like(Like.By.WEEK_PART)).rows.single { it.key == "steps" }.place)
     }
 
@@ -96,5 +96,13 @@ class ViewsTest {
         assertTrue(sum > 0.8 * box && sum < box, "$sum of $box")
         assertTrue(m.cells.all { area(it.corners) > 0.004 }, m.cells.minOf { area(it.corners) }.toString())
         assertTrue(m.cells.all { m.at(it.x, it.y) == it.id })
+    }
+
+    @Test fun wordsShownAreWordsAPersonReads() {
+        val today = monday.plusDays(2); val now = today.atMs(19, 0, zone); val l = Ledger(MemoryStore(), "t", { zone }, { kotlinx.datetime.Instant.fromEpochMilliseconds(now) })
+        val r = SampleRecord.generate(150, today, zone, until = now); l.mine = r.mine; l.add(r.observations, r.labels); l.settleChanged(); val a = l.analyse()
+        val said = a.linkViews.flatMap { it.accounted + listOfNotNull(it.explainedBy, it.reason, it.title, it.aloud) } + a.views.today().rows.flatMap { listOfNotNull(it.label, it.text, it.tag, it.aloud) }
+        assertTrue(said.none { ':' in it.replace(Regex("\\d:\\d"), "") || '_' in it }, said.filter { ':' in it }.take(3).toString())
+        assertEquals("next to Wednesdays", "next to " + Say.inline("Wednesdays")); assertEquals("weekdays", Say.inline("Weekdays"))
     }
 }
