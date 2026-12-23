@@ -42,7 +42,7 @@ import java.time.LocalDate as Day
 class MainActivity : ComponentActivity() {
     private val vm: EbbflowViewModel by viewModels()
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); follow(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); follow(intent) }
 
     /** Where a reminder, the widget or the tile leads. */
     private fun follow(intent: Intent?) {
