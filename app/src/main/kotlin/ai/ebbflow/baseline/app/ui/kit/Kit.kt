@@ -132,12 +132,12 @@ fun Do(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled
 /** Words to choose one from, apart by space alone. The chosen one is brighter and carries a cell. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Words(options: List<String>, chosen: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier, start: Dp = 0.dp) {
+fun Words(options: List<String>, chosen: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier, start: Dp = 0.dp, near: Dp = 10.dp) {
     val c = hyle(); val tick = LocalTick.current
-    FlowRow(modifier.padding(start = start).flush()) {
+    FlowRow(modifier.padding(start = start).flush(near)) {
         options.forEachIndexed { i, o ->
             val on = i == chosen
-            Row(Modifier.clip(soft).clickable(role = Role.Tab) { if (!on) { tick(i); onChoose(i) } }.semantics { selected = on }.heightIn(min = 48.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(soft).clickable(role = Role.Tab) { if (!on) { tick(i); onChoose(i) } }.semantics { selected = on }.heightIn(min = 48.dp).defaultMinSize(minWidth = if (near < 10.dp) 0.dp else 48.dp).padding(horizontal = near), verticalAlignment = Alignment.CenterVertically) {
                 if (on) { Canvas(Modifier.size(9.dp)) { cell(center, size.minDimension / 2, if (c.dark) Radium else c.textHigh) }; Spacer(Modifier.width(7.dp)) }
                 T(o, Type.label.copy(fontWeight = if (on) FontWeight.Medium else FontWeight.Normal), color = if (on) c.textHigh else c.textMid)
             }
@@ -240,7 +240,7 @@ fun Page(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, tip: 
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Mark.BACK, "Back", onBack); Spacer(Modifier.weight(1f)); end() }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = EDGE)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { Head(title, Modifier.weight(1f, fill = false)); if (tip != null) Tip(tip, title) }
+            Row(Modifier.heightIn(min = 48.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) { Head(title, Modifier.weight(1f, fill = false)); if (tip != null) Tip(tip, title) }
             content(); Spacer(Modifier.height(48.dp))
         }
         if (foot != null) Box(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 14.dp)) { foot() }
@@ -251,10 +251,10 @@ val EDGE = 22.dp
 
 /** Undo, for as long as it takes to notice. */
 @Composable
-fun BoxScope.UndoBar(text: String?, undo: (() -> Unit)?, dismiss: () -> Unit) {
+fun BoxScope.UndoBar(text: String?, undo: (() -> Unit)?, above: Dp = 0.dp, dismiss: () -> Unit) {
     val c = hyle(); val still = LocalStill.current
     AnimatedVisibility(text != null, Modifier.align(Alignment.BottomCenter), enter = if (still) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(tween(120)), exit = if (still) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(tween(120))) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).clip(soft).background(c.textHigh).heightIn(min = 52.dp).padding(start = 24.dp, end = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = above + 10.dp).clip(soft).background(c.textHigh).heightIn(min = 52.dp).padding(start = 24.dp, end = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
             T(text.orEmpty(), Type.label, Modifier.weight(1f, fill = false), color = c.ink)
             if (undo != null) Word("Undo", { undo(); dismiss() }, color = c.ink) else Icon(Mark.CLOSE, "Dismiss", dismiss, color = c.ink)
         }

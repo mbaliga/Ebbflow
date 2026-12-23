@@ -16,12 +16,18 @@ import kotlin.math.abs
 @Serializable
 data class Like(val by: By, /** For [By.KIND]: a [DayKind] id. */ val kind: String? = null) {
     @Serializable
-    enum class By { @SerialName("weekday") WEEKDAY, /** Every weekday, or every weekend day. */ @SerialName("week_part") WEEK_PART, @SerialName("kind") KIND }
+    enum class By { @SerialName("weekday") WEEKDAY, /** Every weekday, or every weekend day. */ @SerialName("week_part") WEEK_PART, @SerialName("kind") KIND, /** Only while a record is too young for the others. */ @SerialName("all") ALL }
 }
 
 /** Finds the days like a day. A day of a kind that stands apart is compared only with its own kind. */
 class Likeness(private val table: DayTable, private val mine: Mine) {
     private val workouts: Set<LocalDate> = table.days("exercise.minutes").filterValues { it >= WORKOUT_MIN }.keys.toHashSet()
+
+    /** Days with any reading at all. */
+    private val recorded: Set<LocalDate> by lazy { table.keys.flatMapTo(HashSet()) { table.days(it).keys } }
+
+    /** The best comparison that has enough days behind it: in the first weeks one Wednesday says nothing about the next. */
+    fun first(day: LocalDate, choices: List<Like> = choices(day)): Like { val n = choices.map { days(day, it).count(recorded::contains) }; return choices[n.indexOfFirst { it >= ENOUGH }.takeIf { it >= 0 } ?: n.indexOf(n.max())] }
 
     /** Kinds marked on [day], and training where a workout was recorded. */
     fun kinds(day: LocalDate): List<DayKind> {
@@ -38,32 +44,32 @@ class Likeness(private val table: DayTable, private val mine: Mine) {
         }
         val own = apart(day)
         val near = days(day.minusWeeks(if (like.by == Like.By.WEEKDAY) weeks else weeks * 2 / 3), day).filter { apart(it).let { k -> k == null || k == own } }
-        return if (like.by == Like.By.WEEKDAY) near.filter { it.dayOfWeek == day.dayOfWeek } else near.filter { Perspective.isWeekend(it) == Perspective.isWeekend(day) }
+        return if (like.by == Like.By.WEEKDAY) near.filter { it.dayOfWeek == day.dayOfWeek } else if (like.by == Like.By.ALL) near else near.filter { Perspective.isWeekend(it) == Perspective.isWeekend(day) }
     }
 
     /** What the person can compare [day] with, the best first. A kind needs three earlier days to be offered. */
     fun choices(day: LocalDate): List<Like> {
         val byKind = kinds(day).map { Like(Like.By.KIND, it.id) }.filter { days(day, it).size >= 3 }
-        val week = listOf(Like(Like.By.WEEKDAY), Like(Like.By.WEEK_PART))
+        val week = listOf(Like(Like.By.WEEKDAY), Like(Like.By.WEEK_PART)).let { w -> if (w.any { days(day, it).count(recorded::contains) >= ENOUGH }) w else w + Like(Like.By.ALL) }
         return if (apart(day) != null) byKind + week else week + byKind
     }
 
     fun label(day: LocalDate, like: Like): String = when (like.by) {
         Like.By.WEEKDAY -> DayNames.full(day) + "s"
         Like.By.WEEK_PART -> if (Perspective.isWeekend(day)) "Weekends" else "Weekdays"
-        Like.By.KIND -> mine.kind(like.kind!!).label
+        Like.By.KIND -> mine.kind(like.kind!!).label; Like.By.ALL -> "All days"
     }
 
     /** `Tuesday`, `weekday`, `training day`. */
     fun one(day: LocalDate, like: Like): String = when (like.by) {
         Like.By.WEEKDAY -> DayNames.full(day)
         Like.By.WEEK_PART -> if (Perspective.isWeekend(day)) "weekend day" else "weekday"
-        Like.By.KIND -> Say.inline(mine.kind(like.kind!!).label) + " day"
+        Like.By.KIND -> Say.inline(mine.kind(like.kind!!).label) + " day"; Like.By.ALL -> "day"
     }
 
     private fun days(from: LocalDate, before: LocalDate) = (from.toEpochDay() until before.toEpochDay()).map(::dayOf)
 
-    companion object { const val WORKOUT_MIN = 10.0; const val MOST = 40 }
+    companion object { const val WORKOUT_MIN = 10.0; const val MOST = 40; const val ENOUGH = 5 }
 }
 
 @Serializable
@@ -197,7 +203,7 @@ class Views(private val a: Analysis) {
 
     fun today(day: LocalDate = now, like: Like? = null): TodayView {
         val choices = likeness.choices(day)
-        val chosen = choices.indexOf(like).coerceAtLeast(0); val pick = choices[chosen]
+        val chosen = choices.indexOf(like).takeIf { it >= 0 } ?: choices.indexOf(likeness.first(day, choices)); val pick = choices[chosen]
         val before = likeness.days(day, pick)
         val rows = main().map { row(it, day, pick, before) }.let { l -> val (yes, no) = l.withIndex().partition { it.value.value != null || it.index < FIRST }; (yes + no).map { it.value } }
             // What the headline names comes first, so it can be seen without looking for it.
@@ -222,7 +228,7 @@ class Views(private val a: Analysis) {
     }
 
     fun measure(key: String, day: LocalDate = now, like: Like? = null): MeasureView {
-        val choices = likeness.choices(day); val pick = like?.takeIf { it in choices } ?: choices.first()
+        val choices = likeness.choices(day); val pick = like?.takeIf { it in choices } ?: likeness.first(day, choices)
         val row = row(key, day, pick)
         val normal = a.snapshot?.baseline?.signal(key)
         val usual = normal?.hourly.orEmpty(); val here = a.hoursOf(key, day)

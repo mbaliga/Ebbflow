@@ -47,7 +47,7 @@ object Say {
 
     fun clock(minutesAfterMidnight: Int): String {
         val m = minutesAfterMidnight.mod(24 * 60); val h = m / 60
-        return if (h24) "${two(h)}:${two(m % 60)}" else "${(h + 11) % 12 + 1}:${two(m % 60)} ${if (h < 12) "am" else "pm"}"
+        return if (h24) "${two(h)}:${two(m % 60)}" else "${(h + 11) % 12 + 1}${if (m % 60 == 0) "" else ":" + two(m % 60)} ${if (h < 12) "am" else "pm"}"
     }
 
     fun number(v: Double): String {

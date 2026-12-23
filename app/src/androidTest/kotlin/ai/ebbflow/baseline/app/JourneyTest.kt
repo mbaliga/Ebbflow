@@ -4,10 +4,13 @@ import ai.ebbflow.baseline.app.data.AppDatabase
 import ai.ebbflow.baseline.app.ingest.HealthConnectSource
 import ai.ebbflow.baseline.app.rhythm.RhythmRepository
 import ai.ebbflow.baseline.app.ui.MainActivity
+import ai.ebbflow.rhythm.Age
 import ai.ebbflow.rhythm.SampleRecord
+import ai.ebbflow.rhythm.encrypt
 import ai.ebbflow.rhythm.Why
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
@@ -115,7 +119,12 @@ class JourneyTest {
 
     private val rooms = listOf("Today", "Time", "Habits", "Graph")
 
-    private fun tap(text: String, substring: Boolean = false) { compose.onAllNodesWithText(text, substring = substring).onFirst().performClick(); compose.waitForIdle() }
+    /** Presses the first thing with [text], wherever it is on the page. A touch where the screen shows it, its action where it does not. */
+    private fun tap(text: String, substring: Boolean = false) {
+        val all = compose.onAllNodes(hasText(text, substring = substring) and hasClickAction()); compose.waitUntil(8_000) { all.fetchSemanticsNodes().isNotEmpty() }
+        val one = all.onFirst(); runCatching { one.performScrollTo() }; compose.waitForIdle()
+        runCatching { one.performClick() }.onFailure { one.performSemanticsAction(SemanticsActions.OnClick) }; compose.waitForIdle()
+    }
     private fun icon(label: String) { compose.onAllNodesWithContentDescription(label, substring = true).onFirst().performClick(); compose.waitForIdle() }
     private fun back() = icon("Back")
     private fun there(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -147,10 +156,10 @@ class JourneyTest {
         part("$prefix-measure") { compose.onAllNodesWithContentDescription("Sleep, ", substring = true).onFirst().performScrollTo().performClick(); compose.waitForIdle(); shot("$prefix-measure"); checkTouch("measure"); scrollTo("Devices"); shot("$prefix-measure-lower"); back() }
         part("$prefix-weeks") { room("Time"); tap("Weeks"); shot("$prefix-weeks"); tap("Year"); shot("$prefix-year"); tap("Day") }
         part("$prefix-habit") { room("Habits"); tap("Reading"); shot("$prefix-habit"); back(); icon("Add a habit"); shot("$prefix-new-habit"); back() }
-        part("$prefix-test") { room("Habits"); scrollTo("No phone after 22:00"); tap("No phone after 22:00"); shot("$prefix-test"); back(); scrollTo("Tests"); tap("New"); shot("$prefix-new-test"); back() }
+        part("$prefix-test") { room("Habits"); tap("No phone after", substring = true); shot("$prefix-test"); back(); scrollTo("Tests"); tap("New"); shot("$prefix-new-test"); back() }
         part("$prefix-link") { room("Graph"); Thread.sleep(1500); scrollTo("Links"); compose.onAllNodesWithText("Late phone use > Sleep").onFirst().performScrollTo().performClick(); compose.waitForIdle(); shot("$prefix-link"); checkTouch("link"); scrollTo("You know better"); shot("$prefix-link-lower"); back() }
         part("$prefix-sources-map") { room("Graph"); compose.onAllNodesWithText("Life").onFirst().performScrollTo(); tap("Sources"); Thread.sleep(800); shot("$prefix-graph-sources"); tap("Life") }
-        part("$prefix-days") { room("Time"); tap("Day"); compose.onAllNodesWithContentDescription("Day before").onFirst().performClick(); Thread.sleep(800); shot("$prefix-day-before"); compose.onAllNodesWithText("Yesterday").onFirst().performClick(); compose.waitForIdle(); shot("$prefix-name-days"); back(); icon("Day after") }
+        part("$prefix-days") { room("Time"); tap("Day"); icon("Day before"); Thread.sleep(800); shot("$prefix-day-before"); tap(java.time.LocalDate.now().minusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))); shot("$prefix-name-days"); back(); icon("Day after") }
         room("Today")
     }
 
@@ -170,9 +179,9 @@ class JourneyTest {
 
         // 1. First launch: one button, and nothing read before it is pressed.
         var scenario = ActivityScenario.launch(MainActivity::class.java)
-        waitText("Find your rhythm"); shot("welcome"); checkTouch("welcome")
+        waitText("Find your rhythm"); Thread.sleep(4000); dismissSystemDialogs(); shot("welcome"); checkTouch("welcome")
         assertEquals("nothing is read before Start", 0L, realCount())
-        tap("Start"); waitText("Nothing recorded yet"); everyRoom("empty")
+        tap("Start"); waitText("Nothing recorded yet"); dismissSystemDialogs(); everyRoom("empty")
 
         // 2. Android's questions, and saying no.
         room("Today")
@@ -258,7 +267,7 @@ class JourneyTest {
         run {
             val pass = "four plain test words".toCharArray(); val locked = File(ctx.cacheDir, "backup-test.age")
             runBlocking {
-                ai.ebbflow.rhythm.Age.encrypt(FileOutputStream(locked), pass).use { repo.writeRecord(it) }
+                Age.encrypt(FileOutputStream(locked), pass).use { repo.writeRecord(it) }
                 val started = System.currentTimeMillis(); val holds = repo.check({ locked.inputStream() }, pass)
                 val wrong = runCatching { repo.check({ locked.inputStream() }, "not the words".toCharArray()) }.exceptionOrNull()
                 assertTrue("a wrong passphrase is told apart", wrong is ai.ebbflow.rhythm.Age.WrongPassphrase)
@@ -285,7 +294,7 @@ class JourneyTest {
         runBlocking { repo.enterSample(days = 14, density = 0.6) }; waitText("Made-up samples"); everyRoom("thin")
         runBlocking { repo.enterSample() }; waitText("Made-up samples"); everyRoom("full"); everyPage("full"); settings("full")
         assertTrue("samples are never exported", runCatching { runBlocking { repo.writeRecord(java.io.ByteArrayOutputStream()) } }.isFailure)
-        part("evening") { ctx.startActivity(android.content.Intent(ctx, MainActivity::class.java).putExtra(MainActivity.OPEN, MainActivity.EVENING).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)); waitText("Today?"); shot("evening"); checkTouch("evening"); tap("Done") }
+        part("evening") { scenario.onActivity { inst.callActivityOnNewIntent(it, android.content.Intent(ctx, MainActivity::class.java).putExtra(MainActivity.OPEN, MainActivity.EVENING)) }; waitText("Today?"); shot("evening"); checkTouch("evening"); tap("Done") }
 
         // 9. Restart while samples are shown, larger text, and light.
         scenario.close()

@@ -24,6 +24,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,7 +119,7 @@ class MainActivity : ComponentActivity() {
                     val eeg by recorder.state.collectAsStateWithLifecycle()
                     RecorderPage(eeg, { if (BluetoothPermissions.allGranted(this@MainActivity)) recorder.start() else bluetooth.launch(BluetoothPermissions.required()) }, recorder::stop) { vm.back(); vm.sync() }
                 }
-                UndoBar(told?.text, told?.undo?.let { { vm.undo() } }) { vm.told.value = null }
+                UndoBar(told?.text, told?.undo?.let { { vm.undo() } }, above = if (pages.isEmpty() && !evening) 64.dp else 84.dp) { vm.told.value = null }
             } }
             BackHandler(evening || pages.isNotEmpty() || room != Room.TODAY) { if (evening) vm.evening.value = false else if (pages.isNotEmpty()) { if (pages.last() == Place.Restore) vm.restoreCancel(); vm.back() } else vm.room.value = Room.TODAY }
             LaunchedEffect(told) { val t = told ?: return@LaunchedEffect; delay(if (t.undo != null) 8_000 else 4_000); if (vm.told.value === t) vm.told.value = null }
