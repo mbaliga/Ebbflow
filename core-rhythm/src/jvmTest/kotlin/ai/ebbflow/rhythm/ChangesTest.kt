@@ -13,7 +13,7 @@ class ChangesTest {
         assertEquals(Fixtures.START.plusDays(80).toString(), drop.from)
         assertTrue(drop.before in 7600.0..8400.0)
         assertTrue(drop.after in 3600.0..4400.0)
-        assertTrue(drop.sentence.startsWith("Recorded: Steps fell"))
+        assertEquals("E0", drop.grade)
     }
 
     @Test fun noiseAloneIsNotAChange() {

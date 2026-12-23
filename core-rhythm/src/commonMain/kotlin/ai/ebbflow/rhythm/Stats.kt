@@ -115,7 +115,7 @@ object Stats {
 
     /**
      * What is left of [y] once the columns of [x] have explained what they can (ordinary least squares).
-     * A column that repeats the others explains nothing more and is left out.
+     * A column that repeats the others explains nothing more and is left out. Rounding noise comes back as exact zeros.
      */
     fun residuals(y: DoubleArray, x: List<DoubleArray>): DoubleArray {
         val basis = mutableListOf<DoubleArray>()
@@ -128,7 +128,8 @@ object Stats {
         }
         val r = y.copyOf()
         repeat(2) { basis.forEach { b -> val d = dot(r, b); for (i in r.indices) r[i] -= d * b[i] } }
-        return r
+        // A signal that never varies leaves only rounding noise, and noise correlates with noise: that is nothing, not something.
+        return if (dot(r, r) <= 1e-18 * dot(y, y)) DoubleArray(r.size) else r
     }
 
     private fun dot(a: DoubleArray, b: DoubleArray): Double { var s = 0.0; for (i in a.indices) s += a[i] * b[i]; return s }

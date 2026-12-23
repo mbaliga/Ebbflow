@@ -22,6 +22,8 @@ data class Mine(
     val names: Map<String, String> = emptyMap(),
     /** Signals shown as one: the key that goes to the key that stays. */
     val merged: Map<String, String> = emptyMap(),
+    /** Things the person took off the screens and the graph. Still recorded. */
+    val hidden: Set<String> = emptySet(),
     /** Sensitive signals the person turned on ([Signals.SENSITIVE]). */
     val open: Set<String> = emptySet(),
     /** Degrees north, whole, for the length of the day. Never an exact place. */

@@ -63,13 +63,6 @@ data class GraphEdge(
     @EncodeDefault @SerialName("conditioned_on") val conditionedOn: List<String> = listOf("weekday", "drift", "carry_over"),
     @EncodeDefault val algo: String = ALGO,
 ) {
-    fun sentence(labelOf: (String) -> String): String {
-        val more = if (effect > 0) "higher" else "lower"
-        val whenB = if (lag == 0) "the same day" else "the next day"
-        return "Associated with: on days with more ${labelOf(a)}, ${labelOf(b)} was $more $whenB " +
-            "($n days, beyond what weekdays, slow drift and carry-over explain)."
-    }
-
     companion object {
         const val ALGO = "ebbflow-graph/2"
     }

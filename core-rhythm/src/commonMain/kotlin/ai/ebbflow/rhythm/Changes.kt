@@ -37,13 +37,7 @@ data class ChangeEvent(
     /** Days with a value inside the change. */
     val n: Int,
     @SerialName("grade") val grade: String = "E0",
-) {
-    val sentence: String
-        get() = "Recorded: $label ${if (direction == Direction.UP) "rose" else "fell"} from about " +
-            "${fmt(before)} to about ${fmt(after)} $unit, $from to $until."
-
-    private fun fmt(x: Double) = if (abs(x) >= 100) x.roundToLong().toString() else ((x * 10).roundToLong() / 10.0).toString()
-}
+)
 
 /**
  * Finds when signals changed.
