@@ -170,9 +170,9 @@ extension HealthReader {
     static func flow(_ v: Int) -> Double? {
         switch HKCategoryValueVaginalBleeding(rawValue: v) {
         case .some(.none): 0
-        case .light: 1
-        case .unspecified, .medium: 2
-        case .heavy: 3
+        case .light: 2
+        case .unspecified, .medium: 3
+        case .heavy: 4
         default: nil
         }
     }

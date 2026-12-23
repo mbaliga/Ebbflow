@@ -8,7 +8,6 @@ plugins {
 val engine = file("../../core-rhythm/src")
 
 kotlin {
-    jvmToolchain(17)
     jvm() // only to run the tests on any machine
     val xcf = XCFramework("EbbflowCore")
     listOf(iosArm64(), iosSimulatorArm64()).forEach {
@@ -28,6 +27,11 @@ kotlin {
         }
         jvmMain { kotlin.srcDir(engine.resolve("jvmMain/kotlin")) }
         nativeMain { kotlin.srcDir(engine.resolve("nativeMain/kotlin")) }
-        commonTest { dependencies { implementation(kotlin("test")) } }
+        commonTest {
+            // The engine's own check of what a store must do.
+            kotlin.srcDir(engine.resolve("commonTest/kotlin")).include("**/StoreContract.kt", "ai/ebbflow/ios/**")
+            dependencies { implementation(kotlin("test")) }
+        }
+        jvmTest { dependencies { implementation("org.xerial:sqlite-jdbc:3.47.1.0") } }
     }
 }
