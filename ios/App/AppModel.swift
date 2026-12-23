@@ -16,6 +16,7 @@ final class AppModel {
     private(set) var ready = false
     private(set) var started = UserDefaults.standard.bool(forKey: "started")
     private(set) var sample = false
+    private(set) var making = false
     private(set) var empty = true
     /// Goes up whenever the record changed, so an open screen asks again.
     private(set) var turn = 0
@@ -89,7 +90,7 @@ final class AppModel {
         await sync()
     }
 
-    func enterSample() async { await engine.enterSample(); begin(); await show() }
+    func enterSample() async { making = true; await engine.enterSample(); making = false; begin(); await show() }
     func leaveSample() async { await engine.leaveSample(); await show(); if healthAsked { await sync() } }
 
     // MARK: Asking and telling
@@ -105,7 +106,9 @@ final class AppModel {
         fading?.cancel(); undoable = name
         if let name {
             UIAccessibility.post(notification: .announcement, argument: name)
-            fading = Task { try? await Task.sleep(for: .seconds(8)); if !Task.isCancelled { undoable = nil } }
+            // Finding a button by ear or by switch takes longer than by eye.
+            let wait = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning ? 30 : 8
+            fading = Task { try? await Task.sleep(for: .seconds(wait)); if !Task.isCancelled { undoable = nil } }
         }
     }
 
@@ -146,10 +149,10 @@ final class AppModel {
 struct BackupState: Equatable { var on = false, folder: String?, last: Date?, problem: String? }
 
 extension Glance {
-    /// What the widgets show: the first three measures, and what can be logged with a tap.
+    /// What the widgets show: the first measures, and what can be logged with a tap.
     static func make(_ engine: Engine) async -> Glance? {
         guard let t: TodayView = await engine.ask({ $0.today(day: 0, like: -1) }), let h: HabitsView = await engine.ask({ $0.habits() }) else { return nil }
-        let rows = t.rows.filter { $0.value != nil }.prefix(3).map { r in
+        let rows = t.rows.filter { $0.value != nil }.prefix(6).map { r in
             Row(key: r.key, label: r.label, value: r.text, reading: r.tag ?? "", days: r.strip.dots.map { Double(r.strip.x($0.v)) }, today: r.strip.at.map { Double(r.strip.x($0)) },
                 box: r.strip.box.map { b in [b.low, b.q1, b.mid, b.q3, b.high].map { Double(r.strip.x($0)) } })
         }

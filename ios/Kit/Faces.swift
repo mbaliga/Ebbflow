@@ -10,6 +10,9 @@ extension Glance {
         .init(key: "steps", label: "Steps", value: "6,240", reading: "", days: [0.1, 0.3, 0.4, 0.45, 0.5, 0.6, 0.8], today: 0.5, box: [0.1, 0.3, 0.45, 0.6, 0.8]),
         .init(key: "sleep.minutes", label: "Sleep", value: "7 h 10", reading: "High", days: [0.2, 0.3, 0.35, 0.5, 0.6], today: 0.8, box: nil),
         .init(key: "hr.resting", label: "Resting heart rate", value: "58", reading: "", days: [0.3, 0.4, 0.5, 0.55], today: 0.45, box: nil),
+        .init(key: "exercise.minutes", label: "Exercise", value: "32 min", reading: "", days: [0, 0.3, 0.4, 0.6], today: 0.5, box: nil),
+        .init(key: "water.ml", label: "Water", value: "750 ml", reading: "", days: [0.2, 0.4, 0.6, 0.9], today: 0.4, box: nil),
+        .init(key: "sleep.midpoint", label: "Mid-sleep", value: "3:12", reading: "", days: [0.3, 0.45, 0.5, 0.7], today: 0.5, box: nil),
     ], quick: [.init(key: "water.ml", label: "Water", symbol: "drop", step: 250, text: "750 ml", done: true), .init(key: "reading.minutes", label: "Reading", symbol: "book", step: 15, text: "", done: false),
                .init(key: "caffeine.mg", label: "Coffee", symbol: "cup.and.saucer", step: 80, text: "80 mg", done: true), .init(key: "mindful.minutes", label: "Mindful time", symbol: "leaf", step: 10, text: "", done: false)])
 }

@@ -79,7 +79,7 @@ struct Welcome: View {
                     Text("Find your rhythm").foregroundStyle(Look.mid)
                     Spacer(minLength: 30)
                     Button { Task { await model.connectHealth() } } label: { Text("Connect Health").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).tint(Look.button)
-                    Button { Task { await model.enterSample() } } label: { Text("See a sample").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    Button { Task { await model.enterSample() } } label: { ZStack { if model.making { ProgressView() } else { Text("See a sample") } }.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(model.making)
                 }
                 .padding(Look.edge).frame(minHeight: g.size.height)
             }

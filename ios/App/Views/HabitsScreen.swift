@@ -144,7 +144,7 @@ private struct AddSheet: View {
             .navigationTitle("Add").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
-        .presentationDetents([.medium, .large])
+        .halfSheet()
     }
     private func add() { let n = name.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; Task { await model.tell(n) { $0.addHabit(label: n) }; dismiss() } }
 }
@@ -180,7 +180,7 @@ private struct HabitSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
             }
         }
-        .presentationDetents([.medium, .large])
+        .halfSheet()
         .onAppear {
             name = habit.label; goal = habit.goal ?? 0; step = habit.step; timed = habit.at != nil
             at = Calendar.current.date(bySettingHour: (habit.at ?? 1140) / 60, minute: (habit.at ?? 1140) % 60, second: 0, of: .now)!

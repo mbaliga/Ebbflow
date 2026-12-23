@@ -74,7 +74,7 @@ actor Engine {
             for t in types { try? await recent(t, record) }
             record.settle()
             await partly()
-            for t in types { try? await history(t, record) }
+            await history(types, record)
         }
         record.settle()
     }
@@ -96,18 +96,28 @@ actor Engine {
         }
     }
 
-    /// Older days, two months at a time, until a year without a reading or ten years back. It carries on next time if it is cut short.
-    private func history(_ t: HealthTypes, _ record: Desk) async throws {
-        let name = "hk.back.\(t.id)"
-        guard let text = record.note(name: name), let ms = Int64(text) else { return }
-        var until = Date(ms: ms), bare = 0
-        while until > .now.addingTimeInterval(-3650 * Self.day) && bare < 6 {
-            try Task.checkCancellation()
-            let from = start(until.addingTimeInterval(-61 * Self.day), t)
-            bare = try await read(t, from: from, until: until, record) == 0 ? bare + 1 : 0
-            until = from; record.keep(name: name, text: String(until.ms))
+    /// Older days, two months of everything at a time, until a year without a reading or ten years back.
+    /// Each two months are settled before the next, so a screen never waits long, and it carries on next time if it is cut short.
+    private func history(_ types: [HealthTypes], _ record: Desk) async {
+        struct Back { var type: HealthTypes, until: Date, bare = 0 }
+        func name(_ t: HealthTypes) -> String { "hk.back.\(t.id)" }
+        var left = types.compactMap { t in record.note(name: name(t)).flatMap { Int64($0) }.map { Back(type: t, until: Date(ms: $0)) } }
+        while !left.isEmpty, !Task.isCancelled {
+            var next: [Back] = []
+            for b in left {
+                let from = start(b.until.addingTimeInterval(-61 * Self.day), b.type)
+                // What cannot be read now is tried again another time.
+                guard let n = try? await read(b.type, from: from, until: b.until, record) else { continue }
+                next.append(Back(type: b.type, until: from, bare: n == 0 ? b.bare + 1 : 0))
+            }
+            record.settle()
+            left = next.filter { b in
+                let more = b.bare < 6 && b.until > .now.addingTimeInterval(-3650 * Self.day)
+                record.keep(name: name(b.type), text: more ? String(b.until.ms) : "done")
+                return more
+            }
+            await Task.yield()
         }
-        record.keep(name: name, text: "done")
     }
 
     /// A night belongs to one piece, so sleep is cut at noon and everything else at midnight.

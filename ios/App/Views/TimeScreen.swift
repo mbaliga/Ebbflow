@@ -75,7 +75,7 @@ private struct DayLinesView: View {
         }
         .sheet(isPresented: $choosing) {
             DatePicker("Day", selection: Binding(get: { self.day.date }, set: { self.day = $0.epochDay; choosing = false }), in: ...Date.now, displayedComponents: .date)
-                .datePickerStyle(.graphical).labelsHidden().padding().tint(Look.violet).presentationDetents([.medium, .large])
+                .datePickerStyle(.graphical).labelsHidden().padding().tint(Look.violet).halfSheet()
         }
     }
 
@@ -167,7 +167,7 @@ private struct StretchSheet: View {
             .navigationTitle("\(Clock.text(hours: piece.from)) to \(Clock.text(hours: piece.until))").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .presentationDetents([.medium, .large])
+        .halfSheet()
     }
 }
 
@@ -233,7 +233,7 @@ private struct MarkSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Add") { let k = kind, a = from.epochDay, b = max(until.epochDay, a), n = note; Task { await model.tell("Added") { $0.span(kind: k, from: a, until: b, note: n) }; dismiss() } } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .halfSheet()
     }
 }
 

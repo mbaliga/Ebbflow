@@ -149,13 +149,13 @@ struct ChangeLine: View {
             Image(systemName: c.up ? "arrow.up.right" : "arrow.down.right").font(.footnote).foregroundStyle(Look.mid).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 if showsName { Text(c.label) }
-                Text(c.text.replacingOccurrences(of: " > ", with: " → ")).font(showsName ? .subheadline : .body).foregroundStyle(showsName ? Look.mid : Look.ink)
+                Text(c.text.arrows).font(showsName ? .subheadline : .body).foregroundStyle(showsName ? Look.mid : Look.ink)
                 Text(c.dates).font(.footnote).foregroundStyle(Look.mid)
             }
             Spacer()
             Menu {
                 ForEach(KindMenu.all, id: \.id) { k in Button(k.name, systemImage: k.symbol) { Task { await model.tell(k.name) { $0.span(kind: k.id, from: c.from, until: c.until, note: "") } } } }
-            } label: { Text(c.reason ?? "Why?").font(.subheadline).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+            } label: { Group { if let r = c.reason { Label(r, systemImage: KindMenu.all.first { $0.name == r }?.symbol ?? "tag") } else { Text("Why?") } }.font(.subheadline).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
         }
         .accessibilityElement(children: .contain)
     }

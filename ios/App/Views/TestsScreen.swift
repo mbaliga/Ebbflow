@@ -10,7 +10,7 @@ struct TestCard: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(test.title) → \(test.result)")
-                Text([test.word, test.kept].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Look.mid)
+                Text([test.word, test.kept.map { $0.prefix(1).lowercased() + $0.dropFirst() }].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Look.mid)
             }
             .accessibilityElement(children: .ignore).accessibilityLabel(test.aloud)
             Plan(test: test)
@@ -81,7 +81,7 @@ struct NewTestScreen: View {
         Form {
             if let p = plan {
                 Section("Change") {
-                    TextField("No phone after 22:00", text: $change)
+                    TextField("No phone after \(Clock.text(22 * 60))", text: $change)
                     if from.isEmpty { Menu("Ideas") { ForEach(p.ideas, id: \.self) { i in Button(i.change) { take(i) } } } }
                 }
                 Section {

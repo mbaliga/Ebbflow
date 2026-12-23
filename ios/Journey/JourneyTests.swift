@@ -16,7 +16,12 @@ final class JourneyTests: XCTestCase {
     }
     private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
     private func room(_ t: String) { app.tabBars.buttons[t].tap() }
-    private func tap(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) { if e.waitForExistence(timeout: 20) { if !e.isHittable { app.swipeUp() }; e.tap() } else { XCTFail("no \(what)", file: file, line: line) } }
+    /// Presses something, scrolling down to it when it is further on.
+    private func tap(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        _ = e.waitForExistence(timeout: 20)
+        for _ in 0..<5 where !(e.exists && e.isHittable) { app.swipeUp() }
+        if e.exists { e.tap() } else { XCTFail("no \(what)", file: file, line: line) }
+    }
     private var headline: XCUIElement { app.descendants(matching: .any)["headline"] }
 
     func testSample() throws {
@@ -30,8 +35,8 @@ final class JourneyTests: XCTestCase {
         tap(app.buttons["Year"], "year"); shot("year")
         room("Habits"); shot("habits"); tap(app.descendants(matching: .any)["habit.water.ml"].firstMatch, "water"); shot("habit"); app.buttons["Cancel"].firstMatch.tap()
         app.swipeUp(); shot("habits-lower"); app.swipeUp(); shot("tests"); tap(app.buttons["New test"], "new test"); shot("new-test"); app.buttons["Cancel"].firstMatch.tap()
-        room("Graph"); shot("graph"); app.swipeUp(); shot("links")
-        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS ' and ' AND label CONTAINS ' days'")).firstMatch, "link"); shot("link"); app.swipeUp(); shot("link-lower"); back(); app.swipeDown()
+        room("Graph"); shot("graph")
+        tap(app.descendants(matching: .any)["link"].firstMatch, "link"); shot("link"); app.swipeUp(); shot("link-lower"); back(); app.swipeUp(); shot("links"); app.swipeDown()
         tap(app.buttons["Sources"], "sources"); shot("sources")
         room("Today"); app.navigationBars.buttons["Settings"].tap(); shot("settings")
         for s in ["Focus", "Devices", "Signals", "Sensitive", "Your normal", "Backup", "Export and restore", "Privacy"] {
@@ -48,8 +53,8 @@ final class JourneyTests: XCTestCase {
         let today = (Calendar.current.component(.weekday, from: .now) + 5) % 7
         let water = app.descendants(matching: .any)["habit.water.ml"].firstMatch; XCTAssert(water.waitForExistence(timeout: 90)); let before = water.label
         tap(app.buttons["log.water.ml.\(today)"], "today's cell")
-        XCTAssert(app.buttons["Undo"].waitForExistence(timeout: 10)); shot("logged"); XCTAssertNotEqual(water.label, before)
-        app.buttons["Undo"].tap(); expectation(for: NSPredicate(format: "label == %@", before), evaluatedWith: water); waitForExpectations(timeout: 10)
+        let undo = app.buttons["Undo"]; XCTAssert(undo.waitForExistence(timeout: 10)); undo.tap(); expectation(for: NSPredicate(format: "label == %@", before), evaluatedWith: water); waitForExpectations(timeout: 10)
+        app.buttons["log.water.ml.\(today)"].tap(); XCTAssert(undo.waitForExistence(timeout: 10)); shot("logged"); XCTAssertNotEqual(water.label, before)
     }
 
     /// Readings of a watch, a ring and a phone, read from the simulator's own Health.

@@ -73,7 +73,7 @@ final class HealthTests: XCTestCase {
     /// Each room on two hundred days, the first time and again. A Mac is quicker than a phone, so the bar is low.
     func testRoomsOpenQuickly() async {
         let e = Engine(); var lines: [String] = []; let clock = ContinuousClock()
-        let made = await clock.measure { await e.enterSample() }; lines.append("sample \(made)")
+        let made = await clock.measure { await e.enterSample() }; lines.append("sample \(made), \(await e.words { $0.took } ?? "")")
         for (name, read) in [("today", { $0.today(day: 0, like: -1) }), ("today again", { $0.today(day: 0, like: -1) }), ("day", { $0.day(day: 0, key: "steps") }), ("weeks", { $0.weeks() }), ("year", { $0.year(key: "steps", weekday: 0) }),
                              ("habits", { $0.habits() }), ("graph", { $0.graph() }), ("links", { $0.links() }), ("settings", { $0.settings() })] as [(String, @Sendable (Book) -> String?)] {
             let took = await clock.measure { _ = await e.words(read) }

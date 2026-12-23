@@ -69,7 +69,7 @@ struct GraphScreen: View {
     }
 
     private func list(_ l: [LinkView]) -> some View {
-        VStack(alignment: .leading, spacing: 14) { ForEach(l) { l in NavigationLink(value: Route.link(l.id)) { LinkLine(link: l) }.buttonStyle(.plain) } }.padding(.top, 6)
+        VStack(alignment: .leading, spacing: 14) { ForEach(l) { l in NavigationLink(value: Route.link(l.id)) { LinkLine(link: l) }.buttonStyle(.plain).accessibilityIdentifier("link") } }.padding(.top, 6)
     }
 }
 
@@ -157,7 +157,7 @@ struct LinkScreen: View {
             Asking(id, { $0.link(x: id.a, y: id.b, lag: Int32(id.lag)) }) { (p: LinkPicture) in
                 VStack(alignment: .leading, spacing: Look.gap) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(p.view.title).font(.title2).fontWeight(.medium)
+                        Text(p.view.title.arrows).font(.title2).fontWeight(.medium)
                         if let per = p.view.per, let e = p.view.effect { Text("\(per) → \(e)").font(.title3).monospacedDigit() }
                         if let r = p.view.range { Text(r).font(.subheadline).foregroundStyle(Look.mid).monospacedDigit() }
                     }

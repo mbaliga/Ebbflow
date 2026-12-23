@@ -77,6 +77,16 @@ struct IconButton: View {
     }
 }
 
+extension String {
+    /// The engine writes its arrows in plain letters.
+    var arrows: String { replacingOccurrences(of: " > ", with: " → ") }
+}
+
+extension View {
+    /// Under a half sheet the screen behind would show through the words.
+    func halfSheet(_ detents: Set<PresentationDetent> = [.medium, .large]) -> some View { presentationDetents(detents).presentationBackground(Color(uiColor: .systemGroupedBackground)) }
+}
+
 /// How sure: four rungs, filled as far as a link has climbed.
 struct Rungs: View {
     let step: Step
@@ -94,7 +104,7 @@ struct LinkLine: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(link.title)
+                Text(link.title.arrows).fixedSize(horizontal: false, vertical: true)
                 Text(link.word).font(.footnote).foregroundStyle(Look.mid)
             }
             Spacer(minLength: 8)

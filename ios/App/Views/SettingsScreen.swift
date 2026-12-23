@@ -21,7 +21,7 @@ struct SettingsScreen: View {
                 NavigationLink(value: Route.backup) { LabeledContent { Text(model.backup.on ? "On" : "Off") } label: { Label("Backup", systemImage: "lock.doc") } }
                 row("Export and restore", "square.and.arrow.up.on.square", .move)
                 row("Privacy", "hand.raised", .privacy)
-                if !model.sample { Button { Task { await model.enterSample() } } label: { Label("Sample", systemImage: "theatermasks") } }
+                if !model.sample { Button { Task { await model.enterSample() } } label: { HStack { Label("Sample", systemImage: "theatermasks"); if model.making { Spacer(); ProgressView() } } }.disabled(model.making) }
             }
             Section { Button("Delete everything", systemImage: "trash", role: .destructive) { deleting = true }.foregroundStyle(.red) } footer: {
                 Text("Not a medical device.\nEbbflow \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
@@ -49,7 +49,7 @@ private struct DeleteSheet: View {
             Button(role: .destructive) { Task { await model.deleteEverything(); dismiss() } } label: { Text("Delete").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large)
             Button("Cancel") { dismiss() }.frame(maxWidth: .infinity, minHeight: 44)
         }
-        .padding(24).presentationDetents([.medium, .large])
+        .padding(24).halfSheet()
     }
 }
 
@@ -255,7 +255,7 @@ struct BackupScreen: View {
                     ToolbarItem(placement: .confirmationAction) { Button("Start") { let f = folder, p = one; clear(); if let f { Task { problem = await model.startBackup(f, p) } } }.disabled(one.count < 10 || one != two) }
                 }
             }
-            .presentationDetents([.medium])
+            .halfSheet([.medium])
         }
     }
     private func clear() { one = ""; two = ""; folder = nil }

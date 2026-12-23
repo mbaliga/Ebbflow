@@ -50,6 +50,9 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
     private var held: Pair<String, Analysis>? = null
     private var back: (() -> Unit)? = null
 
+    /** How long the made-up days took, for the tests. */
+    var took = ""; private set
+
     private fun ms() = clock().toEpochMilliseconds()
     private fun a(): Analysis {
         val hour = localTime(ms(), zone()).let { "${it.date} ${it.hour}" }
@@ -59,9 +62,10 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
     private fun touched() { held = null }
 
     internal fun fill() {
-        val s = SampleRecord.generate(200, ledger.today(), zone(), until = ms())
+        val a = ms(); val s = SampleRecord.generate(200, ledger.today(), zone(), until = a); val b = ms()
         // An iPhone shows no app what the phone itself was used for, so the made-up person has none of it here.
-        ledger.mine = s.mine; ledger.add(s.observations.filter { o -> FOREIGN.none { o.key.startsWith(it) } }, s.labels); ledger.settleChanged()
+        ledger.mine = s.mine; ledger.add(s.observations.filter { o -> FOREIGN.none { o.key.startsWith(it) } }, s.labels); val c = ms(); ledger.settleChanged()
+        took = "made in ${b - a} ms, kept in ${c - b}, settled in ${ms() - c}"
     }
 
     // Coming in.
@@ -305,7 +309,7 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
         fun open(path: String, version: String): Desk = of(SqlStore(sqlAt(path)), false, version)
 
         /** Made-up days to look around in. Kept in memory only. */
-        fun sample(): Desk = of(MemoryStore(), true).also { it.fill() }
+        fun sample(): Desk = of(SqlStore(sqlAt(":memory:")), true).also { it.fill() }
 
         /** The clock's style, once at the start. */
         fun clock24(on: Boolean) { Say.h24 = on }
