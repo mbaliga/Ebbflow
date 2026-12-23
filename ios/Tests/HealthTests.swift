@@ -1,4 +1,6 @@
 import HealthKit
+import SwiftUI
+import WidgetKit
 import XCTest
 @testable import Ebbflow
 
@@ -78,6 +80,22 @@ final class HealthTests: XCTestCase {
             lines.append("\(name) \(took)"); XCTAssertLessThan(took, .seconds(5), name)
         }
         let a = XCTAttachment(string: lines.joined(separator: "\n")); a.name = "timing"; a.lifetime = .keepAlways; add(a)
+    }
+
+    /// The widgets' faces, drawn as pictures.
+    @MainActor func testWidgetFaces() {
+        let sizes: [(WidgetFamily, CGSize, String)] = [(.systemSmall, CGSize(width: 126, height: 126), "small"), (.systemMedium, CGSize(width: 306, height: 126), "medium"), (.systemLarge, CGSize(width: 306, height: 322), "large")]
+        for scheme in [ColorScheme.light, .dark] {
+            for (family, size, name) in sizes {
+                func draw(_ v: some View, _ what: String) {
+                    let r = ImageRenderer(content: v.frame(width: size.width, height: size.height).padding(16).background(Look.ground).environment(\.colorScheme, scheme)); r.scale = 3
+                    guard let i = r.uiImage else { return XCTFail(what) }
+                    let a = XCTAttachment(image: i); a.name = "\(what)-\(name)-\(scheme == .dark ? "dark" : "light")"; a.lifetime = .keepAlways; add(a)
+                }
+                draw(TodayFace(glance: .example, family: family), "today")
+                if family != .systemLarge { draw(LogFace(quick: Glance.example.quick, family: family), "log") }
+            }
+        }
     }
 
     func testDaysCrossToTheEngineAndBack() { for back in [0, 1, 40, 400] { let d = Calendar.current.startOfDay(for: .now.addingTimeInterval(Double(-back) * 86_400)); XCTAssertEqual(d.epochDay.date, d) } }
