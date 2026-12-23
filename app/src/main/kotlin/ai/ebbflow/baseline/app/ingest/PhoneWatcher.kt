@@ -57,7 +57,7 @@ class PhoneWatcher(context: Context, params: WorkerParameters) : CoroutineWorker
             return StateLook(System.currentTimeMillis(), sound, dnd, (night == Configuration.UI_MODE_NIGHT_YES).takeIf { night != Configuration.UI_MODE_NIGHT_UNDEFINED }, seen)
         }
 
-        suspend fun note(context: Context, seen: Boolean = false) {
+        fun note(context: Context, seen: Boolean = false) {
             val l = look(context, seen)
             AppDatabase.get(context).rhythmDao().addLook(LookRow(l.atMs, l.sound.name, l.doNotDisturb, l.dark, l.seen))
         }

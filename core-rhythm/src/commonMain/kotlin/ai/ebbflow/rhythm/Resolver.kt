@@ -22,17 +22,12 @@ enum class Certainty {
 
 /** The ways a value is settled. Each kind of signal has one. */
 @Serializable
-enum class Rule(val title: String, val says: String) {
-    @SerialName("time_slices") TIME_SLICES("Time slices",
-        "The day is cut where devices start and stop. Each stretch is counted by one device and stretches are never added on top of each other."),
-    @SerialName("one_sensor") ONE_SENSOR("One sensor at a time",
-        "Each stretch comes from one sensor. Another one steps in only when the first has been silent for half an hour."),
-    @SerialName("whole_night") WHOLE_NIGHT("Whole night",
-        "A night is told by one device. A second one adds only the hours after the first had stopped."),
-    @SerialName("whole_workout") WHOLE_WORKOUT("Whole workout",
-        "Recordings that overlap are one workout, told by one device."),
-    @SerialName("whole_day") WHOLE_DAY("One device a day",
-        "The day's value comes from one device."),
+enum class Rule {
+    @SerialName("time_slices") TIME_SLICES,
+    @SerialName("one_sensor") ONE_SENSOR,
+    @SerialName("whole_night") WHOLE_NIGHT,
+    @SerialName("whole_workout") WHOLE_WORKOUT,
+    @SerialName("whole_day") WHOLE_DAY,
 }
 
 /**
@@ -87,25 +82,6 @@ data class Resolved(
 
     /** The device that told most of the day. */
     val leadDevice: String? get() = parts.groupBy { it.device }.maxByOrNull { (_, p) -> p.sumOf { it.minutes } + p.sumOf { it.value } * 1e-9 }?.key
-
-    /** Why the day has this value, in plain sentences. [name] turns a device id into words. */
-    fun explain(name: (String) -> String, format: (Double) -> String): List<String> = buildList {
-        val byDevice = parts.groupBy { it.device }.mapValues { (_, p) -> p.sumOf { it.value } }.entries.sortedByDescending { it.value }
-        val whole = Signals.kindOf(key).rollup == DailyRollup.SUM && byDevice.size > 1
-        if (byDevice.size == 1) add("From ${name(byDevice.first().key)}.")
-        else if (whole) add(byDevice.joinToString(", ", postfix = ".") { (d, v) -> "${format(v)} from ${name(d)}" }.replaceFirstChar(Char::uppercase))
-        else add("From ${byDevice.joinToString(" and ") { name(it.key) }}, one at a time.")
-        others.filter { it.copy }.forEach { add("${name(it.device).replaceFirstChar(Char::uppercase)} arrived a second time through another app and was left out.") }
-        others.filter { !it.copy }.forEach {
-            add("In the same time, ${name(it.device)} had ${format(it.theirs)} where ${format(it.ours)} was used." + if (overlap == Overlap.AVERAGE) "" else " It was not added.")
-        }
-        if (parts.any { it.estimated }) add("Part of this is worked out from a longer total.")
-        stretches.groupBy { it.device }.forEach { (d, s) ->
-            s.map { it.why }.distinct().filter { it != Why.ONLY_ONE }.forEach { add("${name(d).replaceFirstChar(Char::uppercase)} led because ${it.says}.") }
-        }
-        if (overlap == Overlap.AVERAGE && others.any { !it.copy }) add("Where they overlap, the value is their average, as you asked.")
-        if (clocks) add("Two devices counted about the same at different times, so one clock may be wrong.")
-    }
 }
 
 /**
@@ -456,7 +432,7 @@ class Resolver(private val order: SourceOrder) {
 
     companion object {
         /** Written into every settled value. A new rule gets a new number, and the days are worked out again. */
-        const val ALGO = "resolve/1"
+        const val ALGO = "resolve/2"
         const val SRC = "ebbflow:resolve"
         private const val MINUTE = 60_000.0
         private const val DAY_MIN = 1440.0

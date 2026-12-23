@@ -46,4 +46,11 @@ class HonestLinksTest {
         }
         assertTrue("found in $found of $people", found >= 70)
     }
+
+    @Test fun signalsThatNeverVaryAreNotLinked() {
+        val flat = mapOf("phone.dark.minutes" to DoubleArray(days) { 720.0 }, "sleep.awake.minutes" to DoubleArray(days) { 20.0 },
+            // The same every week, so nothing is left once the weekday is taken out.
+            "runout.listening.minutes" to DoubleArray(days) { if (it % 7 < 5) 60.0 else 10.0 }, "steps" to DoubleArray(days) { if (it % 7 < 5) 4000.0 else 9000.0 })
+        assertTrue(graph(flat).edges.toString(), graph(flat).edges.isEmpty())
+    }
 }

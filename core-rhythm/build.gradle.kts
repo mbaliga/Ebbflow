@@ -18,7 +18,8 @@ kotlin {
             api(libs.kotlinx.serialization.json)
             api(libs.kotlinx.datetime)
         }
-        commonTest.dependencies { implementation(kotlin("test")) }
+        // What any store has to do, in a folder of its own so the Android app can check Room against it too.
+        commonTest { kotlin.srcDir("src/storeContract/kotlin"); dependencies { implementation(kotlin("test")) } }
         jvmTest.dependencies { implementation(libs.junit) }
     }
 }

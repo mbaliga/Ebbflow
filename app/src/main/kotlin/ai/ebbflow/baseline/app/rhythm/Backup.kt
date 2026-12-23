@@ -1,7 +1,10 @@
 package ai.ebbflow.baseline.app.rhythm
 
 import ai.ebbflow.rhythm.Age
-import ai.ebbflow.rhythm.RepoImport
+import ai.ebbflow.rhythm.Ledger
+import ai.ebbflow.rhythm.asByteSource
+import ai.ebbflow.rhythm.decrypt
+import ai.ebbflow.rhythm.encrypt
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -65,7 +68,7 @@ class Backup(private val context: Context) {
             val pass = String(unwrap(prefs.getString(K_PASS, null) ?: error("no passphrase"))).toCharArray()
             Age.encrypt(local.outputStream().buffered(), pass).use { RhythmRepository.get(context).writeRecord(it) }
             // A backup that was never opened is a hope. Open it the way a restore would before it counts.
-            Age.decrypt(local.inputStream().buffered(), pass).use { RepoImport().read(it) }
+            Age.decrypt(local.inputStream().buffered(), pass).use { Ledger.check(it.asByteSource()) }
             pass.fill(' ')
             val tree = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
             val file = DocumentsContract.createDocument(context.contentResolver, tree, "application/octet-stream", "$PREFIX${LocalDate.now()}-${System.currentTimeMillis() / 1000 % 100_000}$SUFFIX")
@@ -75,7 +78,7 @@ class Backup(private val context: Context) {
         }.onSuccess { prefs.edit().putLong(K_LAST, System.currentTimeMillis()).remove(K_PROBLEM).apply() }
             .onFailure {
                 Log.w(TAG, "Backup not written: ${it.javaClass.simpleName}: ${it.message}")
-                prefs.edit().putString(K_PROBLEM, "The last backup was not written. Check that the folder is still there.").apply()
+                prefs.edit().putString(K_PROBLEM, "Not written. Is the folder still there?").apply()
             }.also { local.delete() }.isSuccess
     }
 
@@ -91,7 +94,7 @@ class Backup(private val context: Context) {
         }
     }
 
-    private fun name(folder: Uri): String = DocumentsContract.getTreeDocumentId(folder).substringAfterLast(':').ifBlank { "the top folder" }
+    private fun name(folder: Uri): String = DocumentsContract.getTreeDocumentId(folder).substringAfterLast(':').ifBlank { "Top folder" }
 
     // The passphrase is needed again each day, so it is kept, wrapped by a key that never leaves this phone's keystore.
 

@@ -24,7 +24,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 100 + runNumber
-        versionName = "0.3.0-beta"
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -41,7 +41,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -62,6 +63,8 @@ android {
     buildFeatures {
         compose = true
     }
+
+    sourceSets["androidTest"].java.srcDir("../core-rhythm/src/storeContract/kotlin")
 
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -107,5 +110,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.uiautomator)
     androidTestImplementation(libs.junit)
+    androidTestImplementation(kotlin("test"))
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

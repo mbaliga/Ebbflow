@@ -3,246 +3,134 @@ package ai.ebbflow.baseline.app.ui
 import ai.ebbflow.baseline.app.bluetooth.BluetoothPermissions
 import ai.ebbflow.baseline.app.ingest.HealthConnectSource
 import ai.ebbflow.baseline.app.rhythm.SourceIds
+import ai.ebbflow.baseline.app.ui.kit.UndoBar
+import ai.ebbflow.baseline.app.ui.rooms.Shell
 import ai.ebbflow.baseline.app.ui.theme.EbbflowTheme
+import ai.ebbflow.rhythm.Analysis
+import ai.ebbflow.rhythm.Habit
+import ai.ebbflow.rhythm.Mine
+import ai.ebbflow.rhythm.SourceRules
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.asystemofcells.hyle.cells.HyleBanner
-import com.asystemofcells.hyle.cells.HyleBannerAction
-import com.asystemofcells.hyle.cells.HyleBannerTone
-import com.asystemofcells.hyle.cells.HyleButtonTone
-import com.asystemofcells.hyle.cells.HyleConfirmAction
-import com.asystemofcells.hyle.cells.HyleConfirmContent
-import com.asystemofcells.hyle.cells.HyleConfirmSpec
-import com.asystemofcells.hyle.cells.HyleMark
-import com.asystemofcells.hyle.cells.HyleStatusRole
-import com.asystemofcells.hyle.cells.HyleStatusSpec
-import com.asystemofcells.hyle.cells.HyleStatuses
-import com.asystemofcells.hyle.cells.HyleTabBar
-import com.asystemofcells.hyle.cells.HyleTabSpec
-import com.asystemofcells.hyle.theme.LocalHyleColors
-import java.time.LocalDate
+import kotlinx.coroutines.delay
+import kotlinx.datetime.LocalDate
+import java.time.LocalDate as Day
 
-/** Single-activity host: five rooms (Rhythm, Changes, Constellation, Normal, Sources) and the EEG recorder. */
+/** The one window: it holds Android's questions and pickers, and hands everything else to the screens. */
 class MainActivity : ComponentActivity() {
+    private val vm: EbbflowViewModel by viewModels()
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); follow(intent) }
+
+    /** Where a reminder, the widget or the tile leads. */
+    private fun follow(intent: Intent?) {
+        val to = intent?.getStringExtra(OPEN) ?: return; intent.removeExtra(OPEN)
+        when { to == EVENING -> { vm.home(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) } }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        follow(intent)
         setContent {
-            val vm: RhythmViewModel = viewModel()
-            val eegVm: StreamViewModel = viewModel()
-            val state by vm.state.collectAsStateWithLifecycle()
-            val message by vm.message.collectAsStateWithLifecycle()
-            var tab by rememberSaveable { mutableIntStateOf(0) }
-            // The day across time (epoch day and signal), or one signal, opened over the rooms.
-            var openDay by rememberSaveable { mutableStateOf<Long?>(null) }
-            var openDayKey by rememberSaveable { mutableStateOf<String?>(null) }
-            var openSignal by rememberSaveable { mutableStateOf<String?>(null) }
-            var recorder by rememberSaveable { mutableStateOf(false) }
-            // A withdrawal waiting for the person's yes: source id to its name.
-            var withdrawing by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+            val recorder: StreamViewModel = viewModel()
+            val s by vm.scene.collectAsStateWithLifecycle(); val room by vm.room.collectAsStateWithLifecycle(); val pages by vm.pages.collectAsStateWithLifecycle(); val evening by vm.evening.collectAsStateWithLifecycle(); val told by vm.told.collectAsStateWithLifecycle()
+            var pass by remember { mutableStateOf<String?>(null) }; var asked by rememberSaveable { mutableStateOf(false) }
 
-            LifecycleResumeEffect(Unit) {
-                vm.refreshSources()
-                onPauseOrDispose { }
-            }
+            LifecycleResumeEffect(Unit) { vm.refresh(); onPauseOrDispose { } }
 
-            val healthPermissions = rememberLauncherForActivityResult(
-                PermissionController.createRequestPermissionResultContract(),
-            ) { vm.sync() }
-            val exportZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-                if (uri != null) vm.export(uri)
-            }
-            val saveBaseline = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-                if (uri != null) vm.saveBaseline(uri)
-            }
-            val feedPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-                vm.sync()
-            }
-            val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-                if (grants.values.all { it }) eegVm.start()
-            }
+            val health = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { vm.sync() }
+            val feed = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.sync() }
+            val notes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (!yes) vm.say("Reminders are off in Android") }
+            val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> if (g.values.all { it }) recorder.start() }
+            val usage = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.sync() }
+            val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(vm::export) }
+            val normal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::saveNormal) }
+            val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) { if (vm.pages.value.lastOrNull() != Place.Restore) vm.go(Place.Restore); vm.restoreFrom(u) } }
+            val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u -> val p = pass; pass = null; if (u != null && p != null) vm.backupStart(u, p) }
 
-            EbbflowTheme {
-                val c = LocalHyleColors.current
-                Box(Modifier.fillMaxSize().background(c.ink).safeDrawingPadding()) { Column(Modifier.fillMaxSize()) {
-                    if (state.sample && !recorder) {
-                        HyleBanner(
-                            tone = HyleBannerTone.WARNING,
-                            status = HyleStatusSpec(HyleMark.MODIFIED_TILDE, "SAMPLE DATA", "SAMPLE", HyleStatusRole.WARNING, "sample data"),
-                            body = "Made-up data, to explore Ebbflow. Your own record is kept apart and is not shown.",
-                            actions = listOf(HyleBannerAction("Leave sample data", { vm.leaveSample() })),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                    message?.let { line ->
-                        HyleBanner(
-                            tone = HyleBannerTone.NEUTRAL,
-                            status = HyleStatuses.DONE,
-                            body = line,
-                            actions = listOf(HyleBannerAction("OK", { vm.messageShown() })),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (recorder) {
-                        BackHandler { recorder = false; vm.sync() }
-                        val eeg by eegVm.state.collectAsStateWithLifecycle()
-                        val recent by eegVm.recent.collectAsStateWithLifecycle()
-                        StreamScreen(
-                            state = eeg,
-                            persistedCount = recent.size,
-                            onStart = {
-                                if (BluetoothPermissions.allGranted(this@MainActivity)) eegVm.start()
-                                else bluetooth.launch(BluetoothPermissions.required())
-                            },
-                            onStop = eegVm::stop,
-                            onBack = { recorder = false; vm.sync() },
-                        )
-                    } else if (openSignal != null) {
-                        BackHandler { openSignal = null }
-                        SignalScreen(state, vm.repo, openSignal!!, onBack = { openSignal = null },
-                            onDay = { d -> openDayKey = openSignal; openDay = d.toEpochDay(); openSignal = null }, onKeep = { vm.setRules(it) })
-                    } else if (openDay != null) {
-                        BackHandler { openDay = null }
-                        DayScreen(state, vm.repo, LocalDate.ofEpochDay(openDay!!), openDayKey, onBack = { openDay = null }, onSignal = { openSignal = it })
-                    } else Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            when (tab) {
-                                0 -> RhythmScreen(state, onOpenSources = { tab = 4 }, onSample = { vm.enterSample() },
-                                    onDay = { openDayKey = null; openDay = LocalDate.now().toEpochDay() }, onSignal = { openSignal = it })
-                                1 -> ChangesScreen(state)
-                                2 -> GraphScreen(state, onDay = { k -> openDayKey = k; openDay = LocalDate.now().minusDays(1).toEpochDay() }, onSignal = { openSignal = it })
-                                3 -> NormalScreen(state, onSelect = vm::select, onSaveBaseline = {
-                                    saveBaseline.launch("baseline-${state.baselineHistory.firstOrNull()?.window?.until ?: LocalDate.now()}.json")
-                                })
-                                else -> SourcesScreen(state, SourceActions(
-                                    connectHealth = { healthPermissions.launch(HealthConnectSource.PERMISSIONS) },
-                                    installHealth = {
-                                        runCatching {
-                                            startActivity(Intent(Intent.ACTION_VIEW,
-                                                Uri.parse("market://details?id=com.google.android.apps.healthdata")))
-                                        }
-                                    },
-                                    openUsage = { runCatching { startActivity(vm.repo.usageSource.settingsIntent()) } },
-                                    openEeg = { recorder = true },
-                                    askHealth = { p -> healthPermissions.launch(setOf(p)) },
-                                    watchPhone = { vm.watchPhone() },
-                                    setRules = { vm.setRules(it) },
-                                    allowFeed = { pkg -> feedPermission.launch(vm.repo.feedSource.permissionFor(pkg)) },
-                                    withdraw = { id, title -> withdrawing = id to title },
-                                    reconnect = { vm.reconnect(it) },
-                                    sync = { vm.sync() },
-                                    export = { exportZip.launch("ebbflow-${LocalDate.now()}.repo.zip") },
-                                    sample = { vm.enterSample(); tab = 0 },
-                                    privacy = { startActivity(Intent(this@MainActivity, PrivacyActivity::class.java)) },
-                                )) {
-                                    val backup by vm.backup.collectAsStateWithLifecycle()
-                                    val writing by vm.writing.collectAsStateWithLifecycle()
-                                    BackupPanel(backup, writing, state.sample, vm.backupActions)
-                                }
-                            }
-                        }
-                        HyleTabBar(tabs = TABS, selected = tab, onSelect = { tab = it }, position = "BOTTOM")
-                    }
-                    }
-                } }
-                val restoring by vm.restoring.collectAsStateWithLifecycle()
-                restoring?.let { RestoreDialog(it, vm.backupActions) }
-                withdrawing?.let { (id, title) ->
-                    val n = state.sources.counts[id] ?: 0L
-                    // Hyle's confirmation, on an opaque surface in a real dialog window: the glass scrim of
-                    // HyleConfirmDialog let the screen behind show through the text on the emulator.
-                    Dialog(onDismissRequest = { withdrawing = null }) {
-                    Box(Modifier.background(c.raised, RoundedCornerShape(12.dp)).padding(4.dp)) {
-                    HyleConfirmContent(
-                        spec = HyleConfirmSpec(
-                            title = "Withdraw what $title recorded?",
-                            body = "Its readings leave your rhythm, your normal, the changes and the graph, and Ebbflow stops reading it. " +
-                                "Your exported record still lists them as withdrawn, so the history stays honest.",
-                            safe = HyleConfirmAction("Keep them"),
-                            risky = HyleConfirmAction("Withdraw ${plural(n, "reading")}"),
-                            riskyTone = HyleButtonTone.DANGER_OUTLINE,
-                            facts = listOf(
-                                "You can connect it again later; what is withdrawn now stays withdrawn.",
-                                if (id == SourceIds.HEALTH) "Health Connect keeps its own copy. Change what it shares in Health Connect." else if (id == SourceIds.PHONE) "Ebbflow stops noting them until you start it again." else
-                                    "The app keeps its own data. This only changes Ebbflow's record.",
-                            ),
-                        ),
-                        onSafe = { withdrawing = null },
-                        onNeutral = { withdrawing = null },
-                        onRisky = { vm.withdraw(id); withdrawing = null },
-                    )
-                    }
+            val act = remember { object : Acts {
+                override fun go(to: Place) = vm.go(to)
+                override fun back() = vm.back()
+                override fun start() = vm.start()
+                override fun samples(on: Boolean) = vm.samples(on)
+                override fun refresh() = vm.refresh()
+                override fun stop(id: String) = vm.stop(id)
+                override fun allow(id: String) {
+                    val src = vm.repo.state.value.sources
+                    if (id in src.off) { vm.reconnect(id); if (id != SourceIds.HEALTH || src.health.isNotEmpty()) return }
+                    when {
+                        id == SourceIds.HEALTH && src.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> view("market://details?id=com.google.android.apps.healthdata")
+                        id == SourceIds.HEALTH -> health.launch(HealthConnectSource.PERMISSIONS)
+                        id == SourceIds.USAGE -> runCatching { usage.launch(vm.repo.usageSource.settingsIntent()) }.onFailure { runCatching { usage.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
+                        id == SourceIds.PHONE -> vm.watchPhone()
+                        id == EbbflowViewModel.MORE -> health.launch(vm.repo.healthSource.offered())
+                        id == EbbflowViewModel.HISTORY -> health.launch(setOf(HealthConnectSource.HISTORY))
+                        id == EbbflowViewModel.CLOSED -> health.launch(setOf(HealthConnectSource.IN_BACKGROUND))
+                        id.startsWith("feed:") -> feed.launch(vm.repo.feedSource.permissionFor(id.removePrefix("feed:")))
+                        else -> HealthConnectSource.SENSITIVE[id]?.takeIf { src.healthConnect == HealthConnectSource.Status.AVAILABLE }?.let { health.launch(setOf(it)) }
                     }
                 }
-            }
+                override fun change(say: String?, by: (Mine) -> Mine) = vm.change(say, by)
+                override fun log(h: Habit, day: LocalDate, value: Double?) = vm.log(h, day, value)
+                override fun unlog(h: Habit, day: LocalDate) = vm.unlog(h, day)
+                override fun rules(r: SourceRules) = vm.rules(r)
+                override fun select(key: String, on: Boolean) = vm.select(key, on)
+                override suspend fun lines(day: LocalDate, key: String?) = vm.repo.lines(day, key)
+                override suspend fun graph(a: Analysis) = vm.repo.graph(a)
+                override suspend fun preview(r: SourceRules) = vm.repo.preview(r)
+                override fun export() = if (vm.repo.sampleMode) vm.say("Samples are never saved") else export.launch("ebbflow-${Day.now()}.repo.zip")
+                override fun saveNormal() = normal.launch("baseline-${Day.now()}.json")
+                override fun backupStart(passphrase: String) { pass = passphrase; folder.launch(null) }
+                override fun backupNow() = vm.backupNow()
+                override fun backupStop() = vm.backupStop()
+                override fun restorePick() = restore.launch(arrayOf("*/*"))
+                override fun restoreUnlock(passphrase: String) = vm.restoreUnlock(passphrase)
+                override fun restoreGo() = vm.restoreGo()
+                override fun restoreCancel() = vm.restoreCancel()
+                override fun remind() { if (Build.VERSION.SDK_INT >= 33 && !vm.scene.value.reminders) { if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) else { asked = true; notes.launch(Manifest.permission.POST_NOTIFICATIONS) } } }
+                override fun deleteAll() = vm.deleteAll()
+            } }
+
+            EbbflowTheme { Ground {
+                Shell(s, act, room, { vm.room.value = it }, pages.lastOrNull(), evening, { vm.evening.value = false }) {
+                    val eeg by recorder.state.collectAsStateWithLifecycle()
+                    RecorderPage(eeg, { if (BluetoothPermissions.allGranted(this@MainActivity)) recorder.start() else bluetooth.launch(BluetoothPermissions.required()) }, recorder::stop) { vm.back(); vm.sync() }
+                }
+                UndoBar(told?.text, told?.undo?.let { { vm.undo() } }) { vm.told.value = null }
+            } }
+            BackHandler(evening || pages.isNotEmpty() || room != Room.TODAY) { if (evening) vm.evening.value = false else if (pages.isNotEmpty()) { if (pages.last() == Place.Restore) vm.restoreCancel(); vm.back() } else vm.room.value = Room.TODAY }
+            LaunchedEffect(told) { val t = told ?: return@LaunchedEffect; delay(if (t.undo != null) 8_000 else 4_000); if (vm.told.value === t) vm.told.value = null }
         }
     }
 
-    private companion object {
-        val TABS = listOf(
-            HyleTabSpec("Rhythm") { tint ->
-                val p = Path().apply {
-                    moveTo(0f, size.height / 2)
-                    cubicTo(size.width * 0.25f, 0f, size.width * 0.25f, size.height, size.width / 2, size.height / 2)
-                    cubicTo(size.width * 0.75f, 0f, size.width * 0.75f, size.height, size.width, size.height / 2)
-                }
-                drawPath(p, tint, style = Stroke(2f))
-            },
-            HyleTabSpec("Changes") { tint ->
-                val p = Path().apply {
-                    moveTo(0f, size.height * 0.75f); lineTo(size.width * 0.5f, size.height * 0.75f)
-                    lineTo(size.width * 0.5f, size.height * 0.25f); lineTo(size.width, size.height * 0.25f)
-                }
-                drawPath(p, tint, style = Stroke(2f))
-            },
-            HyleTabSpec("Graph") { tint ->
-                val a = Offset(size.width * 0.2f, size.height * 0.7f)
-                val b = Offset(size.width * 0.5f, size.height * 0.2f)
-                val d = Offset(size.width * 0.8f, size.height * 0.65f)
-                drawLine(tint, a, b, 1.5f); drawLine(tint, b, d, 1.5f); drawLine(tint, a, d, 1.5f)
-                listOf(a, b, d).forEach { drawCircle(tint, size.minDimension * 0.12f, it) }
-            },
-            HyleTabSpec("Normal") { tint ->
-                drawRect(tint.copy(alpha = 0.4f), topLeft = Offset(0f, size.height * 0.3f),
-                    size = androidx.compose.ui.geometry.Size(size.width, size.height * 0.4f))
-                drawLine(tint, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 2f)
-            },
-            HyleTabSpec("Sources") { tint ->
-                drawCircle(tint, size.minDimension * 0.4f, center, style = Stroke(2f))
-                drawCircle(tint, size.minDimension * 0.12f, center)
-            },
-        )
+    private fun view(to: String) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(to))) } }
+
+    companion object {
+        const val OPEN = "open"
+        const val EVENING = "evening"
+        const val TODAY = "today"
+        const val TEST = "test:"
     }
 }

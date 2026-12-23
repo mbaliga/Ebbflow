@@ -50,6 +50,7 @@ data class SleepSession(val span: Span, val ref: SourceRef, val zone: String, va
  */
 object Nights {
     private const val MINUTE = 60_000.0
+    private val STAGED = setOf(SleepStage.LIGHT, SleepStage.DEEP, SleepStage.REM)
     private const val JOIN_GAP_MS = 60L * 60_000
     private const val CARRY_ON_MS = 60L * 60_000
     private const val NAP_MAX_MS = 3L * 3_600_000
@@ -61,7 +62,7 @@ object Nights {
 
     data class Sleep(
         val span: Span, val ref: SourceRef, val zone: String,
-        val asleepMin: Double, val awakeMin: Double, val deepMin: Double, val remMin: Double, val hasStages: Boolean,
+        val asleepMin: Double, val awakeMin: Double, val deepMin: Double, val remMin: Double, val hasStages: Boolean, val hasAwake: Boolean = hasStages,
         /** Who told which part. Nearly always one device; two when the first stopped partway. */
         val told: List<SleepSession> = emptyList(),
         /** The same sleep as the devices that were not chosen have it. */
@@ -125,7 +126,9 @@ object Nights {
         val awake = of(SleepStage.AWAKE)
         val main = rows.maxBy { it.span.length }
         return Sleep(whole, main.ref, main.zone, inBed.sumOf { it.length } / MINUTE - awake, awake + gaps,
-            of(SleepStage.DEEP), of(SleepStage.REM), rows.any { it.stages.isNotEmpty() })
+            of(SleepStage.DEEP), of(SleepStage.REM),
+            // A watch that only knows asleep from awake says nothing about deep sleep: unknown, not none.
+            hasStages = rows.any { r -> r.stages.any { it.second in STAGED } }, hasAwake = rows.any { r -> r.stages.any { it.second == SleepStage.AWAKE || it.second in STAGED } })
     }
 
     /** What one day's [sleeps] come to: the night's length, timing and stages, and naps. */
@@ -145,7 +148,7 @@ object Nights {
         "sleep.midpoint" -> ((s.span.start + s.span.end) / 2 - s.wakeDay.startMs(Zones.of(s.zone))) / MINUTE
         "sleep.deep.minutes" -> s.deepMin.takeIf { s.hasStages }
         "sleep.rem.minutes" -> s.remMin.takeIf { s.hasStages }
-        "sleep.awake.minutes" -> s.awakeMin.takeIf { s.hasStages }
+        "sleep.awake.minutes" -> s.awakeMin.takeIf { s.hasAwake }
         else -> null
     }
 
