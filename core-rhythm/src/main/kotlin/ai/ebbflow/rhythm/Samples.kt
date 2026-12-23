@@ -14,6 +14,9 @@ import kotlin.random.Random
  * never pass for a real one. The app keeps samples in a separate database file as well, so they never sit
  * next to the person's own record.
  *
+ * It comes from a made-up watch, ring and phone that overlap, so the settling of sources can be seen: the
+ * phone counts the same walks as the watch, the watch is off some middays, and the ring has the nights.
+ *
  * The record has structure to find: weekends are more active, a short night is followed by a higher
  * resting heart rate, late phone use comes before a later, shorter night, and in the last nine days a
  * practice habit starts while phone use falls (so the Changes view has something to show).
@@ -22,6 +25,11 @@ object SampleRecord {
     const val SRC = "sample:ebbflow"
     const val DEVICE = "sample"
     const val ALGO = "ebbflow-sample/1"
+
+    private val WATCH = SourceRef("sample.watch.app", "Sample watch", DeviceKind.WATCH)
+    private val RING = SourceRef("sample.ring.app", "Sample ring", DeviceKind.RING)
+    private val PHONE = SourceRef("sample.phone", "Sample phone", DeviceKind.PHONE)
+    private val OWN = SourceRef(PhoneStates.OWN, null, DeviceKind.PHONE)
 
     data class Result(val observations: List<Observation>, val labels: Map<String, String>)
 
@@ -51,6 +59,8 @@ object SampleRecord {
             day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
         fun obs(key: String, unit: String, res: Resolution, atMs: Long, value: Double, untilMs: Long? = null) =
             Observation.of(key, atMs, value, unit, res, SRC, z, untilMs = untilMs, device = DEVICE, algo = ALGO)
+        fun by(o: Observation, ref: SourceRef) = Observation.of(o.key, o.atMs, o.value, o.unit, o.res, SRC, z, untilMs = o.untilMs,
+            device = ref.device, algo = ALGO, app = ref.app, deviceKind = ref.kind)
         fun keep() = density >= 1.0 || rnd.nextDouble() < density
 
         var lastSleep = 430.0
@@ -64,14 +74,26 @@ object SampleRecord {
             // Activity: three walks a day, more at weekends.
             if (keep()) {
                 val total = (if (weekend) 9500.0 else 7200.0) + rnd.nextDouble(-1500.0, 1500.0)
+                val charging = i % 3 == 1 // the watch is on its charger at midday every third day
                 listOf(8 to 0.35, 13 to 0.2, 18 to 0.45).forEach { (h, share) ->
-                    out += obs("steps", "count", Resolution.SAMPLE, at(day, h), (total * share).roundToInt().toDouble(), at(day, h, 59))
+                    for (q in 0 until 3) {
+                        val walk = obs("steps", "count", Resolution.SAMPLE, at(day, h, q * 15), (total * share / 3).roundToInt().toDouble(), at(day, h, q * 15 + 14))
+                        if (h != 13 || !charging) out += by(walk, WATCH)
+                        out += by(walk.copy(value = (walk.value * 0.93).roundToInt().toDouble()), PHONE)
+                    }
+                }
+                for (q in 0 until 96) {
+                    val hour = q / 4
+                    val beats = (if (hour < 7) 56 else 70) + (if (hour in listOf(8, 18)) 22 else 0) + rnd.nextInt(-3, 4)
+                    val beat = obs("hr", "bpm", Resolution.SAMPLE, at(day, hour, q % 4 * 15), beats.toDouble(), at(day, hour, q % 4 * 15) + 900_000)
+                    if (hour >= 7 && !(charging && hour == 13)) out += by(beat, WATCH)
+                    if (hour < 9 || hour >= 22 || (charging && hour == 13)) out += by(beat.copy(value = beats - 2.0), RING)
                 }
                 if (rnd.nextDouble() < if (weekend) 0.7 else 0.35) {
                     val m = 25.0 + rnd.nextDouble(0.0, 35.0)
-                    out += obs("exercise.minutes", "min", Resolution.SESSION, at(day, 7), m.roundToInt().toDouble(), at(day, 7) + (m * 60_000).toLong())
+                    out += by(obs(Resolver.WORKOUT + "running", "min", Resolution.SESSION, at(day, 7), m.roundToInt().toDouble(), at(day, 7) + m.roundToInt() * 60_000L), WATCH)
                 } else {
-                    out += obs("exercise.minutes", "min", Resolution.DAY, at(day, 7), 0.0) // watched, and it did not happen
+                    out += by(obs("exercise.minutes", "min", Resolution.DAY, at(day, 7), 0.0), WATCH) // watched, and it did not happen
                 }
             }
 
@@ -80,14 +102,19 @@ object SampleRecord {
                 .coerceIn(240.0, 600.0)
             val midpoint = 200.0 + 0.6 * (lastLateScreen - 30.0) + rnd.nextDouble(-25.0, 25.0) + if (weekend) 45.0 else 0.0
             if (keep()) {
-                out += obs("sleep.minutes", "min", Resolution.DAY, at(day, 7), sleep.roundToInt().toDouble())
-                out += obs("sleep.midpoint", "min_after_midnight", Resolution.DAY, at(day, 7), midpoint.roundToInt().toDouble())
+                val from = day.atStartOfDay(zone).toInstant().toEpochMilli() + ((midpoint - sleep / 2 - 10) * 60_000).toLong()
+                val to = from + ((sleep + 20) * 60_000).toLong()
+                fun part(a: Double, b: Double) = Span(from + ((to - from) * a).toLong(), from + ((to - from) * b).toLong())
+                val awake = Span(part(0.55, 0.6).start, part(0.55, 0.6).start + 20 * 60_000L)
+                out += Nights.rows(SleepSession(Span(from, to), RING, z, listOf(part(0.05, 0.2) to SleepStage.DEEP, part(0.3, 0.38) to SleepStage.REM,
+                    awake to SleepStage.AWAKE, part(0.7, 0.85) to SleepStage.REM)), SRC, ALGO)
+                out += Nights.rows(SleepSession(Span(from - 12 * 60_000L, to + 9 * 60_000L), PHONE, z), SRC, ALGO)
             }
 
             // Resting heart rate: a short night shows up in the next morning's reading.
             if (keep()) {
                 val rhr = 60.0 + (430.0 - lastSleep) / 30.0 + rnd.nextDouble(-1.8, 1.8)
-                out += obs("hr.resting", "bpm", Resolution.DAY, at(day, 8), (rhr * 10).roundToInt() / 10.0)
+                out += by(obs("hr.resting", "bpm", Resolution.DAY, at(day, 8), (rhr * 10).roundToInt() / 10.0), RING)
             }
             lastSleep = sleep
 
@@ -104,6 +131,9 @@ object SampleRecord {
                     out += obs("screen.minutes", "min", Resolution.SAMPLE, at(day, h), minutes.roundToInt().toDouble(), at(day, h, 59))
                     out += obs("app.sessions", "count", Resolution.SAMPLE, at(day, h), (minutes / 3 + rnd.nextInt(0, 4)).roundToInt().toDouble(), at(day, h, 59))
                     if (h >= 22) lateScreen += minutes
+                    val look = at(day, h, 5); val on = (minutes.roundToInt() + 2).coerceAtMost(50)
+                    out += by(obs("phone.screen.minutes", "min", Resolution.SAMPLE, look, on.toDouble(), look + on * 60_000L), OWN)
+                    repeat(1 + rnd.nextInt(0, 4)) { u -> out += by(obs("phone.unlocks", "count", Resolution.SAMPLE, at(day, h, 5 + u * 11), 1.0), OWN) }
                     val app = APPS[(h + i) % APPS.size].first
                     out += obs(app, "min", Resolution.SAMPLE, at(day, h), (minutes * 0.6).roundToInt().coerceAtLeast(1).toDouble(), at(day, h, 59))
                     // Liftoff: launches and home returns track phone use; searches are rarer.
@@ -114,6 +144,15 @@ object SampleRecord {
                     }
                     if (rnd.nextDouble() < 0.3) out += obs("liftoff.searches", "count", Resolution.SAMPLE, at(day, h), (1 + rnd.nextInt(0, 3)).toDouble(), at(day, h, 59))
                 }
+            }
+            if (keep()) {
+                fun state(key: String, from: Int, to: Int, looked: Boolean) = (from until to).forEach { h ->
+                    out += by(obs(key, "min", Resolution.SAMPLE, at(day, h), 60.0, at(day, h) + 3_600_000L), OWN).copy(edgeMs = if (looked) 450_000L else null)
+                }
+                state("phone.dark.minutes", 0, 7, false); state("phone.dark.minutes", 19, 24, false)
+                state("phone.dnd.minutes", 0, 7, true); state("phone.dnd.minutes", 23, 24, true)
+                if (!weekend) state("phone.vibrate.minutes", 10, 18, true)
+                out += by(obs("phone.rest.minutes", "min", Resolution.DAY, at(day, 7), 420.0 + rnd.nextInt(-40, 70), null), OWN)
             }
             lastLateScreen = if (lateScreen > 0) lateScreen else lastLateScreen
 

@@ -42,7 +42,7 @@ data class DayLines(
                 return if (b > a) Span(a, b) else null
             }
             val active = rows.activeOnly()
-            val devices = active.filter { it.src != PhoneStates.SRC && it.res != Resolution.PERIOD && it.value > 0 && (key == null || Resolver.groupKey(it.key) == Resolver.groupKey(key)) }
+            val devices = active.filter { Resolver.settles(it.key) && SourceRef.of(it).app != PhoneStates.OWN && it.res != Resolution.PERIOD && it.value > 0 && (key == null || Resolver.groupKey(it.key) == Resolver.groupKey(key)) }
                 // A reading that only knows its day says nothing about when the device was recording.
                 .filter { it.res != Resolution.DAY }
                 .groupBy { SourceRef.of(it).deviceId }
@@ -52,7 +52,7 @@ data class DayLines(
                 }.filter { it.spans.isNotEmpty() }
                 .sortedWith(compareBy({ SourceRules.DEFAULT_ORDER.indexOf(it.kind) }, { -it.spans.sumOf { s -> s.length } }))
             val phone = PHONE_KEYS.mapNotNull { k ->
-                val own = active.filter { it.key == k && it.src == PhoneStates.SRC }
+                val own = active.filter { it.key == k && it.app == PhoneStates.OWN }
                 PhoneLine(k, Spans.union(own.mapNotNull(::inDay)), own.any { it.edgeMs != null }).takeIf { it.spans.isNotEmpty() }
             }
             return DayLines(day, span, devices, told.filter { it.day == day }.associateBy { it.key }, phone)

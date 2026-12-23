@@ -58,6 +58,8 @@ data class Resolved(
     /** Who told which stretch, and the rule that decided it. This is the line the timeline draws. */
     val stretches: List<Stretch> = emptyList(),
     val overlap: Overlap = Overlap.LEAD,
+    /** The settled value hour by hour, midnight first: amounts in each hour, or the mean level. Empty when the signal has no hours. */
+    val hours: List<Double?> = emptyList(),
     val algo: String = Resolver.ALGO,
 ) {
     @Serializable
@@ -77,6 +79,12 @@ data class Resolved(
 
     val day: LocalDate get() = LocalDate.parse(dayText)
     val provisional: Boolean get() = stretches.any { it.why == Why.PROVISIONAL }
+
+    /** The settled hours as readings, for the hours of the day in a normal and for "by this time" comparisons. */
+    fun hourly(zone: ZoneId): List<Observation> = hours.withIndex().mapNotNull { (h, v) ->
+        val at = day.atTime(h, 0).atZone(zone).toInstant().toEpochMilli()
+        v?.let { Observation("$key@$dayText@$h", key, at, value = it, unit = unit, res = Resolution.SAMPLE, src = Resolver.SRC, algo = algo, zone = zone.id) }
+    }
 
     /** The device that told most of the day. */
     val leadDevice: String? get() = parts.groupBy { it.device }.maxByOrNull { (_, p) -> p.sumOf { it.minutes } + p.sumOf { it.value } * 1e-9 }?.key
@@ -114,15 +122,8 @@ class Resolver(private val order: SourceOrder) {
     /** A stretch of the day and the reading that settled it. */
     data class Piece(val span: Span, val value: Double, val ref: SourceRef, val zone: String, val estimated: Boolean = false, val why: Why? = null)
 
-    /** A resolved day with the stretches behind it, for the hours of the day and for showing the reasons. */
-    data class Told(val resolved: Resolved, val pieces: List<Piece>) {
-        /** The settled stretches as readings, so an hourly profile never counts an hour twice. */
-        fun readings(): List<Observation> = pieces.map { p ->
-            Observation(id = "${resolved.key}@${p.span.start}", key = resolved.key, atMs = p.span.start, untilMs = p.span.end, value = p.value,
-                unit = resolved.unit, res = if (resolved.rule == Rule.WHOLE_NIGHT || resolved.rule == Rule.WHOLE_DAY) Resolution.DAY else Resolution.SAMPLE,
-                src = SRC, device = p.ref.deviceId, algo = ALGO, zone = p.zone)
-        }
-    }
+    /** A resolved day with the stretches behind it. */
+    data class Told(val resolved: Resolved, val pieces: List<Piece>)
 
     /** The settled values of [day] for every signal in [rows]. [rows] should reach a day either side of it. */
     fun day(rows: List<Observation>, day: LocalDate): List<Told> {
@@ -399,7 +400,22 @@ class Resolver(private val order: SourceOrder) {
         }
         return Told(Resolved(key, day.toString(), round(settled), unit, certainty, rule, parts,
             others.map { it.copy(sharedMin = round(it.sharedMin), theirs = round(it.theirs), ours = round(it.ours)) }.sortedByDescending { it.sharedMin },
-            clocks, stretches, order.rules.measure(key).overlap), pieces)
+            clocks, stretches, order.rules.measure(key).overlap, hours(pieces, rule, kind.rollup)), pieces)
+    }
+
+    private fun hours(pieces: List<Piece>, rule: Rule, rollup: DailyRollup): List<Double?> {
+        if (rule == Rule.WHOLE_NIGHT || rule == Rule.WHOLE_DAY) return emptyList()
+        val sum = DoubleArray(24); val n = IntArray(24)
+        for (p in pieces) {
+            var t = p.span.start
+            while (t < p.span.end) {
+                val at = Instant.ofEpochMilli(t).atZone(ZoneId.of(p.zone))
+                val end = minOf(p.span.end, at.withMinute(0).withSecond(0).withNano(0).plusHours(1).toInstant().toEpochMilli())
+                sum[at.hour] += if (rollup == DailyRollup.SUM) p.value * (end - t) / p.span.length else p.value
+                n[at.hour]++; t = end
+            }
+        }
+        return List(24) { h -> if (n[h] == 0) null else round(if (rollup == DailyRollup.SUM) sum[h] else sum[h] / n[h]) }
     }
 
     private fun differs(key: String, a: Double, b: Double, whole: Double): Boolean = when {
@@ -453,6 +469,9 @@ class Resolver(private val order: SourceOrder) {
         const val WORKOUT = "exercise.session:"
         const val ANY = "any"
         fun activityOf(key: String): String = if (key.startsWith(WORKOUT)) key.removePrefix(WORKOUT) else "other"
+
+        /** Signals that several devices can record at once. Everything else has one source and needs no settling. */
+        fun settles(key: String): Boolean = groupKey(key) in setOf("steps", "distance", "energy.active", "exercise.minutes", "hr", "hr.resting", "hrv.rmssd", "sleep.minutes")
 
         /** Raw rows are kept, exported and shown on the timeline, but are not signals of their own. */
         fun isRaw(key: String): Boolean = Nights.isRaw(key) || key.startsWith(WORKOUT)
