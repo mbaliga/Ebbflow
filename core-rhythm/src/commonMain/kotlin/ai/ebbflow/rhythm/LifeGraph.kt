@@ -46,7 +46,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
 
         /** The person's life as a map: [months] back, one frame a month. */
         fun of(a: Analysis, months: Int = 12): LifeGraph {
-            val keys = a.selected.filter { it !in a.mine.hidden && a.days.days(it).size >= 7 && !it.startsWith(Signals.APP_MINUTES_PREFIX) && it !in SECOND }.sorted()
+            val keys = a.selected.filter { it !in a.mine.hidden && it !in a.twice && a.days.days(it).size >= 7 && !it.startsWith(Signals.APP_MINUTES_PREFIX) && it !in SECOND }.sorted()
             val nodes = LinkedHashMap<String, LifeNode>(); val edges = mutableListOf<LifeEdge>()
             val born = HashMap<String, LocalDate>(); val gone = HashMap<String, LocalDate>()
             for (k in keys) {

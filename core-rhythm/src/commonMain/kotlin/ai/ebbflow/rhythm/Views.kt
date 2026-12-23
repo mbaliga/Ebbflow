@@ -170,11 +170,8 @@ class Views(private val a: Analysis) {
     /** The signals a day is told by, the most telling first. */
     fun main(): List<String> {
         val own = a.mine.habits.filter { it.active && it.how != HabitHow.DONE }.map { it.key }
-        val has = { k: String -> k in a.selected && k !in a.mine.hidden && k in a.days.keys }
-        val seen = (MAIN + own).distinct().filter(has).toMutableList()
-        // Two counts of the same thing: the phone's own screen log is exact, so app use steps back.
-        if ("phone.screen.minutes" in seen) seen.remove("screen.minutes")
-        if ("hrv.rmssd" in seen) seen.remove("hrv.sdnn")
+        val has = { k: String -> k !in a.twice && k in a.selected && k !in a.mine.hidden && k in a.days.keys }
+        val seen = (MAIN + own).distinct().filter(has)
         val recent = now.minusDays(27)
         val (live, quiet) = seen.partition { k -> a.days.days(k).let { it.isNotEmpty() && it.lastKey() >= recent } }
         val rest = a.selected.filter { has(it) && it !in seen && !Resolver.isRaw(it) && a.days.days(it).let { d -> d.isNotEmpty() && d.lastKey() >= recent } }.sortedBy { a.labelOf(it) }
