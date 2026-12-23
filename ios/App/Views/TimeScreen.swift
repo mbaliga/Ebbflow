@@ -45,7 +45,7 @@ private struct DayLinesView: View {
     private struct Ask: Hashable { var day: Int64, key: String }
 
     var body: some View {
-        let day = day, key = key
+        let day = self.day, key = self.key
         Asking(Ask(day: day, key: key), { $0.day(day: day, key: key) }) { (p: DayPicture) in
             VStack(alignment: .leading, spacing: Look.gap) {
                 HStack {
@@ -155,7 +155,7 @@ private struct StretchSheet: View {
     @Environment(\.dismiss) private var dismiss
     let piece: Piece, key: String
     var body: some View {
-        let key = key, piece = piece
+        let key = self.key, piece = self.piece
         NavigationStack {
             Asking(key, { $0.rule(key: key) }) { (r: RulePicture) in
                 List {
@@ -249,7 +249,7 @@ private struct Year: View {
     private struct Ask: Hashable { var key: String, weekday: Int }
 
     var body: some View {
-        let key = keys.contains { $0.key == self.key } ? self.key : keys.first?.key ?? "steps", weekday = weekday
+        let key = keys.contains { $0.key == self.key } ? self.key : keys.first?.key ?? "steps", weekday = self.weekday
         VStack(alignment: .leading, spacing: 24) {
             Words(words: keys, chosen: key) { self.key = $0 }
             Asking(Ask(key: key, weekday: weekday), { $0.year(key: key, weekday: Int32(weekday)) }) { (y: YearView) in

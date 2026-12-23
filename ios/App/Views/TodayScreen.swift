@@ -7,7 +7,7 @@ struct TodayScreen: View {
     @State private var all = false
 
     var body: some View {
-        let like = like
+        let like = self.like
         ScrollView {
             if model.ready && model.empty && !model.sample && !model.syncing {
                 Empty(symbol: "circle.dotted.circle", button: model.healthAsked ? "Open Health" : "Connect Health") { Task { if model.healthAsked { await UIApplication.shared.open(URL(string: "x-apple-health://")!) } else { await model.connectHealth() } } }
@@ -80,7 +80,7 @@ struct KindMenu: View {
         let first = Self.all.first { k in on.contains { $0.id == k.id } }
         Menu {
             ForEach(Self.all, id: \.id) { k in
-                Toggle(isOn: Binding(get: { on.contains { $0.id == k.id } }, set: { _ in let day = day; Task { await model.tell(k.name) { $0.mark(day: day, kind: k.id) } } })) { Label(k.name, systemImage: k.symbol) }
+                Toggle(isOn: Binding(get: { on.contains { $0.id == k.id } }, set: { _ in let day = self.day; Task { await model.tell(k.name) { $0.mark(day: day, kind: k.id) } } })) { Label(k.name, systemImage: k.symbol) }
             }
         } label: { Label(first.map { "Kind of day, \($0.name)" } ?? "Kind of day", systemImage: first?.symbol ?? "tag") }
     }
@@ -95,7 +95,7 @@ struct MeasureScreen: View {
     @State private var links: [LinkView] = []
 
     var body: some View {
-        let key = key, day = day
+        let key = self.key, day = self.day
         ScrollView {
             Asking(key, { $0.measure(key: key, day: day, like: -1) }) { (m: MeasureView) in
                 VStack(alignment: .leading, spacing: 34) {

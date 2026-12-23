@@ -12,7 +12,7 @@ struct GraphScreen: View {
     @State private var name = ""
 
     var body: some View {
-        let sources = sources
+        let sources = self.sources
         ScrollView {
             Asking(sources, { sources ? $0.sourceGraph() : $0.graph() }) { (g: LifeGraph) in
                 if g.nodes.count < 2 { Empty(symbol: "circle.hexagongrid", button: "See a sample") { Task { await model.enterSample() } } } else { graph(g) }
@@ -129,7 +129,9 @@ struct TissueView: View {
         .accessibilityChildren { ForEach(graph.nodes.filter { alive.contains($0.id) }) { n in Button(n.label) { focus = n.id } } }
     }
 
-    static func texture(_ k: Thing) -> Texture? { [.behaviour: .dots, .state: .lines, .event: .hatch, .context: .cross, .test: .checks, .source: .hatch, .rule: .dots][k] }
+    static func texture(_ k: Thing) -> Texture? {
+        switch k { case .behaviour, .rule: .dots; case .state: .lines; case .event, .source: .hatch; case .context: .cross; case .test: .checks; case .signal, .link: nil }
+    }
 
     /// The engine gives straight corners; tissue has none.
     static func round(_ cell: CellShape, _ k: CGFloat) -> Path {
@@ -150,7 +152,7 @@ struct LinkScreen: View {
     let id: LinkID
 
     var body: some View {
-        let id = id
+        let id = self.id
         ScrollView {
             Asking(id, { $0.link(x: id.a, y: id.b, lag: Int32(id.lag)) }) { (p: LinkPicture) in
                 VStack(alignment: .leading, spacing: Look.gap) {
@@ -183,14 +185,14 @@ struct LinkScreen: View {
     }
 
     private func menu(_ v: LinkView) -> some View {
-        let id = id
+        let id = self.id
         return Menu("Your word", systemImage: "ellipsis.circle") {
             Menu("Another reason", systemImage: "plus.bubble") { ForEach(KindMenu.all, id: \.id) { k in Button(k.name) { say("reason", "kind:" + k.id, k.name) } } }
             Button("It can't be", systemImage: "hand.raised") { say("no", nil, "Put aside"); dismiss() }
             Button("Forget", systemImage: "trash", role: .destructive) { Task { await model.tell("Forgotten") { $0.word(x: id.a, y: id.b, say: "forget", reason: nil) } }; dismiss() }
         }
     }
-    private func say(_ s: String, _ reason: String?, _ what: String) { let id = id; Task { await model.tell(what) { $0.word(x: id.a, y: id.b, say: s, reason: reason) } } }
+    private func say(_ s: String, _ reason: String?, _ what: String) { let id = self.id; Task { await model.tell(what) { $0.word(x: id.a, y: id.b, say: s, reason: reason) } } }
 }
 
 private struct Scatter: View {

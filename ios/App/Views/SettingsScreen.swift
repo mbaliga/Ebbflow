@@ -103,7 +103,7 @@ struct DevicesScreen: View {
 struct RuleScreen: View {
     let key: String
     var body: some View {
-        let key = key
+        let key = self.key
         Asking(key, { $0.rule(key: key) }) { (r: RulePicture) in RuleEditor(rule: r) }.navigationBarTitleDisplayMode(.inline)
     }
 }

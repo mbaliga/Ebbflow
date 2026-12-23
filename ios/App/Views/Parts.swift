@@ -108,8 +108,8 @@ struct UndoBar: View {
                     Text(what).lineLimit(1)
                     Button("Undo") { Task { await model.undo() } }.fontWeight(.semibold).foregroundStyle(Look.radium).frame(minHeight: 44)
                 }
-                .font(.subheadline).foregroundStyle(Look.ground).padding(.horizontal, 20)
-                .background(Capsule().fill(Look.ink))
+                .font(.subheadline).foregroundStyle(.white).padding(.horizontal, 20)
+                .background(Capsule().fill(Color(white: 0.16)))
                 .environment(\.colorScheme, .dark)
                 .padding(.bottom, 10)
                 .transition(still ? .identity : .opacity)

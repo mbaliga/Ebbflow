@@ -8,7 +8,7 @@ enum Step: String, Codable, Comparable, CaseIterable {
     case e0 = "E0", e1 = "E1", e2 = "E2", e3 = "E3", e4 = "E4", e5 = "E5"
     static func < (a: Step, b: Step) -> Bool { a.rawValue < b.rawValue }
     /// How many of the four rungs a link stands on.
-    var rungs: Int { [.e0: 0, .e1: 1, .e2: 2, .e3: 3, .e4: 3, .e5: 4][self]! }
+    var rungs: Int { switch self { case .e0: 0; case .e1: 1; case .e2: 2; case .e3, .e4: 3; case .e5: 4 } }
 }
 
 struct Box: Codable, Hashable { var low, q1, mid, q3, high: Double }

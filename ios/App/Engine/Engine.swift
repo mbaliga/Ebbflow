@@ -84,7 +84,7 @@ actor Engine {
         let name = "hk.mark.\(t.id)"
         if let text = record.note(name: name), let mark = Data(base64Encoded: text) {
             let s = try await reader.since(t, mark, recent: .now.addingTimeInterval(-35 * Self.day))
-            let from = min(s.all ? .now.addingTimeInterval(-30 * Self.day) : s.from ?? .now, .now.addingTimeInterval(-2 * Self.day))
+            let changed = s.all ? Date.now.addingTimeInterval(-30 * Self.day) : s.from ?? Date.now, from = min(changed, Date.now.addingTimeInterval(-2 * Self.day))
             try await read(t, from: from, until: .now, record)
             record.keep(name: name, text: s.mark.base64EncodedString())
         } else {
