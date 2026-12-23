@@ -233,6 +233,27 @@ class JourneyTest {
             if (realAfterSync > 0) assertTrue("export has the settled days", names.any { it.startsWith("derived/ebbflow/resolved/") })
             if (realAfterSync > 0) assertTrue("export has streams", names.any { it.startsWith("local/streams/") })
         }
+        // 4a. The same record locked with a passphrase, opened and restored: nothing lost, nothing doubled.
+        run {
+            val pass = "four plain test words".toCharArray(); val locked = File(ctx.cacheDir, "backup-test.age")
+            runBlocking {
+                ai.ebbflow.rhythm.Age.encrypt(FileOutputStream(locked), pass).use { repo.writeRecord(it) }
+                val started = System.currentTimeMillis()
+                val holds = repo.check({ locked.inputStream() }, pass)
+                val wrong = runCatching { repo.check({ locked.inputStream() }, "not the words".toCharArray()) }.exceptionOrNull()
+                assertTrue("a wrong passphrase is told apart", wrong is ai.ebbflow.rhythm.Age.WrongPassphrase)
+                val before = realCount(); val steps = repo.state.value.days.days("steps").toMap()
+                AppDatabase.get(ctx).clearAllTables()
+                repo.restore({ locked.inputStream() }, pass)
+                repo.restore({ locked.inputStream() }, pass)
+                note("backup: ${locked.length()} bytes, ${holds.readings} readings, checked and restored twice in ${System.currentTimeMillis() - started} ms")
+                assertEquals("every reading came back once", before, realCount())
+                assertEquals("the settled days are the same", steps, repo.state.value.days.days("steps").toMap())
+            }
+        }
+        runCatching {
+            tab("Sources"); scrollTo("Set up a backup"); shot("backup-panel"); tap("Set up a backup >"); shot("backup-passphrase"); tap("Cancel")
+        }.onFailure { note("backup panel: ${it.message}") }
         runCatching {
             tab("Sources"); scrollTo("Export my record")
             tap("Export my record")

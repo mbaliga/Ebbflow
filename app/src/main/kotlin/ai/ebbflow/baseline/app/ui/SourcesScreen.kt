@@ -52,7 +52,7 @@ data class SourceActions(
  * choose. Ebbflow has no internet permission, so there is nowhere else for it to go.
  */
 @Composable
-fun SourcesScreen(state: RhythmState, act: SourceActions) {
+fun SourcesScreen(state: RhythmState, act: SourceActions, backup: @Composable () -> Unit) {
     val c = LocalHyleColors.current
     val s = state.sources
     fun count(id: String) = s.counts[id] ?: 0L
@@ -194,6 +194,7 @@ fun SourcesScreen(state: RhythmState, act: SourceActions) {
                 }
             }
         }
+        item { backup() }
         item {
             HyleCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 HyleButton(text = "How Ebbflow handles your data", onClick = act.privacy, secondary = true)

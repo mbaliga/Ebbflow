@@ -40,8 +40,10 @@ diagnose anything and is not a medical device.
 
 ## Taking it with you
 
-"Export my record" writes everything as a zip to a place you choose. That is the only way your data
-leaves Ebbflow, and only you can start it.
+"Export my record" writes everything as a zip to a place you choose. If you set up a backup, a copy
+locked with your passphrase is written each day into the folder you picked. Those are the only two
+ways your data leaves Ebbflow, and only you can start them. If the folder you pick is synced by another
+app, the locked file goes where that app sends it.
 
 ## Sample data
 

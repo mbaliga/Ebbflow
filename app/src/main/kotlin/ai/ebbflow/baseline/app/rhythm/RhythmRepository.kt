@@ -11,6 +11,7 @@ import ai.ebbflow.baseline.app.ingest.FeedSource
 import ai.ebbflow.baseline.app.ingest.HealthConnectSource
 import ai.ebbflow.baseline.app.ingest.PhoneWatcher
 import ai.ebbflow.baseline.app.ingest.UsageSource
+import ai.ebbflow.rhythm.Age
 import ai.ebbflow.rhythm.BaselineFile
 import ai.ebbflow.rhythm.DailyRollup
 import ai.ebbflow.rhythm.DayInPerspective
@@ -23,6 +24,7 @@ import ai.ebbflow.rhythm.Perspective
 import ai.ebbflow.rhythm.PhoneStates
 import ai.ebbflow.rhythm.Reconcile
 import ai.ebbflow.rhythm.RepoExport
+import ai.ebbflow.rhythm.RepoImport
 import ai.ebbflow.rhythm.RepoSink
 import ai.ebbflow.rhythm.Resolved
 import ai.ebbflow.rhythm.Resolver
@@ -48,6 +50,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.InputStream
 import java.io.OutputStream
 import java.time.Duration
 import java.time.Instant
@@ -298,6 +301,7 @@ class RhythmRepository private constructor(private val context: Context) {
         if (last == 0L) {
             val older = usage.readDailyBefore(since.minus(Duration.ofDays(30)), since)
             store(older.observations, older.labels)
+            dao.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC, now.toEpochMilli())
         }
         val recent = usage.read(since, hourNow)
         if (!recent.read) return false
@@ -543,6 +547,63 @@ class RhythmRepository private constructor(private val context: Context) {
         check(!sampleMode) { "Sample data is never exported" }
         withContext(Dispatchers.IO) { ZipSink(out).use { write(it) } }
     }
+
+    /** The person's own record, whatever is on screen: a backup is never made of samples. */
+    suspend fun writeRecord(out: OutputStream) = lock.withLock {
+        check(!sampleMode) { "Sample data is never backed up" }
+        withContext(Dispatchers.IO) { ZipSink(out).use { write(it) } }
+    }
+
+    /** Looks through an export or a backup without keeping anything: what is in it, or why it cannot be used. */
+    suspend fun check(open: () -> InputStream, passphrase: CharArray?): RepoImport.Summary = withContext(Dispatchers.IO) { plain(open(), passphrase).use { RepoImport().read(it) } }
+
+    /**
+     * Brings an export or a backup into the record. Readings already here are kept as they are, so the
+     * same file can be restored twice, and what the person withdrew stays withdrawn. Choices made on this
+     * phone are not overwritten. All of it happens, or none.
+     */
+    suspend fun restore(open: () -> InputStream, passphrase: CharArray?): RepoImport.Summary = lock.withLock {
+        check(!sampleMode) { "Leave sample data first" }
+        withContext(Dispatchers.IO) {
+            var state: EbbflowState? = null
+            val summary = db.runInTransaction<RepoImport.Summary> {
+                plain(open(), passphrase).use { input ->
+                    RepoImport().read(input, object : RepoImport.Keeper {
+                        override fun readings(rows: List<Observation>) { dao.insertAllNow(rows.map(ObservationRow::of)) }
+                        override fun baseline(file: BaselineFile) {
+                            val made = runCatching { java.time.OffsetDateTime.parse(file.at).toInstant().toEpochMilli() }.getOrDefault(0L)
+                            dao.insertBaselineNow(BaselineRow(file.id, file.window.until, made, file.toJson()))
+                        }
+                        override fun state(s: EbbflowState) { state = s }
+                    })
+                }
+            }
+            state?.let { s ->
+                val here = dao.labels().mapTo(HashSet()) { it.key }
+                dao.upsertLabels(s.labels.filterKeys { it !in here }.map { LabelRow(it.key, it.value) })
+                s.coverage.forEach { (src, ranges) -> EbbflowState.days(ranges).chunked(500).forEach { days -> dao.cover(days.map { CoverageRow(src, it) }) } }
+                prefs.edit().apply {
+                    if (!prefs.contains(K_SELECTED)) s.selected?.let { putStringSet(K_SELECTED, it) }
+                    if (!prefs.contains(K_RULES)) s.rules?.let { putString(K_RULES, JSON.encodeToString(SourceRules.serializer(), it)) }
+                }.apply()
+            }
+            // A beta record names the app and not the device. Reading the last month again replaces those rows.
+            prefs.edit().apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_MARK + it.name) } }.apply()
+            dao.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC, System.currentTimeMillis())
+            settleAll(); analyse()
+            summary
+        }
+    }
+
+    /** The zip inside: opened with the passphrase when the file is locked. */
+    private fun plain(input: InputStream, passphrase: CharArray?): InputStream {
+        val file = java.io.BufferedInputStream(input)
+        file.mark(64); val head = ByteArray(32); val n = file.read(head); file.reset()
+        return if (n > 0 && Age.looksLike(head)) Age.decrypt(file, passphrase ?: throw Locked()).buffered() else file
+    }
+
+    /** The file is locked and needs its passphrase. */
+    class Locked : Exception("This backup is locked. It needs its passphrase.")
 
     /** A month of readings in memory at a time. Withdrawn readings are written too: the export is the full record. */
     private suspend fun write(sink: RepoSink) {

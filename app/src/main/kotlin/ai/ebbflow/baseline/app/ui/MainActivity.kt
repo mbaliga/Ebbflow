@@ -166,13 +166,19 @@ class MainActivity : ComponentActivity() {
                                     export = { exportZip.launch("ebbflow-${LocalDate.now()}.repo.zip") },
                                     sample = { vm.enterSample(); tab = 0 },
                                     privacy = { startActivity(Intent(this@MainActivity, PrivacyActivity::class.java)) },
-                                ))
+                                )) {
+                                    val backup by vm.backup.collectAsStateWithLifecycle()
+                                    val writing by vm.writing.collectAsStateWithLifecycle()
+                                    BackupPanel(backup, writing, state.sample, vm.backupActions)
+                                }
                             }
                         }
                         HyleTabBar(tabs = TABS, selected = tab, onSelect = { tab = it }, position = "BOTTOM")
                     }
                     }
                 } }
+                val restoring by vm.restoring.collectAsStateWithLifecycle()
+                restoring?.let { RestoreDialog(it, vm.backupActions) }
                 withdrawing?.let { (id, title) ->
                     val n = state.sources.counts[id] ?: 0L
                     // Hyle's confirmation, on an opaque surface in a real dialog window: the glass scrim of

@@ -87,6 +87,8 @@ Per signal:
 | `center` | The median day. |
 | `low`, `high` | The 10th and 90th percentile days: your usual range. |
 | `spread` | 1.4826 x the median absolute deviation: the unit a deviation is counted in. |
+| `active_days`, `center_active` | Optional. For something that comes and goes, like practice: the days it happened, and the median of those days. |
+| `source`, `source_since` | Optional. The device most of these days came from, and since when, so a new watch is not read as a new you. |
 | `weekday` | Median per weekday (`mon`..`sun`), only for weekdays with 3+ days in the window. |
 | `hourly` | 24 values from midnight local time. For counters, the share of the day's total in that hour; for levels, the mean level. `null` = no readings that hour. Empty when the signal is only daily. |
 

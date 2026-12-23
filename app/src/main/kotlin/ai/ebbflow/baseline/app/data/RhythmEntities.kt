@@ -99,6 +99,10 @@ interface RhythmDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(rows: List<ObservationRow>): List<Long>
 
+    /** The same, for a restore: it runs as one transaction on one thread, so it must not suspend. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertAllNow(rows: List<ObservationRow>): List<Long>
+
     /** For readings a source may serve again with a grown value (an app's current hour): newest wins. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(rows: List<ObservationRow>)
@@ -159,6 +163,14 @@ interface RhythmDao {
     @Query("UPDATE observations SET retractedAtMs = :atMs, retractedBy = 'source' WHERE id IN (:ids)")
     suspend fun retractGone(ids: List<String>, atMs: Long)
 
+    /**
+     * Android's day totals of app use stand in for days before the hour by hour log began. A restored record can
+     * hold the hours of such a day; the total then gives way to them, so the day is not counted twice.
+     */
+    @Query("UPDATE observations SET retractedAtMs = :nowMs, retractedBy = 'source' WHERE src = :daily AND retractedAtMs IS NULL " +
+        "AND day IN (SELECT DISTINCT day FROM observations WHERE src = :hourly AND retractedAtMs IS NULL)")
+    suspend fun preferHours(daily: String, hourly: String, nowMs: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putResolved(rows: List<ResolvedRow>)
 
@@ -185,6 +197,9 @@ interface RhythmDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertBaseline(row: BaselineRow)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertBaselineNow(row: BaselineRow)
 
     @Query("SELECT * FROM baselines ORDER BY untilDate DESC, createdAtMs DESC")
     suspend fun baselines(): List<BaselineRow>

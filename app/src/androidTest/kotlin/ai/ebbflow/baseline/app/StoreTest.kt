@@ -53,6 +53,22 @@ class StoreTest {
         db.close(); ctx.deleteDatabase(name)
     }
 
+    @Test fun aDayTotalGivesWayToTheHoursOfThatDay() {
+        val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        fun use(src: String, at: String, minutes: Double, res: Resolution) =
+            Observation.of("screen.minutes", Instant.parse(at).toEpochMilli(), minutes, "min", res, src, "Asia/Kolkata")
+        runBlocking {
+            db.rhythmDao().insertAll(listOf(
+                use("import:usage-daily", "2026-12-01T06:30:00Z", 90.0, Resolution.DAY), use("import:usage-daily", "2026-12-02T06:30:00Z", 80.0, Resolution.DAY),
+                use("import:usage", "2026-12-02T04:30:00Z", 50.0, Resolution.SAMPLE), use("import:usage", "2026-12-02T05:30:00Z", 28.0, Resolution.SAMPLE),
+            ).map(ObservationRow::of))
+            assertEquals(1, db.rhythmDao().preferHours("import:usage-daily", "import:usage", 1L))
+            val left = db.rhythmDao().between(Long.MIN_VALUE, Long.MAX_VALUE).filter { it.retractedAtMs == null }
+            assertEquals(90.0 + 78.0, left.sumOf { it.value }, 0.0)
+        }
+        db.close()
+    }
+
     @Test fun theStoreAndTheCoreAgreeOnWhatIsSettled() {
         val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
         val keys = listOf("steps", "distance", "energy.active", "hr", "hr.resting", "hrv.rmssd", "sleep.session", "sleep.stage.deep", "sleep.minutes", "exercise.minutes",

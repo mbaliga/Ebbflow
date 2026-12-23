@@ -1,0 +1,145 @@
+package ai.ebbflow.baseline.app.rhythm
+
+import ai.ebbflow.rhythm.Age
+import ai.ebbflow.rhythm.RepoImport
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.KeyStore
+import java.time.LocalDate
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * A locked copy of the record, written each day into a folder the person picked.
+ *
+ * The folder can be anywhere Android's file picker reaches, a synced one included: Ebbflow itself still
+ * has no internet permission. The file is locked with the person's passphrase in the published age
+ * format, so other tools can open it and nobody without the passphrase can. The last [KEEP] are kept.
+ */
+class Backup(private val context: Context) {
+    private val prefs = context.getSharedPreferences("backup", Context.MODE_PRIVATE)
+
+    data class Status(val on: Boolean, val folder: String?, val lastMs: Long?, val problem: String?)
+
+    fun status() = Status(prefs.contains(K_FOLDER), prefs.getString(K_FOLDER, null)?.let { name(Uri.parse(it)) }, prefs.getLong(K_LAST, 0L).takeIf { it > 0 }, prefs.getString(K_PROBLEM, null))
+
+    suspend fun start(folder: Uri, passphrase: CharArray) = withContext(Dispatchers.IO) {
+        context.contentResolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        prefs.edit().putString(K_FOLDER, folder.toString()).putString(K_PASS, wrap(String(passphrase).toByteArray())).remove(K_PROBLEM).remove(K_LAST).apply()
+        BackupWorker.schedule(context)
+        run()
+    }
+
+    /** Stops writing. The files already in the folder are the person's and stay there. */
+    fun stop() {
+        prefs.getString(K_FOLDER, null)?.let { f ->
+            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(f), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        }
+        prefs.edit().clear().apply()
+        BackupWorker.cancel(context)
+    }
+
+    /** Writes one backup now. True when it is in the folder and was opened again to make sure. */
+    suspend fun run(): Boolean = withContext(Dispatchers.IO) {
+        val folder = prefs.getString(K_FOLDER, null)?.let(Uri::parse) ?: return@withContext false
+        val local = File(context.cacheDir, "backup.age")
+        runCatching {
+            val pass = String(unwrap(prefs.getString(K_PASS, null) ?: error("no passphrase"))).toCharArray()
+            Age.encrypt(local.outputStream().buffered(), pass).use { RhythmRepository.get(context).writeRecord(it) }
+            // A backup that was never opened is a hope. Open it the way a restore would before it counts.
+            Age.decrypt(local.inputStream().buffered(), pass).use { RepoImport().read(it) }
+            pass.fill(' ')
+            val tree = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+            val file = DocumentsContract.createDocument(context.contentResolver, tree, "application/octet-stream", "$PREFIX${LocalDate.now()}-${System.currentTimeMillis() / 1000 % 100_000}$SUFFIX")
+                ?: error("the folder did not take the file")
+            (context.contentResolver.openOutputStream(file) ?: error("the folder did not open the file")).use { out -> local.inputStream().use { it.copyTo(out) } }
+            tidy(folder)
+        }.onSuccess { prefs.edit().putLong(K_LAST, System.currentTimeMillis()).remove(K_PROBLEM).apply() }
+            .onFailure {
+                Log.w(TAG, "Backup not written: ${it.javaClass.simpleName}: ${it.message}")
+                prefs.edit().putString(K_PROBLEM, "The last backup was not written. Check that the folder is still there.").apply()
+            }.also { local.delete() }.isSuccess
+    }
+
+    /** Removes Ebbflow's own older backups from the folder. Nothing else in it is touched. */
+    private fun tidy(folder: Uri) {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+        val own = mutableListOf<Triple<String, String, Long>>()
+        context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
+            while (c.moveToNext()) { val n = c.getString(1) ?: continue; if (OWN.matches(n)) own += Triple(c.getString(0), n, c.getLong(2)) }
+        }
+        own.sortedByDescending { it.third }.drop(KEEP).forEach { (id, _, _) ->
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(folder, id)) }
+        }
+    }
+
+    private fun name(folder: Uri): String = DocumentsContract.getTreeDocumentId(folder).substringAfterLast(':').ifBlank { "the top folder" }
+
+    // The passphrase is needed again each day, so it is kept, wrapped by a key that never leaves this phone's keystore.
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance(STORE).apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE).run {
+            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+            generateKey()
+        }
+    }
+
+    private fun wrap(data: ByteArray): String = Cipher.getInstance(GCM).run { init(Cipher.ENCRYPT_MODE, key()); Base64.encodeToString(iv + doFinal(data), Base64.NO_WRAP) }
+
+    private fun unwrap(text: String): ByteArray {
+        val all = Base64.decode(text, Base64.NO_WRAP)
+        return Cipher.getInstance(GCM).run { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, all, 0, 12)); doFinal(all, 12, all.size - 12) }
+    }
+
+    companion object {
+        private const val TAG = "Backup"
+        private const val K_FOLDER = "folder"
+        private const val K_PASS = "wrapped"
+        private const val K_LAST = "last"
+        private const val K_PROBLEM = "problem"
+        private const val STORE = "AndroidKeyStore"
+        private const val ALIAS = "ebbflow-backup"
+        private const val GCM = "AES/GCM/NoPadding"
+        const val KEEP = 7
+        const val PREFIX = "ebbflow-"
+        const val SUFFIX = ".repo.zip.age"
+        private val OWN = Regex("^ebbflow-\\d{4}-\\d{2}-\\d{2}-\\d+\\.repo\\.zip\\.age$")
+        /** Short enough to remember, long enough that scrypt makes guessing hopeless. */
+        const val MIN_PASSPHRASE = 12
+    }
+}
+
+class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = if (Backup(applicationContext).run()) Result.success() else Result.retry()
+
+    companion object {
+        private const val NAME = "backup"
+
+        fun schedule(context: Context) = WorkManager.getInstance(context).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS).setInitialDelay(24, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build())
+
+        fun cancel(context: Context) = WorkManager.getInstance(context).cancelUniqueWork(NAME)
+    }
+}

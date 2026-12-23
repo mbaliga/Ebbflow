@@ -52,7 +52,7 @@ class PrivacyActivity : ComponentActivity() {
             "What it works out" to
                 "Your normal for each signal you choose (the Baseline file), the stretches of days when a signal changed, and which signals tend to move together. All of it is worked out on this phone. A link between two signals means they moved together, never that one caused the other. Ebbflow does not diagnose anything and is not a medical device.",
             "Taking it with you" to
-                "Export my record writes everything as a zip to a place you choose. That is the only way your data leaves Ebbflow, and only you can start it.",
+                "Export my record writes everything as a zip to a place you choose. If you set up a backup, a copy locked with your passphrase is written each day into the folder you picked. Those are the only two ways your data leaves Ebbflow, and only you can start them. If the folder you pick is synced by another app, the locked file goes where that app sends it.",
             "Sample data" to
                 "Explore with sample data shows a made-up record. It is kept in a separate file, marked as sample on every screen, never exported, and deleted when you leave it. Your own record is not changed while it is shown.",
             "Stopping" to
