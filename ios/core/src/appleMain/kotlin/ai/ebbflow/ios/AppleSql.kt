@@ -22,7 +22,7 @@ import sqlite3.SQLITE_OPEN_CREATE
 import sqlite3.SQLITE_OPEN_FULLMUTEX
 import sqlite3.SQLITE_OPEN_READWRITE
 import sqlite3.SQLITE_ROW
-import sqlite3.sqlite3
+import cnames.structs.sqlite3
 import sqlite3.sqlite3_bind_double
 import sqlite3.sqlite3_bind_int64
 import sqlite3.sqlite3_bind_null
@@ -41,7 +41,7 @@ import sqlite3.sqlite3_open_v2
 import sqlite3.sqlite3_prepare_v2
 import sqlite3.sqlite3_reset
 import sqlite3.sqlite3_step
-import sqlite3.sqlite3_stmt
+import cnames.structs.sqlite3_stmt
 
 class SqlTrouble(message: String) : Exception(message)
 
