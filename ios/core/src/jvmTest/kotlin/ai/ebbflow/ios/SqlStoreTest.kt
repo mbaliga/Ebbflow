@@ -21,7 +21,7 @@ class SqlStoreTest {
         val a = run(MemoryStore()); val b = run(SqlStore(JdbcSql()))
         assertEquals(a.available, b.available); assertEquals(a.readings, b.readings)
         assertEquals(a.snapshot?.changes, b.snapshot?.changes); assertEquals(a.snapshot?.graph, b.snapshot?.graph)
-        assertEquals(a.resolved, b.resolved); assertEquals(a.perspectives, b.perspectives)
+        assertEquals(a.resolved, b.resolved); assertEquals(a.linkViews, b.linkViews)
         for (k in a.available) {
             val x = a.days.days(k); val y = b.days.days(k)
             assertEquals(x.keys, y.keys, k); x.forEach { (d, v) -> assertEquals(v, y.getValue(d), 1e-9, "$k $d") }
