@@ -359,7 +359,9 @@ class JourneyTest {
         runBlocking {
             val client = HealthConnectClient.getOrCreate(ctx)
             val from = day.atStartOfDay(zone).toInstant()
+            val mark = client.getChangesToken(androidx.health.connect.client.request.ChangesTokenRequest(setOf(StepsRecord::class)))
             client.deleteRecords(StepsRecord::class, androidx.health.connect.client.time.TimeRangeFilter.between(from.plusSeconds(17 * 3600), from.plusSeconds(20 * 3600)))
+            note("changes Health Connect told of after the deletion: ${client.getChanges(mark).changes.map { it::class.simpleName }}; its own total now: ${repo.healthConnectSteps(day)}")
             repo.sync()
         }
         val after = repo.state.value.resolved["steps"]?.get(day)?.value

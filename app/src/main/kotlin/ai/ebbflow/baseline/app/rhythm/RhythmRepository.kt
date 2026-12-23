@@ -237,19 +237,24 @@ class RhythmRepository private constructor(private val context: Context) {
         val grants = health.granted()
         if (closed && HealthConnectSource.IN_BACKGROUND !in grants) return
         val month = LocalDate.now(zone).minusDays(HC_DAYS)
+        // Health Connect says what changed, but its list of deletions is not something to rest a number on: the last
+        // days are read again each time, and the whole month once a day.
+        val near = LocalDate.now(zone).minusDays(2)
+        val whole = now.toEpochMilli() - prefs.getLong(K_HC_WHOLE, 0L) > 20 * HOUR_MS
         for (kind in HealthConnectSource.Kind.entries) if (kind.permission in grants) runCatching {
             val mark = prefs.getString(K_HC_MARK + kind.name, null)
-            val next: String; val from: LocalDate?
+            val next: String; val from: LocalDate
             if (mark == null) { next = health.mark(kind); from = month }
             else {
                 val since = health.since(kind, mark)
                 next = since.next
-                from = if (since.all) month else since.from?.atZone(zone)?.toLocalDate()?.let { maxOf(it, month) }
+                from = if (since.all || whole) month else maxOf(minOf(since.from?.atZone(zone)?.toLocalDate() ?: near, near), month)
             }
-            if (from != null) readHealth(kind, from, now, zone, dirty)
+            readHealth(kind, from, now, zone, dirty)
             prefs.edit().putString(K_HC_MARK + kind.name, next).apply()
             if (HealthConnectSource.HISTORY in grants) readHistory(kind, month, zone, dirty)
         }.onFailure { Log.w(TAG, "Health Connect ${kind.name} skipped: ${it.message}") }
+        if (whole) prefs.edit().putLong(K_HC_WHOLE, now.toEpochMilli()).apply()
     }
 
     /** Reads whole days again and brings the record in line with them: added, edited and deleted readings. */
@@ -681,6 +686,7 @@ class RhythmRepository private constructor(private val context: Context) {
         private const val TAG = "Rhythm"
         private const val K_HC_MARK = "hc.mark."
         private const val K_HC_BACK = "hc.back."
+        private const val K_HC_WHOLE = "hc.whole"
         /** How far back Health Connect lets an app read without the history permission. */
         private const val HC_DAYS = 29L
         private const val HISTORY_DAYS = 730L
