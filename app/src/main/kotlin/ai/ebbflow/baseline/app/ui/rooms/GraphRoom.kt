@@ -1,0 +1,112 @@
+package ai.ebbflow.baseline.app.ui.rooms
+
+import ai.ebbflow.baseline.app.ui.Acts
+import ai.ebbflow.baseline.app.ui.Place
+import ai.ebbflow.baseline.app.ui.Scene
+import ai.ebbflow.baseline.app.ui.kit.*
+import ai.ebbflow.rhythm.Category
+import ai.ebbflow.rhythm.Frame
+import ai.ebbflow.rhythm.LifeEdge
+import ai.ebbflow.rhythm.LifeGraph
+import ai.ebbflow.rhythm.LifeNode
+import ai.ebbflow.rhythm.Relation
+import ai.ebbflow.rhythm.Say
+import ai.ebbflow.rhythm.Step
+import ai.ebbflow.rhythm.Thing
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+/** The living map. Cells that move together sit side by side; a tap lights up what is joined. */
+@Composable
+fun GraphRoom(s: Scene, act: Acts, start: String? = null) {
+    val a = s.a
+    var view by rememberSaveable { mutableIntStateOf(0) }; var picked by rememberSaveable { mutableStateOf(start) }; var month by rememberSaveable { mutableIntStateOf(-1) }; var search by rememberSaveable { mutableStateOf<String?>(null) }
+    val g by produceState<LifeGraph?>(null, a) { value = a?.let { act.graph(it) } }
+    val sources = remember(a) { a?.let { LifeGraph.sources(it, s.nameOf) } }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Words(listOf("Life", "Sources"), view, { view = it; picked = null }, Modifier.weight(1f)); Icon(Mark.SEARCH, "Search", { search = if (search == null) "" else null }); SettingsDoor(act)
+        }
+        val graph = (if (view == 0) g else sources) ?: return@Column
+        if (a == null) return@Column
+        val frame = graph.frames.getOrNull(if (month < 0 || view == 1) graph.frames.lastIndex else month) ?: graph.frames.last()
+        search?.let { q -> Column(Modifier.padding(horizontal = EDGE)) { Field(q, { search = it.take(30) }, "Find"); graph.nodes.filter { q.isNotBlank() && it.label.contains(q.trim(), true) }.take(5).forEach { n -> Line(n.label, { picked = n.id; search = null }, hint = thing(n.kind), go = false) } } }
+        if (graph.map.cells.size < 3) { Column(Modifier.padding(horizontal = EDGE)) { Emblem(Modifier.fillMaxWidth().height(260.dp).padding(vertical = 20.dp)); Mid(if (view == 0) "Needs a week of readings." else "Nothing connected.", Type.label) }; return@Column }
+        TissueMap(graph.map, things(graph, frame), threads(graph, frame), picked, { picked = it }, "${graph.nodes.size} things, ${frame.links.size} links", Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+        if (view == 0) MonthSlider(graph.frames.map { it.label }, graph.frames.indexOf(frame), { month = if (it == graph.frames.lastIndex) -1 else it }, Modifier.padding(horizontal = EDGE))
+        Column(Modifier.padding(horizontal = EDGE)) {
+            val n = picked?.let(graph::node)
+            if (n != null) Joined(n, graph, frame, s, act, view)
+            else if (view == 0) {
+                val links = remember(a) { a.linkViews.filter { it.explainedBy == null && it.say == null } }
+                if (links.isNotEmpty() && month < 0) { Part("Links", tip = "Two things that move together. Open one to see how sure, or test it."); links.take(8).forEach { LinkLine(it, act) } }
+                val out = remember(a) { a.linkViews.filter { it.explainedBy != null } }
+                if (out.isNotEmpty() && month < 0) { Part("Explained away"); out.take(4).forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, hint = l.explainedBy, go = false) } }
+            }
+            Spacer(Modifier.height(36.dp))
+        }
+    }
+}
+
+/** What the picked cell is, and everything joined to it. */
+@Composable
+private fun Joined(n: LifeNode, g: LifeGraph, f: Frame, s: Scene, act: Acts, view: Int) {
+    val a = s.a!!
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Head(n.label, style = Type.value); Mid(thing(n.kind)) }
+        if (view == 0 && n.kind != Thing.CONTEXT) Icon(Mark.EDIT, "Edit ${n.label}", { act.go(open(n)) }) else if (n.kind == Thing.RULE) Word("Change", { act.go(Place.Rule(n.id.removePrefix("decider:"))) }) }
+    val near = (f.links + g.edges).filter { it.a == n.id || it.b == n.id }.sortedByDescending { it.step?.ordinal ?: -1 }
+    near.take(10).forEach { e ->
+        val o = g.node(if (e.a == n.id) e.b else e.a) ?: return@forEach; val link = if (e.relation == Relation.LINK) a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } else null
+        if (link != null) LinkLine(link, act) else Line(o.label, null, hint = relation(e, n.id))
+    }
+    if (view == 0 && n.id in a.days.keys) Line("Days", { act.go(Place.Measure(n.id, a.today.toEpochDays().toLong())) })
+}
+
+private fun open(n: LifeNode): Place = when { n.id.startsWith("test:") -> Place.Test(n.id.removePrefix("test:")); n.id.startsWith("habit:") -> Place.EditHabit(n.id.removePrefix("habit:")); n.id.startsWith("mark:") -> Place.Days(0, mark = n.id.removePrefix("mark:")); else -> Place.Thing(n.id) }
+
+private fun thing(t: Thing) = when (t) { Thing.BEHAVIOUR -> "Habit"; Thing.SIGNAL -> "Measure"; Thing.SOURCE -> "Source"; Thing.RULE -> "Rule"; Thing.STATE -> "How you felt"; Thing.EVENT -> "Event"; Thing.CONTEXT -> "Context"; Thing.TEST -> "Test"; Thing.LINK -> "Link" }
+
+private fun relation(e: LifeEdge, me: String) = when (e.relation) {
+    Relation.LINK -> Say.step(e.step ?: Step.E1); Relation.MEASURED_BY -> if (e.a == me) "Measured by" else "Measures"; Relation.DELIVERS -> if (e.a == me) "Passes on" else "Comes through"
+    Relation.SETTLES -> if (e.a == me) "Settles" else "Settled by"; Relation.EXPLAINS -> if (e.a == me) "Covers a change in" else "May explain a change"; Relation.TRUE_ON -> "Differs at weekends"
+    Relation.CHANGES -> if (e.a == me) "Changes" else "Changed by"; Relation.MEASURES -> if (e.a == me) "Watches" else "Watched by"; Relation.PART_OF -> "Part of"
+}
+
+/** Texture says what kind of thing, strength how much hangs on it. */
+private fun things(g: LifeGraph, f: Frame): Map<String, Tissue> { val alive = f.alive.toSet(); return g.nodes.associate { n ->
+    val t = when (n.kind) { Thing.EVENT, Thing.CONTEXT -> Texture.CROSS; Thing.TEST, Thing.RULE -> Texture.CHECKS; Thing.BEHAVIOUR, Thing.STATE -> Texture.LINES; else -> when (n.category) { Category.SLEEP, Category.HEART -> Texture.HATCH; Category.DEVICE -> Texture.DOTS; Category.PRACTICE, Category.MIND -> Texture.LINES; else -> Texture.SOLID } }
+    n.id to Tissue(n.id, n.label, t, n.weight, n.id in alive, n.label)
+} }
+
+private fun threads(g: LifeGraph, f: Frame): List<Thread> = f.links.map { Thread(it.a, it.b, it.step?.ordinal ?: 1, it.effect > 0) } + g.edges.filter { it.a in f.alive && it.b in f.alive }.map { Thread(it.a, it.b, 1, true) }
+
+/** A signal as the person wants it: its name, joined with another, or off the screens. */
+@Composable
+fun ThingPage(s: Scene, act: Acts, id: String) {
+    val a = s.a ?: return; var name by rememberSaveable { mutableStateOf(a.labelOf(id)) }; var join by remember { mutableStateOf(false) }
+    val same = remember(a) { a.available.filter { it != id && it !in a.mine.hidden && !it.startsWith("app.minutes") && !ai.ebbflow.rhythm.Resolver.settles(it) && ai.ebbflow.rhythm.Signals.kindOf(it).unit == ai.ebbflow.rhythm.Signals.kindOf(id).unit }.sortedBy { a.labelOf(it) } }
+    Page(a.labelOf(id), act::back, foot = { Do("Save", { act.change("Renamed") { m -> m.copy(names = if (name.isBlank()) m.names - id else m.names + (id to name.trim())) }; act.back() }) }) {
+        Field(name, { name = it.take(30) }, "Name", Modifier.padding(top = 18.dp))
+        if (same.isNotEmpty() && !ai.ebbflow.rhythm.Resolver.settles(id)) { Line("Same as", { join = !join }, Modifier.padding(top = 12.dp), go = false); if (join) Words(same.map { a.labelOf(it) }, -1, { i -> act.change("Joined") { m -> m.copy(merged = m.merged + (id to same[i])) }; act.back() }) }
+        a.mine.merged.filterValues { it == id }.keys.forEach { k -> Line("${a.labelOf(k)} is joined in", { act.change("Split") { m -> m.copy(merged = m.merged - k) } }, value = "Split", go = false) }
+        Line("Hide", { act.change("Hidden") { m -> m.copy(hidden = m.hidden + id) }; act.back(); }, tip = "Off the screens and the graph. Still recorded.", go = false)
+    }
+}

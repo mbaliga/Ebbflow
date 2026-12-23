@@ -80,7 +80,7 @@ class Mw75StreamingService : LifecycleService() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.streaming_notification_title))
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_cell)
             .setOngoing(true)
             .setContentIntent(tap)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)

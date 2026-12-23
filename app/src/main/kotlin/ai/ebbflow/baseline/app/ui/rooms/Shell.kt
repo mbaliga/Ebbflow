@@ -1,0 +1,77 @@
+package ai.ebbflow.baseline.app.ui.rooms
+
+import ai.ebbflow.baseline.app.ui.Acts
+import ai.ebbflow.baseline.app.ui.Place
+import ai.ebbflow.baseline.app.ui.Room
+import ai.ebbflow.baseline.app.ui.Scene
+import ai.ebbflow.baseline.app.ui.kit.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+
+/** The whole app: four rooms and the pages on top of them. [recorder] is the one screen that needs the phone itself. */
+@Composable
+fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, page: Place?, evening: Boolean = false, onEvening: () -> Unit = {}, recorder: @Composable () -> Unit = {}) {
+    var day by rememberSaveable { mutableStateOf<Long?>(null) }; val keep = rememberSaveableStateHolder()
+    when {
+        evening && s.a != null -> Evening(s, act, onEvening)
+        page != null -> keep.SaveableStateProvider("page:$page") { when (page) {
+            is Place.Measure -> MeasurePage(s, act, page.key, page.day); is Place.Link -> LinkPage(s, act, page); is Place.Test -> TestPage(s, act, page.id); is Place.NewTest -> NewTestPage(s, act, page)
+            is Place.EditHabit -> HabitPage(s, act, page.id); is Place.Days -> DaysPage(s, act, page); is Place.Thing -> ThingPage(s, act, page.id); is Place.Rule -> RulePage(s, act, page.key)
+            Place.Settings -> SettingsPage(s, act); Place.Sources -> SourcesPage(s, act); Place.Signals -> SignalsPage(s, act); Place.Backup -> BackupPage(s, act); Place.Restore -> RestorePage(s, act)
+            Place.Sensitive -> SensitivePage(s, act); Place.Sharing -> SharingPage(s, act); Place.Privacy -> PrivacyPage(act::back); Place.Delete -> DeletePage(s, act); Place.Recorder -> recorder()
+        } }
+        !s.started && !s.sample -> Welcome(act)
+        else -> Column(Modifier.fillMaxSize()) {
+            if (s.sample) Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 12.dp), verticalAlignment = Alignment.CenterVertically) { Mid("Made-up samples", modifier = Modifier.weight(1f)); Word("Leave", { act.samples(false) }) }
+            Box(Modifier.weight(1f)) { keep.SaveableStateProvider(room) { when (room) {
+                Room.TODAY -> TodayRoom(s, act, day) { day = it }; Room.TIME -> TimeRoom(s, act, day, { day = it }); Room.HABITS -> HabitsRoom(s, act); Room.GRAPH -> GraphRoom(s, act)
+            } } }
+            Menu(room, onRoom)
+        }
+    }
+}
+
+/** Four words, apart by space alone. A lit cell sits over the room you are in. */
+@Composable
+private fun Menu(room: Room, onRoom: (Room) -> Unit) {
+    val c = hyle(); val tick = LocalTick.current; val d = LocalDensity.current
+    // Four short words stay on one line at any text size, as Android's own bars do.
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale.coerceAtMost(1.35f))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).selectableGroup(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Room.entries.forEach { r ->
+                val on = r == room
+                Column(Modifier.weight(1f).clickable(role = Role.Tab) { if (!on) { tick(r.ordinal); onRoom(r) } }.semantics { selected = on }.heightIn(min = 60.dp).padding(top = 10.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Canvas(Modifier.fillMaxWidth().height(12.dp)) { if (on) lit(Offset(size.width / 2, size.height / 2), 3.6.dp.toPx(), c) }
+                    T(r.label, Type.body.copy(fontWeight = if (on) FontWeight.Medium else FontWeight.Normal), Modifier.padding(top = 4.dp), color = if (on) c.textHigh else c.textMid, lines = 1)
+                }
+            }
+        }
+    }
+}
