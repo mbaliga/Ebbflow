@@ -3,13 +3,11 @@ pluginManagement {
     repositories {
         mavenCentral()
         gradlePluginPortal()
-        google()
     }
 }
 dependencyResolutionManagement {
     repositories {
         mavenCentral()
-        google()
     }
     // The same versions as Android, read from the same file.
     versionCatalogs { create("libs") { from(files("../../gradle/libs.versions.toml")) } }

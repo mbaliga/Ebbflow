@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -10,7 +11,15 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation("org.xerial:sqlite-jdbc:3.50.3.0")
     testImplementation(libs.junit)
+    testImplementation(kotlin("test"))
 }
+
+// The engine's own list of what a store must do.
+val contract by tasks.registering(Sync::class) {
+    from("../../core-rhythm/src/commonTest/kotlin/ai/ebbflow/rhythm/StoreContract.kt")
+    into(layout.buildDirectory.dir("contract"))
+}
+kotlin.sourceSets.test { kotlin.srcDir(contract) }
 
 val number = file("../VERSION").readText().trim()
 val stamp by tasks.registering {

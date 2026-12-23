@@ -18,6 +18,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.zip.ZipEntry
@@ -39,7 +40,7 @@ class ImportsTest {
         ZipOutputStream(f.outputStream()).use { z -> files.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() } }
     }
     private fun read(f: File) = Files.read(f, zone, dir.root, now)
-    private fun List<Observation>.settled(d: LocalDate = day): Map<String, Resolved> = Resolver(SourceOrder.of(this)).day(this, d).associate { it.resolved.key to it.resolved }
+    private fun List<Observation>.settled(d: LocalDate = day): Map<String, Resolved> = Resolver(SourceOrder.of(this)).day(this, d.toKotlinLocalDate()).associate { it.resolved.key to it.resolved }
     private fun List<Observation>.refs() = map(SourceRef::of).distinct().associate { it.device to it.kind }
 
     private fun Connection.devices(vararg d: Triple<Int, String, String>) {
