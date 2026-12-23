@@ -309,6 +309,8 @@ class JourneyTest {
         assertTrue("real record not reduced by samples", realRows.count { it.retractedAtMs == null }.toLong() >= realBeforeSamples)
         part("three-years") {
             val made = System.currentTimeMillis(); runBlocking { repo.enterSample(days = 1095) }; val rows = AppDatabase.sample(ctx).rhythmDao().activeCount()
+            val st = ai.ebbflow.baseline.app.data.RoomRecordStore(AppDatabase.sample(ctx)); fun took(what: () -> Any?): Long { val x = System.currentTimeMillis(); what(); return System.currentTimeMillis() - x }
+            note("three years, by part: settled ${took { st.settled() }} ms, plain days ${took { st.plainDays() }} ms, plain sources ${took { st.plainSources() }} ms, seen ${took { st.bodySeen(0, Long.MAX_VALUE) }} ms, body days ${took { st.bodyDays() }} ms, counts ${took { st.counts() }} ms, span ${took { st.span() }} ms")
             val t = System.currentTimeMillis(); val a = ai.ebbflow.rhythm.Ledger(ai.ebbflow.baseline.app.data.RoomRecordStore(AppDatabase.sample(ctx)), "t").analyse(); val opened = System.currentTimeMillis() - t
             val v = System.currentTimeMillis(); a.views.today(); val drawn = System.currentTimeMillis() - v; val g = System.currentTimeMillis(); ai.ebbflow.rhythm.LifeGraph.of(a)
             note("three years: $rows readings, made in ${t - made} ms, opened cold in $opened ms, Today in $drawn ms, links and graph in ${System.currentTimeMillis() - g} ms")
