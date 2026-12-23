@@ -4,7 +4,9 @@ import ai.ebbflow.baseline.app.data.AppDatabase
 import ai.ebbflow.baseline.app.ingest.HealthConnectSource
 import ai.ebbflow.baseline.app.rhythm.RhythmRepository
 import ai.ebbflow.baseline.app.ui.MainActivity
+import ai.ebbflow.rhythm.Age
 import ai.ebbflow.rhythm.SampleRecord
+import ai.ebbflow.rhythm.encrypt
 import ai.ebbflow.rhythm.Why
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
@@ -258,7 +260,7 @@ class JourneyTest {
         run {
             val pass = "four plain test words".toCharArray(); val locked = File(ctx.cacheDir, "backup-test.age")
             runBlocking {
-                ai.ebbflow.rhythm.Age.encrypt(FileOutputStream(locked), pass).use { repo.writeRecord(it) }
+                Age.encrypt(FileOutputStream(locked), pass).use { repo.writeRecord(it) }
                 val started = System.currentTimeMillis(); val holds = repo.check({ locked.inputStream() }, pass)
                 val wrong = runCatching { repo.check({ locked.inputStream() }, "not the words".toCharArray()) }.exceptionOrNull()
                 assertTrue("a wrong passphrase is told apart", wrong is ai.ebbflow.rhythm.Age.WrongPassphrase)
