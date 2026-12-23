@@ -3,6 +3,7 @@ package ai.ebbflow.rhythm
 import kotlin.math.roundToLong
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.math.abs
@@ -71,7 +72,7 @@ data class Resolved(
     @Serializable
     data class Stretch(val at: Long, val until: Long, val device: String, val why: Why)
 
-    val day: LocalDate get() = LocalDate.parse(dayText)
+    @Transient val day: LocalDate = LocalDate.parse(dayText)
     val provisional: Boolean get() = stretches.any { it.why == Why.PROVISIONAL }
 
     /** The settled hours as readings, for the hours of the day in a normal and for "by this time" comparisons. */

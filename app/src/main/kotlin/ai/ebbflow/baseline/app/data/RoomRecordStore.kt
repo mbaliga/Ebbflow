@@ -9,6 +9,8 @@ import ai.ebbflow.rhythm.Resolved
 import ai.ebbflow.rhythm.Signals
 import ai.ebbflow.rhythm.SourceRef
 import kotlinx.serialization.json.Json
+import java.util.Optional
+import java.util.concurrent.CompletableFuture
 
 /** The shared engine's record, kept in Room. What each call means is written at [RecordStore]; the core's `StoreContract` checks it. */
 class RoomRecordStore(private val db: AppDatabase) : RecordStore {
@@ -28,6 +30,11 @@ class RoomRecordStore(private val db: AppDatabase) : RecordStore {
     override fun bodySeen(from: Long, until: Long) = dao.bodySeen(from, until).map { r ->
         RecordStore.Seen(r.key, SourceRef(r.app ?: r.device ?: r.src, r.device.takeIf { r.app != null }, r.deviceKind?.let(DeviceKind::valueOf) ?: DeviceKind.UNKNOWN), r.day)
     }.distinct()
+    /** The three slow reads side by side. Room keeps several readers open, so none waits for another. */
+    override fun opening(): RecordStore.Opening {
+        val days = CompletableFuture.supplyAsync(::plainDays); val sources = CompletableFuture.supplyAsync(::plainSources)
+        return RecordStore.Opening(settled(), days.get(), sources.get())
+    }
     override fun bodyDays() = dao.bodyDays()
     override fun plainDays(): List<RecordStore.DayTotal> {
         val totals = dao.plainDays()
@@ -40,7 +47,10 @@ class RoomRecordStore(private val db: AppDatabase) : RecordStore {
     override fun counts() = dao.counts().associate { it.src to it.n }
     override fun latestAt(src: String) = dao.latestAt(src)
 
-    override fun settled() = dao.resolved().mapNotNull { r -> runCatching { JSON.decodeFromString(Resolved.serializer(), r.json) }.getOrNull() }
+    /** Years of days, each a small JSON text: read on every core the phone has. */
+    override fun settled(): List<Resolved> = dao.resolved().parallelStream()
+        .map { r -> Optional.ofNullable(runCatching { JSON.decodeFromString(Resolved.serializer(), r.json) }.getOrNull()) }
+        .toArray().mapNotNull { (it as Optional<*>).orElse(null) as Resolved? }
     override fun settle(days: Collection<Long>, rows: List<Resolved>) = db.runInTransaction {
         each(days.toList()) { dao.clearResolved(it) }
         each(rows) { some -> dao.putResolved(some.map { ResolvedRow(it.key, it.day.toEpochDays().toLong(), it.value, JSON.encodeToString(Resolved.serializer(), it)) }) }
