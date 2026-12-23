@@ -149,7 +149,7 @@ private fun Reason(state: RhythmState, told: Resolved?, picked: Resolved.Stretch
             LaunchedEffect(day) { own = repo.healthConnectSteps(day) }
             own?.let { Text("Health Connect's own total for the day: ${"%,d".format(it)}.", style = MaterialTheme.typography.bodySmall, color = c.textMid) }
         }
-        Quiet("How ${state.labelOf(key).lowercase()} is settled >", { onSignal(key) }, Modifier.padding(top = 2.dp), inset = false)
+        Quiet("How this is settled >", { onSignal(key) }, Modifier.padding(top = 2.dp), inset = false)
     }
 }
 

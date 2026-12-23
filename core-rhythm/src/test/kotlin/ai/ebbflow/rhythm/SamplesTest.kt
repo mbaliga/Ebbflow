@@ -31,6 +31,13 @@ class SamplesTest {
         assertEquals(a.size, a.toSet().size)
     }
 
+    @Test fun todayIsMadeUpOnlyAsFarAsNow() {
+        val now = end.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val r = SampleRecord.generate(20, end, zone, until = now).observations
+        assertTrue(r.all { (it.untilMs ?: it.atMs) <= now })
+        assertTrue(r.any { it.key == "steps" && Series.localDate(it) == end })
+    }
+
     @Test fun sparseRecordHasGaps() {
         val full = SampleRecord.generate(60, end, zone).observations
         val sparse = SampleRecord.generate(60, end, zone, density = 0.4).observations

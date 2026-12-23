@@ -248,6 +248,7 @@ class ResolverTest {
         val g = SourceGraph.of(Resolver(SourceOrder.of(rows)).day(rows, d0).map { it.resolved }, listOf(Triple("liftoff.launches", "xyz.mdhv.liftoff", 3)))
         assertEquals(listOf(watch.deviceId, phone.deviceId), g.behind("steps").map { it.from })
         assertEquals(1.0, g.behind("steps").first().led!!, 0.0)
+        assertEquals(listOf(1, 1), g.behind("steps").map { it.used }) // the phone never led the day, yet its errand counts
         assertEquals(1, g.edges.count { it.relation == SourceGraph.Relation.SETTLES && it.to == "steps" })
         assertTrue(g.edges.any { it.relation == SourceGraph.Relation.DELIVERS && it.from == SourceGraph.appNode("app.watch") && it.to == watch.deviceId })
         assertEquals(Rule.ONE_SENSOR, g.nodes.single { it.id == SourceGraph.deciderOf("hr") }.rule)

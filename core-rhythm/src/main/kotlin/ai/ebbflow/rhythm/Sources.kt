@@ -99,7 +99,7 @@ enum class Why(val says: String) {
     @SerialName("your_choice") YOUR_CHOICE("you chose it for this stretch"),
     @SerialName("activity") ACTIVITY("it led during a workout"),
     @SerialName("measure") MEASURE("it comes first for this measure"),
-    @SerialName("kind") KIND("of the kind of device it is"),
+    @SerialName("kind") KIND("its kind of device comes first"),
     @SerialName("main") MAIN("it is your main device"),
     /** Nobody said which of two like devices leads. It goes to the one worn more lately, until the person says. */
     @SerialName("provisional") PROVISIONAL("it was worn on more days lately, and you have not named a main device"),

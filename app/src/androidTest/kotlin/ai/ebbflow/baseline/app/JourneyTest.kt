@@ -142,7 +142,7 @@ class JourneyTest {
             tap("< Back")
         }
         tab("Changes"); shot("$prefix-changes")
-        tab("Constellation"); shot("$prefix-constellation")
+        tab("Graph"); shot("$prefix-constellation")
         runCatching {
             compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Your ontology"))
             shot("$prefix-constellation-links")
@@ -202,6 +202,7 @@ class JourneyTest {
         runCatching { runBlocking { seedHealthConnect(zone) } }
             .onSuccess { note("health connect: seeded 10 days") }
             .onFailure { note("health connect seed failed: ${it.javaClass.simpleName}: ${it.message}") }
+            .also { if (HealthConnectSource(ctx).status() == HealthConnectSource.Status.AVAILABLE) assertTrue("test readings went into Health Connect: ${it.exceptionOrNull()}", it.isSuccess) }
         runBlocking { repo.sync() }
         val realAfterSync = realCount()
         note("real record after first read: $realAfterSync readings, sources ${repo.state.value.sources.counts}")
@@ -308,7 +309,7 @@ class JourneyTest {
         runBlocking { repo.enterSample(days = 120) }
         waitText("Made-up data")
         tab("Rhythm"); shot("light-sample-rhythm")
-        tab("Constellation"); shot("light-sample-constellation")
+        tab("Graph"); shot("light-sample-constellation")
         runBlocking { repo.leaveSample() }
         scenario.close()
         note("done: $n screenshots")
