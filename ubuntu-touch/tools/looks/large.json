@@ -1,0 +1,10 @@
+[
+ {"do": "Ui.look = 'light'; Ui.type = 2; change('sample', {on: true})", "wait": 6, "shot": "40-today"},
+ {"do": "home(1)", "shot": "41-time"},
+ {"do": "stage.children[1].item.view = 'weeks'", "shot": "42-weeks"},
+ {"do": "home(2)", "shot": "43-habits"},
+ {"do": "home(3)", "shot": "44-graph"},
+ {"do": "push('Signal', {key: 'hr'})", "shot": "45-signal"},
+ {"do": "push('Settings', {})", "shot": "46-settings"},
+ {"do": "push('Files', {})", "shot": "47-files"}
+]

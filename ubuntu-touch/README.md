@@ -1,0 +1,54 @@
+# Ebbflow for Ubuntu Touch
+
+One click package: a Qt window, and the shared engine (`core-rhythm/`) on a small Java runtime beside it. They talk over a pipe. No account, no network; the package does not ask for one.
+
+## What it records
+
+| | |
+|---|---|
+| Steps | On phones whose port has a step counter, while Ebbflow runs and for what the counter kept since the phone started |
+| Habits | By hand, in one tap |
+| Watches, rings, other phones | From a file: Gadgetbridge, Amazfish, Apple Health, Fitbit, Samsung Health, CSV, or an Ebbflow backup or export |
+
+## What Ubuntu Touch does not let an app do
+
+- See which apps are used, or when the screen, sound mode or dark theme changes.
+- Keep working once it is closed or the screen is off.
+- Read another app's files. You hand each file over.
+- Save backups by itself to a folder you pick. You send each one where you want it.
+
+## Build
+
+Java 21, Docker and `clickable-ut` 8.10.0, on a machine of the package's own kind (arm64 for phones):
+
+```bash
+./gradlew -p ubuntu-touch/core test jars
+ubuntu-touch/package/parts.sh
+cd ubuntu-touch && clickable build --arch arm64
+```
+
+`CLICKABLE_FRAMEWORK=ubuntu-sdk-20.04.1` makes the package for phones on 20.04. The Ubuntu Touch workflow makes all of them.
+
+## Install a test build
+
+1. From the workflow run, download `ebbflow-ubuntu-touch-arm64` and unzip it.
+2. Copy the `.click` for your version, 24.04 or 20.04, to the phone.
+3. Tap it in File Manager and open it with OpenStore. Or, over USB: `clickable install <file>.click`.
+
+## Test
+
+- `tools/look.sh` plays a script in the window and keeps pictures; it fails if the window complains.
+- `tools/use.sh` makes and ticks a habit with a pointer and a keyboard, then looks in the record.
+- `tools/steps.sh` runs beside a stand-in for the phone's step counter.
+- `tools/confined.py` runs the package inside Ubuntu Touch's own confinement.
+
+Not covered: a real step counter, the phone's file chooser, sound, and speed and battery on a phone. Imports are tested on made-up files.
+
+## OpenStore
+
+Not uploaded. Before the first upload:
+
+1. Choose the package name. It is `ebbflow.asystemofcells` here, and **can't change after the first upload**. It stands in `package/manifest.json`, `app/CMakeLists.txt` and `tools/`.
+2. Sign in at open-store.io and submit a new app under that name.
+3. Upload the arm64 and amd64 packages for 24.04, and the arm64 one for 20.04.
+4. Fill in the listing from `package/LISTING.md`. The workflow's `pictures-arm64` has the screenshots.

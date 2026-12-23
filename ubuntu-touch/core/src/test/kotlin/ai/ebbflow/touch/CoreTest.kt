@@ -87,6 +87,7 @@ class CoreTest {
         val grid = stretch().list("grid"); val at = stretch()["todayAt"].jsonPrimitive.int
         assertEquals("1.0", grid[at - 2].text); assertEquals("0.0", grid[at - 1].text); assertEquals("null", grid[at].toString())
         c.ask("log", """{"key":"$key","day":"2026-12-24"}"""); assertEquals("1.0", stretch().list("grid")[at - 1].text)
+        assertEquals(371, c.ask("year").list("days").size)
         refuses("future") { c.ask("log", """{"key":"$key","day":"2026-12-26"}""") }
         c.ask("habit.end", """{"id":"${stretch()["id"].text}"}"""); assertEquals(0, c.ask("habits").list("habits").size)
     }
@@ -135,6 +136,16 @@ class CoreTest {
             c.ask("sample", """{"on":false}"""); assertEquals("Mine", c.ask("habits").list("habits").single()["label"].text)
         }
         assertFalse(File(home, "sample.db").exists())
+    }
+
+    @Test fun `a source taken out can be put back, or brought in again`() = core().use { c ->
+        val file = table().path; c.ask("bring", """{"file":"$file"}""")
+        fun days() = c.ask("day", """{"day":"2026-12-22"}""").list("signals").size
+        c.ask("remove", """{"src":"import:table"}"""); assertEquals(0, days())
+        c.ask("putback", """{"src":"import:table"}"""); assertEquals(2, days())
+        c.ask("remove", """{"src":"import:table"}"""); c.ask("bring", """{"file":"$file"}"""); assertEquals(2, days())
+        assertEquals(2, c.ask("weeks").list("signals").size); assertEquals(371, c.ask("year", """{"key":"steps"}""").list("days").size)
+        assertTrue(c.ask("graph", """{"month":"2026-11"}""").list("nodes").isNotEmpty()); assertEquals(listOf("Nov", "Oct"), c.ask("graph").list("months").map { it["label"].text })
     }
 
     @Test fun `steps from the phone, and nothing unlikely`() = core().use { c ->

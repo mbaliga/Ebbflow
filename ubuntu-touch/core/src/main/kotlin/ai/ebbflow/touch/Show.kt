@@ -15,9 +15,9 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** Numbers as a person reads them. */
+/** Numbers as a person reads them. [value]'s `fine` keeps a decimal where two numbers are compared. */
 object Show {
-    fun value(v: Double, unit: String): String = when (unit) {
+    fun value(v: Double, unit: String, fine: Boolean = false): String = when (unit) {
         "min" -> v.roundToInt().let { m -> if (m >= 60) "${m / 60} h ${m % 60}" else "$m min" }
         "min_after_midnight" -> v.roundToInt().mod(1440).let { "%d:%02d".format(it / 60, it % 60) }
         ChangeDetector.DAYS_A_WEEK -> "${plain(v)} a week"
@@ -26,11 +26,11 @@ object Show {
         "count", "value" -> plain(v)
         "of 5", "of 4" -> plain(v)
         "m" -> if (abs(v) >= 1000) "%.1f km".format(Locale.ROOT, v / 1000) else "${v.roundToInt()} m"
-        "ml" -> if (abs(v) >= 1000) "%.1f l".format(Locale.ROOT, v / 1000) else "${v.roundToInt()} ml"
+        "ml" -> if (abs(v) >= 1000) "%.2f".format(Locale.ROOT, v / 1000).trimEnd('0').trimEnd('.') + " l" else "${v.roundToInt()} ml"
         "drinks" -> plain(v)
         "°C from usual" -> "%+.1f °C".format(Locale.ROOT, v)
         "per min" -> "${plain(v)} /min"
-        else -> "${plain(v)} $unit"
+        else -> (if (fine && abs(v) < 300) "%.1f".format(Locale.ROOT, v).removeSuffix(".0") else plain(v)) + " $unit"
     }
 
     /** `67 – 72 bpm`: the unit once, and one number when both read the same. */

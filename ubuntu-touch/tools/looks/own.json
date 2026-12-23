@@ -1,0 +1,14 @@
+[
+ {"do": "push('Files', {given: '@HOME@/table.csv'})", "wait": 8, "shot": "20-brought-in"},
+ {"do": "home(0)", "wait": 5, "shot": "21-own-day"},
+ {"do": "home(1)"},
+ {"do": "push('Stretches', {line: stage.children[1].item.settled, devices: stage.children[1].item.d.lines.devices, day: ''})", "shot": "22-stretches"},
+ {"do": "home(2)", "shot": "23-no-habits"},
+ {"do": "change('habit', {label: 'Stretch', how: 'done', daysAWeek: 4}); change('habit', {label: 'Coffee', key: 'caffeine.mg', how: 'amount', step: 80}); change('log', {key: 'caffeine.mg', value: 80})", "wait": 6, "shot": "24-habits"},
+ {"do": "home(3)", "shot": "25-graph"},
+ {"do": "push('Sources', {})", "shot": "26-devices"},
+ {"do": "stack.itemAt(0).item.up('phone')", "wait": 8, "shot": "27-preview"},
+ {"do": "home(0); push('Files', {}); stack.itemAt(0).item.write('backup', {pass: 'correct horse battery'})", "wait": 10, "shot": "28-saved"},
+ {"do": "change('erase'); home(0)", "wait": 5, "shot": "29-erased"},
+ {"do": "ask('look', {file: '@HOME@/nothing'})", "shot": "30-trouble"}
+]

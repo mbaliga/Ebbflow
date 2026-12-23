@@ -76,7 +76,7 @@ class Collect(
         val inside = stages.mapNotNull { (s, kind) ->
             val a = maxOf(s.start, at); val b = minOf(s.end, until)
             if (b > a) Span(a, b) to kind else null
-        }
+        }.let { all -> if (all.all { it.second == SleepStage.ASLEEP }) emptyList() else all } // "asleep" alone says nothing of deep or REM
         Nights.rows(SleepSession(Span(at, until), ref, zone, inside), src, algo).forEach { done[it.id] = it }
     }
 

@@ -1,0 +1,6 @@
+[
+ {"do": "Ui.look = 'light'; change('sample', {on: true})", "wait": 6, "shot": "60-today"},
+ {"do": "home(1)", "shot": "61-time"},
+ {"do": "home(2)", "shot": "62-habits"},
+ {"do": "home(3)", "shot": "63-graph"}
+]

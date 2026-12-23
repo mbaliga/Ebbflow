@@ -3,6 +3,8 @@ package ai.ebbflow.touch
 import ai.ebbflow.rhythm.Age
 import ai.ebbflow.rhythm.Analysis
 import ai.ebbflow.rhythm.DayKind
+import ai.ebbflow.rhythm.DayNames
+import ai.ebbflow.rhythm.dayOf
 import ai.ebbflow.rhythm.DeviceKind
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
@@ -90,13 +92,16 @@ class Core(
         "habits" -> view().habits()
         "links" -> view().links()
         "link" -> view().link(a.text("a"), a.text("b"), (a.number("lag") ?: 0.0).toInt())
-        "graph" -> view().graph(a.flag("sources"))
+        "graph" -> view().graph(a.flag("sources"), a.maybe("month"))
+        "weeks" -> view().weeks()
+        "year" -> view().year(a.maybe("key"))
         "signals" -> view().signals()
         "sources" -> view().sources()
         "preview" -> view().preview(JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")))
         "rules" -> { ledger.rules = JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")); changed() }
         "select" -> { ledger.analyseFirst(); select(a.text("key"), a.flag("on")); changed() }
         "remove" -> { ledger.withdraw(listOf(a.text("src"))); changed() }
+        "putback" -> { store.putBack(a.text("src")); ledger.settleAll(); changed() }
 
         "log" -> log(a)
         "unlog" -> { store.withdraw(listOf(a.text("id")), now(), Reconcile.BY_PERSON); changed() }
@@ -271,6 +276,8 @@ class Core(
                 if (read.readings.isEmpty()) throw CannotRead("empty")
                 skipped = read.skipped
                 val names = read.readings.mapNotNull { o -> o.device?.let { SourceRef.of(o).deviceId to it } }.toMap()
+                // Bringing a file in again is a yes to what was taken out before.
+                own.putBack(read.readings.first().src)
                 own.together { ledger.addNewest(read.readings, names) }
                 ledger.settleChanged()
             }
@@ -279,7 +286,7 @@ class Core(
         val span = own.span()
         return buildJsonObject {
             put("kind", kind.name.lowercase()); put("added", own.counts().values.sum() - before); put("skipped", skipped)
-            span?.let { put("from", ai.ebbflow.rhythm.dayOf(it.first).toString()); put("until", ai.ebbflow.rhythm.dayOf(it.last).toString()) }
+            span?.let { put("from", DayNames.date(dayOf(it.first), ledger.today())); put("until", DayNames.date(dayOf(it.last), ledger.today())) }
         }
     }
 

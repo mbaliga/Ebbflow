@@ -8,6 +8,7 @@ import ai.ebbflow.rhythm.DayInPerspective
 import ai.ebbflow.rhythm.DayNames
 import ai.ebbflow.rhythm.DeviceKind
 import ai.ebbflow.rhythm.Direction
+import ai.ebbflow.rhythm.GraphBuilder
 import ai.ebbflow.rhythm.GraphEdge
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
@@ -23,7 +24,7 @@ import ai.ebbflow.rhythm.SourceRef
 import ai.ebbflow.rhythm.SourceRules
 import ai.ebbflow.rhythm.Span
 import ai.ebbflow.rhythm.Spread
-import ai.ebbflow.rhythm.dayOf
+import ai.ebbflow.rhythm.YearMonth
 import ai.ebbflow.rhythm.minusDays
 import ai.ebbflow.rhythm.minusWeeks
 import ai.ebbflow.rhythm.plusDays
@@ -64,6 +65,10 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
     private fun perspective(key: String, day: LocalDate): DayInPerspective? =
         if (day == today) a.perspectives[key] else Perspective.of(a.days, key, day)
 
+    /** A mean of half a day is not the mean of a day: the pulse before the evening is always lower. */
+    private fun halfway(key: String, day: LocalDate) = day == today && Signals.kindOf(key).rollup == DailyRollup.MEAN && Resolver.ruleOf(key) == ai.ebbflow.rhythm.Rule.ONE_SENSOR && Resolver.settles(key)
+    private fun stand(p: DayInPerspective) = Show.stand(p).let { JsonObject(it + ("clock" to JsonPrimitive(unit(p.key) == "min_after_midnight")) + if (halfway(p.key, p.day)) mapOf("code" to JsonPrimitive("few")) else emptyMap()) }
+
     // The day.
 
     fun day(asked: LocalDate?): JsonElement {
@@ -84,18 +89,18 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
 
     /** At most two things that set the day apart from days like it. */
     private fun headline(stands: List<Pair<String, DayInPerspective>>): List<JsonObject> = stands
-        .filter { (k, p) -> p.sameWeekday.days.size >= 4 && k in FIRST && (a.snapshot?.baseline?.signal(k)?.comesAndGoes != true) }
+        .filter { (k, p) -> p.sameWeekday.days.size >= 4 && k in FIRST && !halfway(k, p.day) && (a.snapshot?.baseline?.signal(k)?.comesAndGoes != true) }
         .map { (k, p) -> Triple(k, p, abs(p.below - p.above).toDouble() / p.sameWeekday.days.size) }
         .filter { (_, p, share) -> share >= 0.75 && !(p.value == 0.0 && p.below == 0 && p.above == 0) }
         .sortedByDescending { it.third }.distinctBy { family(it.first) }.take(2)
         .map { (k, p, _) -> buildJsonObject { put("key", k); put("label", label(k)); put("up", p.below > p.above); put("clock", unit(k) == "min_after_midnight"); put("time", unit(k) == "min") } }
 
-    private fun family(key: String) = when { key.startsWith("sleep.") -> "sleep"; key.startsWith("hr") -> "heart"; Signals.kindOf(key).category == Category.DEVICE -> "phone"; key in setOf("steps", "distance", "energy.active", "flights") -> "walk"; else -> key }
+    private fun family(key: String) = when { key.startsWith("sleep.") -> "sleep"; key.startsWith("hr") -> "heart"; Signals.kindOf(key).category == Category.DEVICE -> "phone"; key in setOf("steps", "distance", "energy.active", "flights") -> "walk"; key.startsWith("habit.") -> key; else -> key.substringBefore('.') }
 
     private fun row(key: String, p: DayInPerspective): JsonObject = buildJsonObject {
-        put("key", key); put("label", label(key)); put("value", p.value); put("text", say(key, p.value)); put("main", key in FIRST)
+        put("key", key); put("label", label(key)); put("value", p.value); put("text", say(key, p.value)); put("main", key in FIRST && !(key == "screen.minutes" && "phone.screen.minutes" in a.selected))
         p.upToHour?.let { put("hour", it) }
-        put("stand", Show.stand(p)); put("days", Show.group(p.sameWeekday))
+        put("stand", stand(p)); put("whole", !halfway(key, p.day)); put("days", Show.group(p.sameWeekday))
         p.sameWeekday.spread?.let { s -> put("usual", Show.range(s.q1, s.q3, unit(key))) }
         a.resolved[key]?.get(p.day)?.let { r -> put("sure", r.certainty.name.lowercase()) }
     }
@@ -110,7 +115,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
             put("settled", buildJsonArray { ordered(l.settled.keys).mapNotNull { l.settled[it] }.filter { it.stretches.isNotEmpty() }.forEach { r -> addJsonObject {
                 put("key", r.key); put("label", label(r.key)); put("text", say(r.key, r.value)); put("sure", r.certainty.name.lowercase())
                 put("stretches", buildJsonArray { r.stretches.forEach { s -> addJsonObject {
-                    put("from", (maxOf(s.at, l.span.start) - l.span.start) / length); put("to", (minOf(s.until, l.span.end) - l.span.start) / length); put("device", s.device); put("why", s.why.name.lowercase())
+                    put("from", (maxOf(s.at, l.span.start) - l.span.start) / length); put("to", (minOf(s.until, l.span.end) - l.span.start) / length); put("at", s.at); put("until", s.until); put("device", s.device); put("why", s.why.name.lowercase())
                 } } })
                 put("others", buildJsonArray { r.others.filter { !it.copy }.forEach { o -> addJsonObject { put("device", device(o.device)); put("theirs", say(r.key, o.theirs)); put("ours", say(r.key, o.ours)) } } })
                 put("hours", Show.numbers(r.hours))
@@ -130,17 +135,20 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
             val by = hours[d].orEmpty().filter { it.res != ai.ebbflow.rhythm.Resolution.DAY }.groupBy { Series.localHour(it) }
             return (0..23).map { h -> by[h]?.let { r -> if (level) r.map { it.value }.average() else r.sumOf { it.value } } }
         }
+        val stands = perspective(key, day)
+        // A day still going would look low next to whole ones, so there it is left out.
+        val whole = if (stands?.upToHour != null || halfway(key, day)) day.minusDays(1) else day
         return buildJsonObject {
             put("key", key); put("label", label(key)); put("unit", unit(key)); put("day", day.toString())
             put("weekday", DayNames.full(day)); put("weekdayIndex", (day.toEpochDays() + 3).mod(7))
-            perspective(key, day)?.let { p -> put("text", say(key, p.value)); put("value", p.value); put("stand", Show.stand(p)); p.upToHour?.let { put("hour", it) } }
-            put("weekdays", buildJsonArray { Perspective.byWeekday(table, key, day).forEach { add(Show.group(it)) } })
-            put("months", buildJsonArray { Perspective.byMonth(table, key, day).forEach { add(Show.group(it)) } })
+            stands?.let { p -> put("text", say(key, p.value)); if (whole == day) put("value", p.value); put("stand", stand(p)); p.upToHour?.let { put("hour", it) } }
+            put("weekdays", buildJsonArray { Perspective.byWeekday(table, key, whole).forEach { add(Show.group(it)) } })
+            put("months", buildJsonArray { Perspective.byMonth(table, key, whole).forEach { add(Show.group(it)) } })
             // The same weekday, hour by hour, week under week.
             val like = weeks.map { day.minusWeeks(it) }.map { it to hoursOf(it) }.filter { (_, h) -> h.any { it != null } }
             put("like", buildJsonArray { like.forEach { (d, h) -> addJsonObject { put("date", DayNames.date(d, today)); put("hours", Show.numbers(h)); table.days(key)[d]?.let { put("text", say(key, it)) } } } })
             val from = day.minusDays(83)
-            put("strip", buildJsonArray { val own = table.days(key); for (i in 0..83) add(own[from.plusDays(i)]?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull) })
+            put("strip", buildJsonArray { val own = table.days(key); for (i in 0..83) add(own[from.plusDays(i)]?.takeIf { from.plusDays(i) <= whole }?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull) })
             normal?.let { n -> put("normal", buildJsonObject { put("low", n.low); put("center", n.center); put("high", n.high); put("text", Show.range(n.low, n.high, unit(key))); put("n", n.n); put("ready", n.status.name == "OK")
                 n.activeDays?.takeIf { n.comesAndGoes }?.let { put("activeDays", it) } }) }
             put("scale", buildJsonObject { val v = table.days(key).subMap(day.minusDays(365), day.plusDays(1)).values; if (v.isNotEmpty()) { put("low", say(key, v.min())); put("high", say(key, v.max())) } })
@@ -153,7 +161,40 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
 
     private fun change(c: ai.ebbflow.rhythm.ChangeEvent) = buildJsonObject {
         put("key", c.key); put("label", label(c.key)); put("up", c.direction == Direction.UP); put("from", DayNames.date(LocalDate.parse(c.from), today)); put("fromDay", c.from)
-        put("going", LocalDate.parse(c.until) >= today.minusDays(2)); put("before", Show.value(c.before, c.unit)); put("after", Show.value(c.after, c.unit))
+        put("going", LocalDate.parse(c.until) >= today.minusDays(2)); put("before", Show.value(c.before, c.unit, fine = true)); put("after", Show.value(c.after, c.unit, fine = true))
+    }
+
+    /** Twelve weeks of each main signal, with the stretches that moved away from what came before. */
+    fun weeks(): JsonElement = buildJsonObject {
+        val first = today.minusDays(83); val changes = a.snapshot?.changes.orEmpty().filter { shown(it.key) && LocalDate.parse(it.until) >= first }
+        val keys = ordered(a.selected).filter { k -> !k.startsWith(Signals.APP_MINUTES_PREFIX) && (k in FIRST || changes.any { it.key == k }) }
+            .let { all -> all.filter { k -> k in FIRST && k != "screen.minutes" || all.none { it != k && it in FIRST && family(it) == family(k) } } }.distinctBy { if (it in FIRST) it else family(it) }
+        put("signals", buildJsonArray { keys.sortedBy { k -> if (changes.any { it.key == k }) 0 else 1 }.forEach { k ->
+            val days = a.days.days(k); val going = k in a.perspectives && (a.perspectives[k]?.upToHour != null || halfway(k, today))
+            if ((0..83).count { days[first.plusDays(it)] != null } >= 3) addJsonObject {
+                put("key", k); put("label", label(k)); put("main", k in FIRST)
+                put("strip", buildJsonArray { for (i in 0..83) add(days[first.plusDays(i)]?.takeIf { i < 83 || !going }?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull) })
+                a.snapshot?.baseline?.signal(k)?.let { n -> put("normal", buildJsonObject { put("low", n.low); put("high", n.high) }) }
+                put("changes", buildJsonArray { changes.filter { it.key == k }.sortedByDescending { it.from }.forEach { c ->
+                    fun at(d: String) = JsonPrimitive((LocalDate.parse(d).toEpochDay() - first.toEpochDay()).toInt().coerceAtLeast(0))
+                    add(JsonObject(change(c) + mapOf("at" to at(c.from), "to" to at(c.until))))
+                } })
+            }
+        } })
+        put("from", DayNames.date(first, today))
+    }
+
+    /** A year of one signal, a column a week, Monday on top. */
+    fun year(asked: String?): JsonElement = buildJsonObject {
+        val keys = ordered(a.selected).filterNot { it.startsWith(Signals.APP_MINUTES_PREFIX) }; val key = asked?.takeIf { it in keys } ?: keys.firstOrNull() ?: return JsonObject(emptyMap())
+        val first = today.minusDays((today.toEpochDays() + 3).mod(7)).minusWeeks(52); val days = a.days.days(key)
+        val held = days.subMap(first, today.plusDays(1))
+        put("key", key); put("label", label(key)); put("keys", buildJsonArray { keys.filter { it in FIRST && it != "screen.minutes" || it == key }.take(6).forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
+        put("days", Show.numbers((0..370).map { i -> first.plusDays(i).let { if (it > today) null else days[it] } })); put("first", first.toString())
+        val v = held.values.sorted(); if (v.isNotEmpty()) { put("low", v[(v.size * 0.05).toInt()]); put("high", v[((v.size - 1) * 0.95).toInt()]); put("lowText", say(key, v.first())); put("highText", say(key, v.last())); put("middle", say(key, ai.ebbflow.rhythm.Stats.median(v))) }
+        put("months", buildJsonArray { (0..52).forEach { w -> val d = first.plusDays(w * 7L + 6); if (d.dayOfMonth <= 7) add(JsonArray(listOf(JsonPrimitive(w), JsonPrimitive(DayNames.month(d.monthNumber))))) } })
+        put("marks", buildJsonArray { mine.marks.filter { (it.last ?: today) >= first }.forEach { m -> addJsonObject { put("label", mine.kind(m.kind).label); put("from", (maxOf(m.first, first).toEpochDay() - first.toEpochDay()).toInt()); put("to", ((m.last ?: today).toEpochDay() - first.toEpochDay()).toInt()); put("when", DayNames.date(m.first, today)) } } })
+        put("count", held.size)
     }
 
     // Habits.
@@ -189,16 +230,17 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
 
     // Links and the graph.
 
-    private fun edges(): List<GraphEdge> = a.snapshot?.graph?.edges.orEmpty().filter { e -> shown(e.a) && shown(e.b) && mine.words.none { it.about(e.a, e.b) && it.say != LinkWord.Say.REASON } }
+    private fun edges(): List<GraphEdge> = known(a.snapshot?.graph?.edges.orEmpty())
+    private fun known(all: List<GraphEdge>) = all.filter { e -> shown(e.a) && shown(e.b) && mine.words.none { it.about(e.a, e.b) && it.say != LinkWord.Say.REASON } }
 
     private fun edge(e: GraphEdge) = buildJsonObject {
         put("a", e.a); put("b", e.b); put("aLabel", label(e.a)); put("bLabel", label(e.b)); put("lag", e.lag); put("up", e.effect > 0); put("effect", e.effect); put("n", e.n)
-        put("low", e.ci[0]); put("high", e.ci[1]); put("strength", (abs(e.effect) * 5).toInt().coerceIn(1, 5)); put("clock", unit(e.b) == "min_after_midnight")
+        put("low", e.ci[0]); put("high", e.ci[1]); put("strength", (abs(e.effect) * 5).toInt().coerceIn(1, 5)); put("clock", unit(e.b) == "min_after_midnight"); put("level", Signals.kindOf(e.b).rollup != DailyRollup.SUM)
         mine.words.firstOrNull { it.about(e.a, e.b) }?.reason?.let { put("reason", it.removePrefix("kind:").let { r -> if (it.startsWith("kind:")) mine.kind(r).label else label(r) }) }
     }
 
-    fun links(): JsonElement = buildJsonObject {
-        put("changes", buildJsonArray { a.snapshot?.changes.orEmpty().filter { shown(it.key) && LocalDate.parse(it.until) >= today.minusDays(60) }.sortedByDescending { it.from }.distinctBy { it.key }.forEach { add(change(it)) } })
+    fun links(): JsonObject = buildJsonObject {
+        put("changes", buildJsonArray { a.snapshot?.changes.orEmpty().filter { shown(it.key) && LocalDate.parse(it.until) >= today.minusDays(60) }.sortedWith(compareByDescending<ai.ebbflow.rhythm.ChangeEvent> { it.from }.thenBy { FIRST.indexOf(it.key).let { i -> if (i < 0) FIRST.size else i } }).distinctBy { family(it.key) }.forEach { add(change(it)) } })
         put("links", buildJsonArray { edges().forEach { add(edge(it)) } })
         put("aside", buildJsonArray { mine.words.forEach { w -> addJsonObject { put("a", w.a); put("b", w.b); put("aLabel", label(w.a)); put("bLabel", label(w.b)); put("say", w.say.name.lowercase()) } } })
         put("tested", a.snapshot?.graph?.tested ?: 0); put("days", a.days.keys.maxOfOrNull { a.days.days(it).size } ?: 0); put("needs", 28)
@@ -211,7 +253,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
         val pairs = xs.entries.mapNotNull { (d, v) -> ys[d.plusDays(lag)]?.takeIf { d.plusDays(lag) < today }?.let { Triple(d, v, it) } }.sortedBy { it.second }
         val third = pairs.size / 3
         fun group(name: String, some: List<Triple<LocalDate, Double, Double>>) = JsonObject(Show.group(DayGroup(name, some.map { it.first to it.third })) + buildJsonObject {
-            if (some.isNotEmpty()) { put("of", Show.range(some.first().second, some.last().second, unit(x))); Spread.of(some.map { it.third }, 1)?.let { put("middle", say(y, it.median)) } } }.toMap())
+            if (some.isNotEmpty()) { put("of", Show.range(some.first().second, some.last().second, unit(x))); Spread.of(some.map { it.third }, 1)?.let { put("middle", Show.value(it.median, unit(y), fine = true)) } } }.toMap())
         val e = edges().firstOrNull { it.a == x && it.b == y && it.lag == lag }
         return buildJsonObject {
             put("a", x); put("b", y); put("lag", lag); put("aLabel", label(x)); put("bLabel", label(y)); e?.let { put("edge", edge(it)) }
@@ -221,11 +263,14 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
         }
     }
 
-    fun graph(withSources: Boolean): JsonElement {
-        val g = a.snapshot?.graph
+    /** [until] draws the map as it stood at the end of a month, from the ninety days before. */
+    fun graph(withSources: Boolean, until: String?): JsonElement {
+        val then = until?.let { m -> YearMonth(m.substringBefore('-').toInt(), m.substringAfter('-').toInt()).atEndOfMonth() }
+        val g = if (then == null) a.snapshot?.graph else GraphBuilder().build(a.days.only(a.selected), then.minusDays(89), then)
+        val edges = known(g?.edges.orEmpty())
         val nodes = g?.nodes.orEmpty().filter { shown(it.id) && !it.id.startsWith(Signals.APP_MINUTES_PREFIX) }
         val ids = nodes.mapTo(LinkedHashSet()) { it.id }
-        val links = edges().filter { it.a in ids && it.b in ids }
+        val links = edges.filter { it.a in ids && it.b in ids }
         val feeds = if (!withSources) emptyList() else a.sources.edges.filter { it.relation == SourceGraph.Relation.MEASURES }.mapNotNull { e ->
             val to = if (e.to.startsWith("decider:")) e.to.removePrefix("decider:") else e.to
             if (to in ids && e.from.startsWith("device:")) Triple(e.from, to, e.led ?: 0.0) else null
@@ -239,6 +284,10 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
             })
             put("edges", buildJsonArray { links.forEach { add(edge(it)) } })
             put("feeds", buildJsonArray { feeds.forEach { (f, t, led) -> addJsonObject { put("a", f); put("b", t); put("led", led) } } })
+            // Months the map can go back to: those with enough days before their end.
+            put("months", buildJsonArray { val start = ids.mapNotNull { k -> a.days.days(k).keys.firstOrNull() }.minOrNull(); val now = YearMonth.from(today)
+                if (start != null) (1..11).map { now.minusMonths(it.toLong()) }.filter { it.atEndOfMonth() >= start.plusDays(28) }.forEach { m -> addJsonObject { put("id", m.toString()); put("label", DayNames.month(m.monthValue)) } } })
+            links().let { l -> put("aside", l.getValue("aside")); put("days", l.getValue("days")); put("needs", l.getValue("needs")) }
             put("hasSources", a.sources.nodes.any { it.kind == SourceGraph.Kind.DEVICE })
         }
     }

@@ -115,6 +115,9 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
         SourceRef(app ?: device ?: getString(1), device.takeIf { app != null }, kindOf(getString(4)) ?: DeviceKind.UNKNOWN)
     }.distinct()
 
+    /** The person changed their mind about a source they took out. */
+    fun putBack(src: String) = change("UPDATE obs SET retracted = NULL, retracted_by = NULL WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it) }
+
     // SQL, in small.
 
     private fun run(sql: String) { db.createStatement().use { it.execute(sql) } }

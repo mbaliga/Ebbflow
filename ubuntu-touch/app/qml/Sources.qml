@@ -1,0 +1,35 @@
+import QtQuick 2.12
+import "."
+
+Page {
+    id: page
+    property var d: null
+    title: qsTr("Devices")
+    function reload() { window.ask("sources", {}, function(x) { if (!page) return; d = x; bar.draft = null }) }
+    readonly property var rules: bar.draft || (d ? d.rules : null)
+    readonly property var kinds: d && rules ? rules.order.filter(function(k) { return d.devices.some(function(v) { return v.kind === k }) }) : []
+    function edit(f) { var r = JSON.parse(JSON.stringify(rules)); f(r); bar.draft = JSON.stringify(r) === JSON.stringify(d.rules) ? null : r }
+    function up(k) { edit(function(r) { var o = r.order, before = kinds[kinds.indexOf(k) - 1]; o.splice(o.indexOf(k), 1); o.splice(o.indexOf(before), 0, k) }) }
+
+    T { visible: page.d && page.d.devices.length === 0; width: parent.width; soft: true; text: qsTr("None yet") }
+    Section { visible: page.kinds.length > 1; text: qsTr("Who comes first"); about: qsTr("When two record the same time, the first one counts. They are never added up.") }
+    Repeater { model: page.kinds.length > 1 ? page.kinds : []
+        Item { width: parent.width; height: Ui.dp(50)
+            T { anchors.verticalCenter: parent.verticalCenter; text: (index + 1) + "   " + Ui.kind(modelData); size: 18 }
+            Press { visible: index > 0; width: Ui.dp(48); anchors { right: parent.right; rightMargin: -Ui.dp(12); verticalCenter: parent.verticalCenter } name: qsTr("Move %1 up").arg(Ui.kind(modelData)); onClicked: page.up(modelData); T { anchors.centerIn: parent; text: "^"; size: 22; color: Ui.accent } } } }
+    Toggle { visible: page.kinds.length > 1; text: qsTr("Workouts"); under: qsTr("The device it was started on counts"); on: page.rules ? page.rules.workout_leads : true; onClicked: page.edit(function(r) { r.workout_leads = !r.workout_leads }) }
+    RulesBar { id: bar }
+
+    Section { visible: page.d && page.d.devices.length > 0; text: qsTr("Yours"); about: qsTr("The main device settles a tie between two of the same kind.") }
+    Repeater { model: page.d ? page.d.devices : []
+        Row2 { texture: index; text: modelData.name; under: modelData.measures.filter(function(m) { return m.led >= .05 }).slice(0, 4).map(function(m) { return m.label }).join("  "); value: page.rules && page.rules.main === modelData.id ? qsTr("Main") : page.rules && page.rules.left_out.indexOf(modelData.id) >= 0 ? qsTr("Left out") : ""
+            onClicked: { var out = page.rules.left_out.indexOf(modelData.id) >= 0, main = page.rules.main === modelData.id; window.choose(modelData.name, [{ id: "main", label: main ? qsTr("Not the main one") : qsTr("Main device") }, { id: "out", label: out ? qsTr("Use it") : qsTr("Leave it out") }, { id: "run", label: qsTr("First in workouts") }, { id: "name", label: qsTr("Rename") }], function(id) {
+                if (id === "name") window.push("Rename", { key: modelData.id, name: modelData.name })
+                else page.edit(function(r) { if (id === "main") r.main = main ? null : modelData.id; if (id === "run") r.activities = { any: modelData.id }; if (id === "out") r.left_out = out ? r.left_out.filter(function(x) { return x !== modelData.id }) : r.left_out.concat([modelData.id]) }) }) } } }
+
+    Section { visible: page.d && page.d.shared.length > 0; text: qsTr("By signal") }
+    Repeater { model: page.d ? page.d.shared : []; Row2 { text: modelData.label; value: { var m = page.rules && page.rules.measures[modelData.key]; return m && (m.first.length || m.overlap !== "lead" || m.left_out.length) ? qsTr("Own rule") : "" } onClicked: window.push("Measure", { key: modelData.key }) } }
+
+    Section { visible: page.d && page.d.files.length > 0; text: qsTr("Brought in") }
+    Repeater { model: page.d ? page.d.files : []; Row2 { text: Ui.source(modelData.src); value: Ui.count(modelData.n); onClicked: window.choose(Ui.source(modelData.src), [{ id: "remove", label: qsTr("Take out") }, { id: "", label: qsTr("Keep") }], function(id) { var src = modelData.src; if (id) window.change("remove", { src: src }, function() { window.say(qsTr("%1 taken out").arg(Ui.source(src)), qsTr("Undo"), function() { window.change("putback", { src: src }) }) }) }) } }
+}
