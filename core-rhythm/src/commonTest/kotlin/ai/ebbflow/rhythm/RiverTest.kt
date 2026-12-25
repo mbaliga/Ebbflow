@@ -67,5 +67,14 @@ class RiverTest {
         val watch = Rivers.of(g, "device:sample-watch"); assertTrue(watch.streams.any { it.run == Run.OUT }); for (m in mains) check(Rivers.of(g, m), m)
     }
 
+    /** Steps and deep sleep may be surer than steps and sleep. The number on the river of sleep is still that of sleep. */
+    @Test fun aPartsNumberNeverStandsForTheWhole() {
+        val (_, g) = graph(150); val f = g.frames.last(); val steps = LifeEdge("steps", "sleep.minutes", Relation.LINK, Step.E1, .2f, 1); val deep = LifeEdge("steps", "sleep.deep.minutes", Relation.LINK, Step.E3, .6f, 1)
+        fun join(links: List<LifeEdge>) = Rivers.joins(g.copy(edges = emptyList(), frames = listOf(f.copy(links = links)))).single()
+        assertEquals(steps, join(listOf(deep, steps)).own); assertEquals(join(listOf(steps)).strength, join(listOf(deep, steps)).strength); assertEquals(null, join(listOf(deep)).own)
+    }
+
+    @Test fun whatIsKnownOnlyOfNowIsNotToldOfThen() { val (_, g) = graph(150); assertTrue(Rivers.joins(g).any { it.of.first().relation == Relation.TRUE_ON }); assertTrue(Rivers.joins(g, g.frames.first()).none { it.of.first().relation == Relation.TRUE_ON }) }
+
     @Test fun aPartHasItsOwnRiver() { val (_, g) = graph(150); val r = Rivers.of(g, "sleep.deep.minutes"); assertNotNull(r.streams.firstOrNull { it.id == "screen.late.minutes" }); assertTrue(r.streams.none { it.id == "sleep.minutes" }) }
 }

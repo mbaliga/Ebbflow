@@ -75,12 +75,13 @@ fun GraphRoom(s: Scene, act: Acts, start: String? = null, first: Int = 0) {
             val joins = remember(graph, frame) { Rivers.joins(graph, frame) }
             if (view == 1) { Told(n, graph, act); val rest = mains.filter { it != main }; if (rest.isNotEmpty()) { Part("Others", tip = SHAPE); rest.forEach { id -> val o = graph.node(id)!!; val k = joins.count { it.a == id && it.of.first().relation == Relation.MEASURES }; Line(o.label, { to(id) }, hint = if (o.kind == Thing.SOURCE) Say.count(k, "measure") else Say.count(joins.count { it.b == id && it.of.first().relation == Relation.MEASURES }, "source"), go = false) } } }
             else {
-                if (lit) Joined(n, graph, frame, s, act)
+                if (lit) Joined(n, graph, frame, s, act, month < 0)
                 // One line for each join, the surest first: a night's parts say the same as the night.
                 if (month < 0) {
                     var all by rememberSaveable { mutableStateOf(false) }
                     val links = remember(a, joins, main, lit) { joins.filter { !lit || (it.a != main && it.b != main) }.mapNotNull { w -> w.of.firstOrNull { it.relation == Relation.LINK }?.let { e -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } } }.filter { it.explainedBy == null && it.say == null } }
-                    if (links.isNotEmpty()) { Part(if (lit) "Other links" else "Links", tip = SHAPE); (if (all) links else links.take(6)).forEach { LinkLine(it, act) }; if (links.size > 6) Word(if (all) "Fewer" else "All ${links.size}", { all = !all }, Modifier.flush(), strong = false) }
+                    if (links.isNotEmpty()) { Part(if (lit) "Other links" else "Links", tip = SHAPE); val every = remember(a, links) { links + a.linkViews.filter { l -> l !in links && l.explainedBy == null && l.say == null && graph.node(l.a) != null && graph.node(l.b) != null && (!lit || (l.a != main && l.b != main)) } }
+                    (if (all) every else links.take(6)).forEach { LinkLine(it, act) }; if (every.size > minOf(6, links.size)) Word(if (all) "Fewer" else "All ${every.size}", { all = !all }, Modifier.flush(), strong = false) }
                     val out = remember(a) { a.linkViews.filter { it.explainedBy != null } }
                     if (out.isNotEmpty() && !lit) { Part("Explained away"); out.take(4).forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, hint = l.explainedBy, go = false) } }
                 }
@@ -94,13 +95,17 @@ private const val SHAPE = "What comes first runs in from above, what follows run
 
 /** What the main thing is, and everything joined to it. */
 @Composable
-private fun Joined(n: LifeNode, g: LifeGraph, f: Frame, s: Scene, act: Acts) {
-    val a = s.a!!
+private fun Joined(n: LifeNode, g: LifeGraph, f: Frame, s: Scene, act: Acts, now: Boolean) {
+    val a = s.a!!; var parts by remember(n.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Head(n.label, style = Type.value); Mid(thing(n.kind)) }
         if (n.kind != Thing.CONTEXT) Icon(Mark.EDIT, "Edit ${n.label}", { act.go(open(n)) }) }
     val near = remember(g, f, n) { Rivers.joins(g, f, n.id).filter { it.a == n.id || it.b == n.id } }
-    near.forEach { j -> val e = j.of.first(); val o = g.node(j.other(n.id)) ?: return@forEach; val link = if (e.relation == Relation.LINK) a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } else null
-        if (link != null) LinkLine(link, act) else Line(o.label, null, hint = relation(e, n.id)) }
+    fun link(e: LifeEdge) = if (e.relation == Relation.LINK && now) a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } else null
+    near.forEach { j -> val e = j.of.first(); val o = g.node(j.other(n.id)) ?: return@forEach; val l = link(e)
+        if (l != null) LinkLine(l, act) else Line(o.label, null, hint = if (e.relation == Relation.LINK) "Moved together that month" else relation(e, n.id)) }
+    // Deep sleep says much the same as sleep: out of the way, and never out of reach.
+    val rest = near.flatMap { it.of.drop(1) }.mapNotNull(::link)
+    if (rest.isNotEmpty()) { if (parts) rest.forEach { LinkLine(it, act) }; Word(if (parts) "Fewer" else "${rest.size} more", { parts = !parts }, Modifier.flush(), strong = false) }
     if (n.id in a.days.keys) Line("Days", { act.go(Place.Measure(n.id, a.today.toEpochDays().toLong())) })
 }
 
@@ -133,7 +138,7 @@ private fun said(g: LifeGraph, f: Frame, main: String, a: Analysis): (String) ->
     return { id -> all.getOrPut(id) {
         val label = g.node(id)?.label ?: id
         if (id == main) Said(label, aloud = listOfNotNull(label, "$before before".takeIf { before > 0 }, "$after after".takeIf { after > 0 }, "$along beside".takeIf { along > 0 }).joinToString(", "))
-        else { val j = own[id]; val e = j?.of?.first()
+        else { val j = own[id]; val now = f === g.frames.last(); val e = j?.of?.first()?.takeIf { it.relation != Relation.LINK || (j.own != null && now) }
             val more = when { e == null -> null; e.relation == Relation.LINK -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag }?.effect; e.relation == Relation.MEASURES && e.effect > 0 && g.edges.any { it.relation == Relation.SETTLES && it.b == j.b } -> "${(e.effect * 100).toInt()}% of days"; else -> null }
             Said(label, more, listOfNotNull(label, if (j == null) null else if (!j.directed) "same day as $name" else if (j.b == main) "before $name" else "after $name", more, e?.takeIf { it.relation == Relation.LINK }?.let { Say.step(it.step ?: Step.E1) }).joinToString(", ")) }
     } }

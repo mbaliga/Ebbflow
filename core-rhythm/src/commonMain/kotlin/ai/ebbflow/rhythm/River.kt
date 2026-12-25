@@ -13,9 +13,11 @@ import kotlin.math.sqrt
 /** What a stream is made of, so that its kind can be seen without a hue: hatch, dots, grain or lines. */
 @Serializable enum class Grain { HATCH, DOTS, GRAIN, LINES }
 
-/** Everything that joins two things, as one: its parts say the same as the whole. The surest first. */
+/** Everything that joins two things, as one: its parts say much the same as the whole. What was found between the two themselves comes first, then the surest. */
 @Serializable
 data class Join(val a: String, val b: String, /** The first comes before the second. */ val directed: Boolean, /** 0 to 1. */ val strength: Float, val of: List<LifeEdge>) {
+    /** What was found between these two and not between their parts: the only one whose number may stand for them. */
+    val own: LifeEdge? get() = of.firstOrNull { it.a == a && it.b == b || it.a == b && it.b == a }
     fun other(id: String) = if (a == id) b else a
 }
 
@@ -63,10 +65,12 @@ object Rivers {
     fun joins(g: LifeGraph, f: Frame = g.frames.last(), keep: String? = null): List<Join> {
         val ids = g.nodes.map { it.id }.toSet(); val rule = g.edges.filter { it.relation == Relation.SETTLES }.associate { it.a to it.b }
         fun home(id: String): String { val m = rule[id] ?: id; return if (m == keep) m else WHOLE[m]?.takeIf { it in ids } ?: m }
-        return (f.links + g.edges.filter { it.relation != Relation.SETTLES && it.a in f.alive && it.b in f.alive }).filter { it.a in ids && it.b in ids }
+        // What holds on weekends is worked out from the last three months, so it is only told of now.
+        val now = f === g.frames.last()
+        return (f.links + g.edges.filter { (now || it.relation != Relation.TRUE_ON) &&  it.relation != Relation.SETTLES && it.a in f.alive && it.b in f.alive }).filter { it.a in ids && it.b in ids }
             .map { Triple(home(it.a), home(it.b), it) }.filter { it.first != it.second && (keep == null || WHOLE[keep] !in listOf(it.first, it.second) || it.third.a == keep || it.third.b == keep) }
             .groupBy { (a, b, _) -> if (a < b) a to b else b to a }.values.map { same ->
-                val own = same.sortedWith(compareByDescending<Triple<String, String, LifeEdge>> { strength(it.third) }.thenByDescending { it.first == it.third.a && it.second == it.third.b }.thenByDescending { directed(it.third) }.thenByDescending { abs(it.third.effect) }.thenBy { it.third.a }.thenBy { it.third.b })
+                val own = same.sortedWith(compareByDescending<Triple<String, String, LifeEdge>> { it.first == it.third.a && it.second == it.third.b }.thenByDescending { strength(it.third) }.thenByDescending { directed(it.third) }.thenByDescending { abs(it.third.effect) }.thenBy { it.third.a }.thenBy { it.third.b })
                 val top = own.first(); Join(top.first, top.second, directed(top.third), strength(top.third), own.map { it.third })
             }.sortedWith(compareByDescending<Join> { it.strength }.thenByDescending { abs(it.of.first().effect) }.thenBy { it.a }.thenBy { it.b })
     }
@@ -103,7 +107,7 @@ object Rivers {
             val r = pages[(page[run] ?: 0).mod(pages.size)]; return l.slice(r) to l.size - r.count()
         }
         val up = before.isNotEmpty(); val down = after.isNotEmpty()
-        val tall = (if (up && down) 1.52f else if (up || down) 1.24f else .5f) * sqrt(type * sqrt(type))
+        val tall = (if (up && down) 1.44f else if (up || down) 1.24f else .5f) * sqrt(type * sqrt(type))
         // Two may lie beside it, one on each hand, where its own name still has room between them. The rest wait behind a small one more.
         val leaf = along.map { min(.4f, max(.3f, need(label(it.other(id))) + .07f)) }; val own0 = max(.36f, need(label(id)) * 1.35f)
         val most = if (along.size == 2 && 1 - 2 * (EDGE + GAP) - leaf.take(2).sum() >= own0) 2 else 1
