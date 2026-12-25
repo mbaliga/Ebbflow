@@ -3,6 +3,7 @@ package ai.ebbflow.baseline.app.ui.rooms
 import ai.ebbflow.baseline.app.ui.Acts
 import ai.ebbflow.baseline.app.ui.Place
 import ai.ebbflow.baseline.app.ui.Scene
+import ai.ebbflow.baseline.app.ui.SourceRow
 import ai.ebbflow.baseline.app.ui.kit.*
 import ai.ebbflow.rhythm.Like
 import ai.ebbflow.rhythm.MeasureRow
