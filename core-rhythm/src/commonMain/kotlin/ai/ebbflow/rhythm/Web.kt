@@ -54,13 +54,15 @@ object Webs {
         "liftoff.searches" to "phone.screen.minutes", "phone.unlocks" to "phone.screen.minutes", "hr" to "hr.resting",
     )
 
+    /** What leads while nothing is known yet to be joined. */
+    private val FIRST = listOf("sleep.minutes", "steps", "hr.resting", "phone.screen.minutes", "exercise.minutes", "energy")
     private val AHEAD = setOf(Relation.EXPLAINS, Relation.TRUE_ON, Relation.CHANGES, Relation.MEASURES, Relation.DELIVERS, Relation.SETTLES)
     private fun directed(e: LifeEdge) = e.lag > 0 || e.relation in AHEAD
     private fun strength(e: LifeEdge) = when (e.relation) { Relation.LINK -> listOf(.2f, .3f, .45f, .65f, .8f, 1f)[(e.step?.ordinal ?: 0).coerceIn(0, 5)]; Relation.MEASURES -> .25f + .5f * e.effect; else -> .18f }
 
     private fun strands(joins: List<LifeEdge>, home: (String) -> String): List<WebStrand> = joins.map { Triple(home(it.a), home(it.b), it) }.filter { it.first != it.second }
         .groupBy { (a, b, _) -> if (a < b) a to b else b to a }.values.map { same ->
-            val own = same.sortedWith(compareByDescending<Triple<String, String, LifeEdge>> { strength(it.third) }.thenByDescending { directed(it.third) }.thenByDescending { abs(it.third.effect) }.thenBy { it.third.a }.thenBy { it.third.b })
+            val own = same.sortedWith(compareByDescending<Triple<String, String, LifeEdge>> { strength(it.third) }.thenByDescending { home(it.third.a) == it.third.a && home(it.third.b) == it.third.b }.thenByDescending { directed(it.third) }.thenByDescending { abs(it.third.effect) }.thenBy { it.third.a }.thenBy { it.third.b })
             val top = own.first(); WebStrand(top.first, top.second, directed(top.third), strength(top.third), own.map { it.third })
         }.sortedWith(compareBy({ it.strength }, { it.a }, { it.b }))
 
@@ -68,7 +70,8 @@ object Webs {
      * At rest it shows what leads: the [LEAD] cells with the surest links, each with its name inside, and only the strands
      * between those. Everything else is a speck until it is tapped or found. [type] is how large the person's text is.
      */
-    fun of(nodes: List<LifeNode>, joins: List<LifeEdge>, tall: Float = 1.3f, type: Float = 1f): Web {
+    fun of(nodes: List<LifeNode>, joins: List<LifeEdge>, type: Float = 1f): Web {
+        val tall = 1.3f * type
         val ids = nodes.map { it.id }.toSet(); val homes = ids.associateWith { id -> WHOLE[id]?.takeIf { it in ids } ?: id }
         val all = strands(joins.filter { it.a in ids && it.b in ids }) { homes.getValue(it) }
         val whole = nodes.filter { homes[it.id] == it.id }; val parts = nodes.filter { homes[it.id] != it.id }.groupBy { homes.getValue(it.id) }
@@ -76,8 +79,8 @@ object Webs {
         val found = all.filter { it.of.first().relation == Relation.LINK }; val pool = if (found.flatMap { listOf(it.a, it.b) }.toSet().size >= 6) found else all
         val hold = HashMap<String, Float>(); pool.forEach { s -> hold[s.a] = (hold[s.a] ?: 0f) + s.strength; hold[s.b] = (hold[s.b] ?: 0f) + s.strength }
         val lead = whole.filter { it.id in hold }.sortedWith(compareByDescending<LifeNode> { hold.getValue(it.id) }.thenBy { it.id }).take(LEAD)
-        val most = lead.firstOrNull()?.let { hold.getValue(it.id) } ?: 1f; val led = lead.map { it.id }.toSet()
-        val spots = (lead + if (lead.size >= 6) emptyList() else whole.filter { it.id !in led }.sortedWith(compareByDescending<LifeNode> { it.weight }.thenBy { it.id }).take(6 - lead.size))
+        val most = max(1.8f, lead.firstOrNull()?.let { hold.getValue(it.id) } ?: 0f); val led = lead.map { it.id }.toSet()
+        val spots = (lead + if (lead.size >= 6) emptyList() else whole.filter { it.id !in led }.sortedWith(compareBy<LifeNode> { n -> FIRST.indexOf(n.id).let { if (it < 0) FIRST.size else it } }.thenByDescending { it.weight }.thenBy { it.id }).take(6 - lead.size))
             .map { n -> Spot(n.id, max(room(n.label, type), .07f + .095f * (hold[n.id] ?: 0f) / most)) }
         val shown = thin(pool.filter { it.a in led && it.b in led }, lead.size)
         place(spots, shown, tall)
@@ -85,6 +88,28 @@ object Webs {
         val cells = spots.map { s -> WebCell(s.id, s.x, s.y, s.r, named = true, parts = inside(parts[s.id].orEmpty(), s.x, s.y, s.r)) }
         return Web(tall, cells + specks(whole.filter { it.id !in named }.sortedBy { it.id }, spots, shown, tall, parts), shown, all)
     }
+
+    /**
+     * Where the numbers come from. A measure told by several devices stands between them; one that a single device tells is a
+     * bud on that device. The rule that settles a measure is part of the measure.
+     */
+    fun sources(nodes: List<LifeNode>, joins: List<LifeEdge>, type: Float = 1f): Web {
+        val tall = 1.3f * type
+        val told = joins.filter { it.relation == Relation.SETTLES }.associate { it.a to it.b }
+        val all = strands(joins.filter { it.relation != Relation.SETTLES }.map { e -> told[e.b]?.let { e.copy(b = it) } ?: e }) { it }
+        val measures = all.filter { it.of.first().relation == Relation.MEASURES }; val by = measures.groupBy { it.b }.mapValues { (_, l) -> l.map { it.a }.distinct() }
+        val devices = nodes.filter { n -> measures.any { it.a == n.id } }; val shared = nodes.filter { (by[it.id]?.size ?: 0) > 1 }
+        val buds = devices.associate { d -> d.id to nodes.filter { by[it.id] == listOf(d.id) }.map { it.id }.sorted() }
+        val spots = devices.map { d -> val n = buds.getValue(d.id).size; Spot(d.id, max(max(room(d.label, type), .092f), n * BUD * 2.5f / (2 * PI.toFloat()) - BUD), if (n > 0) BUD * 2.2f else 0f) }.sortedByDescending { it.r } + shared.map { it.id }.let { own -> val r = max(shared.maxOfOrNull { room(it.label, type) } ?: 0f, .082f); own.map { Spot(it, min(r, .11f * type)) } }
+        val shown = measures.filter { by.getValue(it.b).size > 1 }
+        place(spots, shown, tall)
+        val named = spots.map { it.id }.toSet(); val on = buds.values.flatten().toSet()
+        val cells = spots.map { s -> WebCell(s.id, s.x, s.y, s.r, named = true) }
+        return Web(tall, cells + cells.flatMap { c -> budding(buds[c.id].orEmpty(), c) } + specks(nodes.filter { it.id !in named && it.id !in on && it.kind != Thing.RULE }.sortedBy { it.id }, spots, shown, tall, emptyMap()), shown, all)
+    }
+
+    private const val BUD = .0125f
+    private fun budding(own: List<String>, on: WebCell): List<WebCell> = own.mapIndexed { i, id -> val n = max(own.size, 8); val t = -PI / 2 + 2 * PI * (i - (own.size - 1) / 2.0) / n; val r = on.r * 1.03f + BUD * 1.25f; WebCell(id, on.x + (r * cos(t)).toFloat(), on.y + (r * sin(t)).toFloat(), BUD, loose = true) }
 
     private const val LEAD = 11
 
@@ -121,7 +146,7 @@ object Webs {
         return own.sortedBy { it.id }.mapIndexed { i, p -> val t = PI / 2 + (i - (n - 1) / 2.0) * 2.7 * small / (r * .62); WebCell(p.id, x + (r * .62 * cos(t)).toFloat(), y + (r * .62 * sin(t)).toFloat(), small) }
     }
 
-    private class Spot(val id: String, val r: Float) { var x = 0f; var y = 0f }
+    private class Spot(val id: String, val r: Float, /** Room kept free around it. */ val rim: Float = 0f) { var x = 0f; var y = 0f }
 
     private fun place(s: List<Spot>, strands: List<WebStrand>, tall: Float) {
         val n = s.size; if (n == 0) return
@@ -132,41 +157,60 @@ object Webs {
         val rank = FloatArray(n); repeat(n) { for (p in pulls) if (p.directed && rank[p.b] < rank[p.a] + 1 && rank[p.a] < 4) rank[p.b] = rank[p.a] + 1 }
         for (p in pulls) if (!p.directed) { if (rank[p.a] == 0f) rank[p.a] = rank[p.b] else if (rank[p.b] == 0f) rank[p.b] = rank[p.a] }
         val low = max(1f, rank.maxOrNull() ?: 1f)
+        val air = if (pulls.isEmpty()) .12f else .06f
+        fun cost(): Float {
+            var cost = 0f
+            for (p in pulls) {
+                val a = s[p.a]; val b = s[p.b]; val gap = hypot(a.x - b.x, a.y - b.y) - a.r - b.r - a.rim - b.rim; cost += (if (gap < .17f) (.17f - gap) * 9 else (gap - .17f) * 1.1f) * p.w
+                if (p.directed) { val short = a.r + b.r * .4f - (b.y - a.y); if (short > 0) cost += .3f + 4 * short }
+                // A strand that runs behind a third cell would say something that isn't so.
+                for (k in 0 until n) if (k != p.a && k != p.b) { val g = off(a, b, s[k]).first - s[k].r - s[k].rim; if (g < .03f) cost += (if (g < 0) 4f else 0f) + (.03f - g) * 25 }
+            }
+            for (i in pulls.indices) for (j in i + 1 until pulls.size) if (cross(s, pulls[i].a, pulls[i].b, pulls[j].a, pulls[j].b)) cost += 1.1f
+            for (i in 0 until n) for (j in i + 1 until n) { val gap = hypot(s[i].x - s[j].x, s[i].y - s[j].y) - s[i].r - s[j].r - s[i].rim - s[j].rim; if (gap < air) cost += (if (gap < .012f) 3f else 0f) + (air - gap) * 22 }
+            // Fill the space: a drawing bunched in one corner is worse.
+            return cost - (if (pulls.isEmpty()) -.8f else 2.6f) * ((s.maxOf { it.x + it.r } - s.minOf { it.x - it.r }) + (s.maxOf { it.y + it.r } - s.minOf { it.y - it.r }) / tall)
+        }
+        fun held(c: Spot) { c.x = c.x.coerceIn(c.r + c.rim + .025f, .975f - c.r - c.rim); c.y = c.y.coerceIn(c.r + c.rim + .025f, tall - c.r - c.rim - .025f) }
         var best = Float.MAX_VALUE; var kept: List<Pair<Float, Float>> = emptyList()
-        for (seed in 0 until 60) {
+        for (seed in 0 until 36) {
             val rnd = Random(seed * 7919 + n); s.forEachIndexed { i, c -> c.x = .15f + .7f * rnd.nextFloat(); c.y = tall * (.12f + .76f * rank[i] / low) + .1f * (rnd.nextFloat() - .5f) }
             if (seed % 2 == 0) s[0].x = .5f
-            repeat(260) { step ->
-                val heat = 1f - step / 260f; val dx = FloatArray(n); val dy = FloatArray(n)
+            repeat(160) { step ->
+                val heat = 1f - step / 160f; val dx = FloatArray(n); val dy = FloatArray(n)
                 for (p in pulls) {
-                    val a = s[p.a]; val b = s[p.b]; val vx = b.x - a.x; val vy = b.y - a.y; val d = hypot(vx, vy).coerceAtLeast(.001f); val f = (d - (a.r + b.r + .13f)) * .09f * p.w
+                    val a = s[p.a]; val b = s[p.b]; val vx = b.x - a.x; val vy = b.y - a.y; val d = hypot(vx, vy).coerceAtLeast(.001f); val f = (d - (a.r + b.r + .17f)) * .09f * p.w
                     dx[p.a] += vx / d * f; dy[p.a] += vy / d * f; dx[p.b] -= vx / d * f; dy[p.b] -= vy / d * f
                     if (p.directed) { val short = a.r + b.r + .04f - vy; if (short > 0) { dy[p.a] -= short * .12f; dy[p.b] += short * .12f } }
                 }
                 for (i in 0 until n) for (j in i + 1 until n) {
                     val a = s[i]; val b = s[j]; val vx = b.x - a.x; val vy = b.y - a.y; val d = hypot(vx, vy).coerceAtLeast(.001f)
                     val f = .0011f / (d * d + .01f) * (1 + 6 * (a.r + b.r)); dx[i] -= vx / d * f; dy[i] -= vy / d * f; dx[j] += vx / d * f; dy[j] += vy / d * f
-                    val over = a.r + b.r + .045f - d; if (over > 0) { val g = over * .45f; dx[i] -= vx / d * g; dy[i] -= vy / d * g; dx[j] += vx / d * g; dy[j] += vy / d * g }
+                    val over = a.r + b.r + a.rim + b.rim + .045f - d; if (over > 0) { val g = over * .45f; dx[i] -= vx / d * g; dy[i] -= vy / d * g; dx[j] += vx / d * g; dy[j] += vy / d * g }
                 }
                 for (p in pulls) for (k in 0 until n) if (k != p.a && k != p.b) {
-                    val (gap, nx, ny) = off(s[p.a], s[p.b], s[k]); val need = s[k].r + .035f
-                    if (gap < need) { val f = (need - gap) * .22f; dx[k] += nx * f; dy[k] += ny * f; dx[p.a] -= nx * f * .3f; dx[p.b] -= nx * f * .3f }
+                    val (gap, nx, ny) = off(s[p.a], s[p.b], s[k]); val need = s[k].r + s[k].rim + .035f
+                    if (gap < need) { val f = (need - gap) * .34f; dx[k] += nx * f; dy[k] += ny * f; dx[p.a] -= nx * f * .3f; dx[p.b] -= nx * f * .3f }
                 }
                 dx[0] += (.5f - s[0].x) * .06f; dy[0] += (tall * .5f - s[0].y) * .04f
                 for (i in 0 until n) {
                     dx[i] += (.5f - s[i].x) * .006f; dy[i] += (tall / 2 - s[i].y) * .004f; val m = hypot(dx[i], dy[i]); val cap = .012f + .05f * heat; val k = if (m > cap) cap / m else 1f
-                    s[i].x = (s[i].x + dx[i] * k).coerceIn(s[i].r + .025f, .975f - s[i].r); s[i].y = (s[i].y + dy[i] * k).coerceIn(s[i].r + .025f, tall - s[i].r - .025f)
+                    s[i].x = (s[i].x + dx[i] * k).coerceIn(s[i].r + s[i].rim + .025f, .975f - s[i].r - s[i].rim); s[i].y = (s[i].y + dy[i] * k).coerceIn(s[i].r + s[i].rim + .025f, tall - s[i].r - s[i].rim - .025f)
                 }
             }
-            var cost = 0f
-            for (p in pulls) { val a = s[p.a]; val b = s[p.b]; cost += hypot(a.x - b.x, a.y - b.y) * p.w; if (p.directed && b.y - a.y < .05f) cost += 1.2f; for (k in 0 until n) if (k != p.a && k != p.b) { val g = off(a, b, s[k]).first - s[k].r; if (g < .012f) cost += 1.5f + (.012f - g) * 10} }
-            for (i in pulls.indices) for (j in i + 1 until pulls.size) if (cross(s, pulls[i].a, pulls[i].b, pulls[j].a, pulls[j].b)) cost += 1.1f
-            for (i in 0 until n) for (j in i + 1 until n) { val over = s[i].r + s[j].r + .02f - hypot(s[i].x - s[j].x, s[i].y - s[j].y); if (over > 0) cost += 3f + 20 * over }
-            // Fill the space: a drawing bunched in one corner is worse.
-            cost -= 1.2f * ((s.maxOf { it.x } - s.minOf { it.x }) + (s.maxOf { it.y } - s.minOf { it.y }) / tall)
+            val cost = cost()
             if (cost < best - 1e-4f) { best = cost; kept = s.map { it.x to it.y } }
         }
         s.forEachIndexed { i, c -> c.x = kept[i].first; c.y = kept[i].second }
+        // Then small moves and swaps, kept when they make the drawing clearer.
+        val rnd = Random(n * 31 + pulls.size)
+        repeat(4000) { step ->
+            val i = rnd.nextInt(n); val j = if (n > 1 && rnd.nextInt(5) == 0) rnd.nextInt(n) else i; val a = s[i]; val b = s[j]; val ax = a.x; val ay = a.y; val bx = b.x; val by = b.y
+            if (i != j) { a.x = bx; a.y = by; b.x = ax; b.y = ay; held(a); held(b) }
+            else if (rnd.nextInt(8) == 0) { a.x = rnd.nextFloat(); a.y = rnd.nextFloat() * tall; held(a) }
+            else { val far = .16f * (1 - step / 4200f); a.x += (rnd.nextFloat() - .5f) * 2 * far; a.y += (rnd.nextFloat() - .5f) * 2 * far; held(a) }
+            val now = cost(); if (now < best - 1e-5f) best = now else { b.x = bx; b.y = by; a.x = ax; a.y = ay }
+        }
     }
 
     /** How far [k] is from the line between two cells, and which way out. */
@@ -190,7 +234,7 @@ object Webs {
             for (gy in 1 until (tall * 40).toInt()) for (gx in 1 until 40) {
                 val x = gx / 40f + (if (gy % 2 == 0) .0125f else 0f); val y = gy / 40f
                 var d = min(min(x, 1 - x), min(y, tall - y)) * 1.6f
-                for (c in s) { d = min(d, hypot(x - c.x, y - c.y) - c.r); if (d < far) break }
+                for (c in s) { d = min(d, hypot(x - c.x, y - c.y) - c.r - c.rim); if (d < far) break }
                 for (o in out) d = min(d, hypot(o.x - x, o.y - y) * .62f)
                 if (d > far) for (t in strands) { val a = at.getValue(t.a); val b = at.getValue(t.b); val vx = b.x - a.x; val vy = b.y - a.y; val k = (((x - a.x) * vx + (y - a.y) * vy) / (vx * vx + vy * vy).coerceAtLeast(1e-6f)).coerceIn(0f, 1f); d = min(d, hypot(x - a.x - vx * k, y - a.y - vy * k) * .9f) }
                 if (d > far) { far = d; bx = x; by = y }
@@ -226,13 +270,14 @@ object Webs {
         fun fan(l: List<WebStrand>, up: Boolean) {
             val shown = l.take(5); if (shown.isEmpty()) return; val sign = if (up) -1 else 1; val near = shown.take(3); val far = shown.drop(3)
             val room = (if (up) mid else web.tall - mid) - big
-            fun row(own: List<WebStrand>, at: Float) { own.forEachIndexed { i, s -> val r = sizes.getValue(other(s)); val x = when (own.size) { 1 -> if (at > .7f) .33f else .5f; 2 -> if (at > .7f) (if (i == 0) .33f else .67f) else (if (i == 0) .24f else .76f); else -> listOf(.5f, .17f, .83f)[i] }; val lift = if (own.size == 3 && i > 0) -.09f else 0f
+            fun row(own: List<WebStrand>, at: Float) { own.forEachIndexed { i, s -> val r = sizes.getValue(other(s)); val x = when (own.size) { 1 -> if (at > .7f) .27f else .5f; 2 -> if (at > .7f) (if (i == 0) .27f else .73f) else (if (i == 0) .24f else .76f); else -> listOf(.5f, .17f, .83f)[i] }; val lift = if (own.size == 3 && i > 0) -.09f else 0f
                 cells += WebCell(other(s), x.coerceIn(r + .02f, .98f - r), (mid + sign * (big + room * at + lift)).coerceIn(r + .02f, web.tall - r - .02f), r, named = true); drawn += s } }
             if (far.isEmpty()) row(near, .62f) else { row(near, .3f); row(far, .84f) }
         }
         fan(before, true); fan(after, false)
         along.forEachIndexed { i, s -> val r = sizes.getValue(other(s)); cells += WebCell(other(s), if (i == 0) r + .03f else .97f - r, mid, r, named = true); drawn += s }
-        return Web(web.tall, cells, drawn.reversed(), own)
+        val left = own.map(::other).filter { o -> cells.none { it.id == o } }.sorted()
+        return Web(web.tall, cells + budding(left.take(40), cells[0]), drawn.reversed(), own)
     }
 }
 
@@ -240,5 +285,5 @@ object Webs {
 fun cellOutline(id: String, sides: Int = 0): FloatArray {
     var h = 17; for (c in id) h = h * 31 + c.code
     val rnd = Random(h); val n = if (sides > 0) sides else 6 + rnd.nextInt(2); val turn = rnd.nextDouble() * 2 * PI
-    return FloatArray(2 * n).also { out -> for (i in 0 until n) { val t = turn + 2 * PI * (i + 0.42 * (rnd.nextDouble() - .5)) / n; val r = 1.06 + .1 * (rnd.nextDouble() - .5); out[2 * i] = (r * cos(t)).toFloat(); out[2 * i + 1] = (r * sin(t)).toFloat() } }
+    return FloatArray(2 * n).also { out -> for (i in 0 until n) { val t = turn + 2 * PI * (i + 0.3 * (rnd.nextDouble() - .5)) / n; val r = 1.06 + .07 * (rnd.nextDouble() - .5); out[2 * i] = (r * cos(t)).toFloat(); out[2 * i + 1] = (r * sin(t)).toFloat() } }
 }

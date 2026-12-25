@@ -30,7 +30,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
@@ -62,7 +64,7 @@ fun WebMap(rest: Web, near: Web?, picked: String?, said: Map<String, Said>, onPi
     var from by remember { mutableStateOf(goal) }; var to by remember { mutableStateOf(goal) }; val go = remember { Animatable(1f) }
     if (to !== goal) { from = to; to = goal }
     LaunchedEffect(goal) { if (from !== to) { go.snapTo(if (still) 1f else 0f); go.animateTo(1f, tween(if (still) 0 else 280, easing = FastOutSlowInEasing)) } }
-    Canvas(modifier.fillMaxWidth().aspectRatio(1f / rest.tall).semantics { contentDescription = aloud }.pointerInput(goal, picked) {
+    Canvas(modifier.fillMaxWidth().aspectRatio(1f / rest.tall).semantics { contentDescription = aloud; customActions = goal.cells.filter { it.named }.map { c -> CustomAccessibilityAction(said[c.id]?.name ?: c.id) { onPick(c.id.takeIf { it != picked }); true } } }.pointerInput(goal, picked) {
         detectTapGestures { p -> val s = size.width.toFloat(); val hit = goal.at(p.x / s, p.y / s, 26.dp.toPx() / s); onPick(if (hit == picked || hit == null) null else hit) }
     }) {
         val s = size.width; val k = if (from === to) 1f else go.value

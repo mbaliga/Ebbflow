@@ -18,13 +18,16 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
@@ -158,6 +161,13 @@ class JourneyTest {
         part("$prefix-habit") { room("Habits"); tap("Reading"); shot("$prefix-habit"); back(); icon("Add a habit"); shot("$prefix-new-habit"); back() }
         part("$prefix-test") { room("Habits"); tap("No phone after", substring = true); shot("$prefix-test"); back(); scrollTo("Tests"); tap("New"); shot("$prefix-new-test"); back() }
         part("$prefix-link") { room("Graph"); Thread.sleep(1500); scrollTo("Links"); compose.onAllNodesWithText("Late phone use > Sleep").onFirst().performScrollTo().performClick(); compose.waitForIdle(); shot("$prefix-link"); checkTouch("link"); scrollTo("You know better"); shot("$prefix-link-lower"); back() }
+        part("$prefix-graph-tap") {
+            room("Graph"); val map = compose.onNodeWithContentDescription(" things, ", substring = true); map.performScrollTo(); Thread.sleep(800)
+            val web = ai.ebbflow.rhythm.LifeGraph.of(repo.state.value.a!!).web; val c = web.cell("sleep.minutes")!!
+            map.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * c.x, height * c.y / web.tall)) }; Thread.sleep(600)
+            check(compose.onAllNodesWithText("Measure").fetchSemanticsNodes().isNotEmpty()) { "a tap on Sleep opens Sleep" }; shot("$prefix-graph-tapped")
+            map.performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, 2f)) }; compose.waitForIdle()
+        }
         part("$prefix-sources-map") { room("Graph"); compose.onAllNodesWithText("Life").onFirst().performScrollTo(); tap("Sources"); Thread.sleep(800); shot("$prefix-graph-sources"); tap("Life") }
         part("$prefix-days") { room("Time"); tap("Day"); icon("Day before"); Thread.sleep(800); shot("$prefix-day-before"); tap(java.time.LocalDate.now().minusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))); shot("$prefix-name-days"); back(); icon("Day after") }
         room("Today")

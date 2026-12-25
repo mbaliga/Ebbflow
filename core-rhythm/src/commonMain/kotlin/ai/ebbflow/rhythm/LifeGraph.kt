@@ -119,7 +119,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
                     when (n.kind) { SourceGraph.Kind.SIGNAL -> a.labelOf(n.id); SourceGraph.Kind.DECIDER -> "${a.labelOf(n.id.removePrefix("decider:"))} rule"; else -> nameOf(n.id) },
                     if (n.kind == SourceGraph.Kind.SIGNAL) Signals.kindOf(n.id).category else Category.DEVICE, if (n.kind == SourceGraph.Kind.DEVICE) 1f else if (n.kind == SourceGraph.Kind.DECIDER) 0.4f else 0.5f)
             }
-            return LifeGraph(nodes, edges, listOf(Frame("Now", a.today.toEpochDay(), nodes.map { it.id }, emptyList())), Cells.map(nodes, edges), Webs.of(nodes, edges))
+            return LifeGraph(nodes, edges, listOf(Frame("Now", a.today.toEpochDay(), nodes.map { it.id }, emptyList())), Cells.map(nodes, edges), Webs.sources(nodes, edges))
         }
     }
 }
