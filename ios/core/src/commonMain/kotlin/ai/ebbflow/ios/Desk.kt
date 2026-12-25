@@ -214,7 +214,10 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
             (a.available + Signals.SENSITIVE).distinct().filterNot { it.startsWith(Signals.APP_MINUTES_PREFIX) }
                 .map { SignalRow(it, a.labelOf(it), Signals.kindOf(it).category.name.lowercase(), if (it in Signals.SENSITIVE) !a.mine.off(it) else it in a.selected, it in Signals.SENSITIVE, it in a.mine.hidden, a.kept[it]?.let { n -> Say.count(n, "day") }) }.sortedBy { it.label },
             base?.let { b -> NormalPicture(Say.days(LocalDate.parse(b.window.from), LocalDate.parse(b.window.until), a.today),
-                b.signals.filter { it.status == NormalStatus.OK }.map { NormalRow(it.key, a.labelOf(it.key), "${Say.value(it.key, it.low, it.unit)} to ${Say.value(it.key, it.high, it.unit)}") }) },
+                b.signals.filter { it.status == NormalStatus.OK }.map { NormalRow(it.key, a.labelOf(it.key), listOf(it.low, it.high).map { v ->
+                    // Steps with a name have no name in between.
+                    Say.value(it.key, if (Habits.IDEAS.any { i -> i.key == it.key && i.how == HabitHow.SCALE }) kotlin.math.round(v) else v, it.unit)
+                }.distinct().joinToString(" to ")) }) },
             a.readings, store.span()?.let { Say.day(dayOf(it.first), a.today) }, a.mine.latitude, a.mine.checkin.on, a.mine.checkin.at, sources(),
         ))
     }
