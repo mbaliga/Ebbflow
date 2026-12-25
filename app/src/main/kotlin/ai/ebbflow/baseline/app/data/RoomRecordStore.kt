@@ -26,7 +26,7 @@ class RoomRecordStore(private val db: AppDatabase) : RecordStore {
     override fun resumeSource(src: String): Int = dao.resumeSource(src)
     override fun daysOf(keys: Collection<String>) = if (keys.isEmpty()) emptyMap() else dao.daysOf(keys.toList()).associate { it.src to it.n.toInt() }
     override fun drop(keys: Collection<String>): Int {
-        dao.baselines().forEach { row -> runCatching { BaselineFile.parse(row.json) }.getOrNull()?.let { f -> val less = f.without(keys); if (less !== f) dao.putBaseline(row.copy(json = less.toJson())) } }
+        thinBaselines(keys)
         return keys.chunked(SOME).sumOf(dao::drop)
     }
 
@@ -70,6 +70,7 @@ class RoomRecordStore(private val db: AppDatabase) : RecordStore {
         val made = runCatching { java.time.OffsetDateTime.parse(file.at).toInstant().toEpochMilli() }.getOrDefault(0L)
         dao.insertBaseline(BaselineRow(file.id, file.window.until, made, file.toJson()))
     }
+    override fun thinBaselines(keys: Collection<String>) = dao.baselines().forEach { row -> runCatching { BaselineFile.parse(row.json) }.getOrNull()?.let { f -> val less = f.without(keys); if (less !== f) dao.putBaseline(row.copy(json = less.toJson())) } }
     override fun baselines() = dao.baselines().mapNotNull { runCatching { BaselineFile.parse(it.json) }.getOrNull() }
 
     override fun putLabels(labels: Map<String, String>) = dao.upsertLabels(labels.map { LabelRow(it.key, it.value) })
