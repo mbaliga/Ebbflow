@@ -94,4 +94,15 @@ class ChangesTest {
         println("ill: found $found, still told $wrong; workouts: found ${back.size}, still told $still")
         assertTrue("$found", found >= 34); assertTrue("$wrong", wrong <= 3); assertTrue("$still", still <= 4)
     }
+
+    @Test fun anOddWeekEndsNothingAndExplainsNothing() {
+        // More steps from day 90 on, and a week in bed long after.
+        val list = (1..30).mapNotNull { s -> val r = java.util.Random(s + 40L); val t = DayTable(mapOf("steps" to (0 until 150).associate { d -> Fixtures.START.plusDays(d) to (6800 + 1500 * r.nextGaussian()) * (if (d >= 90) 1.7 else 1.0) * (if (d in 126..131) 0.35 else 1.0) }))
+            ChangeDetector().detect(t, listOf("steps")).firstOrNull { it.direction == Direction.UP && it.until >= Fixtures.START.plusDays(100).toString() } }
+        val last = list.count { it.until >= Fixtures.START.plusDays(148).toString() }
+        println("a rise and a cold: ${list.size} found, $last still so"); assertTrue("${list.size}", list.size >= 27); assertTrue("$last", last >= list.size - 2)
+        val from = kotlinx.datetime.LocalDate.parse(list[0].from)
+        val cold = Mark("c", "ill", Fixtures.START.plusDays(126).toString(), Fixtures.START.plusDays(131).toString()); val job = Mark("j", "work", Fixtures.START.plusDays(88).toString())
+        assertTrue(!cold.mayExplain(from) && job.mayExplain(from))
+    }
 }

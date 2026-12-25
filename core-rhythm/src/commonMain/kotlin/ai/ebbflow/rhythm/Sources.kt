@@ -215,7 +215,7 @@ object SourceShifts {
 
     /** Signals where a device's own bias is big enough to pass for a change. */
     fun watched(key: String): Boolean = key in setOf("steps", "distance", "energy.active", "hr", "hr.resting", "hrv.rmssd", "hrv.sdnn", "spo2", "breath.rate", "skin.temp",
-        "sleep.minutes", "sleep.deep.minutes", "sleep.rem.minutes", "sleep.awake.minutes")
+        "sleep.minutes", "sleep.midpoint", "sleep.deep.minutes", "sleep.rem.minutes", "sleep.awake.minutes")
 
     fun find(key: String, days: List<Resolved>): List<SourceShift> {
         if (!watched(key)) return emptyList()

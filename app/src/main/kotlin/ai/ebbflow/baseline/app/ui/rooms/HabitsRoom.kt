@@ -134,7 +134,7 @@ fun HabitPage(s: Scene, act: Acts, id: String?) {
             ?: Habits.keyFor(name, m.habits.map { it.key }.toSet()).let { k -> Habit("own-" + k.removePrefix(Habits.PREFIX), k, name.trim(), HabitHow.entries[how], if (how == 1) step.toDouble() else 1.0, daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind) at else null, since = today) }
         // One that was ended and is named again goes on as the one it was, with its past.
         val was = if (old == null) m.habits.firstOrNull { !it.active && it.label.equals(made.label, true) && it.how == made.how } else null
-        if (was != null) return m.adding(was.copy(ended = null, since = today)).let { x -> x.copy(habits = x.habits.map { if (it.id == was.id) it.copy(daysAWeek = made.daysAWeek, remind = made.remind, at = made.at) else it }) }
+        if (was != null) return m.adding(was.copy(ended = null, since = today)).let { x -> x.copy(habits = x.habits.map { if (it.id == was.id) it.copy(daysAWeek = made.daysAWeek, remind = made.remind, at = made.at, step = made.step) else it }) }
         // One name everywhere, also where the graph had given it another.
         return m.copy(habits = if (old == null) m.habits + made else m.habits.map { if (it.id == old.id) made else it }, names = if (old != null && old.key in m.names) m.names + (old.key to made.label) else m.names)
     }

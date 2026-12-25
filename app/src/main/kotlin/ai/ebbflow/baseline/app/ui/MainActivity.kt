@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun lead(to: String) {
+        // Before Start there is no day to answer for.
+        if (!vm.repo.state.value.started) return
         when { to.startsWith(EVENING) -> { vm.home(); vm.eveningDay = to.substringAfter(':', "").toLongOrNull(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.toToday.value++; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) } }
     }
 

@@ -95,8 +95,9 @@ class ChangeDetector(
             fun level(a: LocalDate, b: LocalDate): Double? = days.subMap(a, b.plusDays(1)).values.toList().takeIf { it.isNotEmpty() }?.let { v -> if (byFrequency) 7.0 * v.count { it > 0 } / v.size else Stats.median(v) }
             val now = level(from, run.last().day) ?: run.last().after
             // It lasts for as long as things stay nearer to the new than to the old, also after four weeks have made the new usual.
-            val look = if (byFrequency) FREQUENCY_DAYS else recentDays; var until = run.last().day
-            for (d in days.tailMap(until.plusDays(1)).keys) { val then = level(d.minusDays(look - 1L), d) ?: continue; if (abs(then - now) <= abs(then - first.before)) until = d else break }
+            // An odd week, ill or away, ends nothing: two weeks and more in a row do.
+            val look = if (byFrequency) FREQUENCY_DAYS else recentDays; var until = run.last().day; var off = 0
+            for (d in days.tailMap(until.plusDays(1)).keys) { val then = level(d.minusDays(look - 1L), d) ?: continue; if (abs(then - now) <= abs(then - first.before)) { until = d; off = 0 } else if (++off > LONG_DAYS) break }
             until = lastOf(days, from, until, first.before, now, byFrequency, if (Say.isVital(key)) 2.0 else 3.0)
             val after = level(from, until) ?: now
             val last = events.lastOrNull()

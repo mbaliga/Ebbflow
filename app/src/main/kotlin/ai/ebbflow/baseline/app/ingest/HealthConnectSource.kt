@@ -140,7 +140,24 @@ class HealthConnectSource(private val context: Context) {
     }
 
     /** When the oldest record of a kind begins that Health Connect still holds. */
-    suspend fun earliest(kind: Kind): Instant? = client.readRecords(ReadRecordsRequest(kind.type, TimeRangeFilter.before(Instant.now()), ascendingOrder = true, pageSize = 1)).records.firstOrNull()?.let(::start)
+    suspend fun earliest(kind: Kind): Instant? {
+        here(); val r = client.readRecords(ReadRecordsRequest(kind.type, TimeRangeFilter.before(Instant.now()), ascendingOrder = true, pageSize = 1)); here()
+        return r.records.firstOrNull()?.let(::start)
+    }
+
+    /** Ebbflow isn't on screen and has no leave to read then. */
+    class Away : Exception("not on screen")
+
+    /**
+     * To an app that is not on screen and has no leave to read then, Health Connect answers with that app's own records only: here an
+     * empty list, and no error. That is no word on the day, so nothing is read then, and what was read meanwhile doesn't count.
+     */
+    private suspend fun here() {
+        fun front() = android.app.ActivityManager.RunningAppProcessInfo().also(android.app.ActivityManager::getMyMemoryState).importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        if (front() || IN_BACKGROUND in granted()) return
+        // Just opened, or just back from Android's own page.
+        kotlinx.coroutines.delay(500); if (!front()) throw Away()
+    }
 
     private fun start(r: Record): Instant = when (r) {
         is StepsRecord -> r.startTime
@@ -195,16 +212,18 @@ class HealthConnectSource(private val context: Context) {
 
     /** Health Connect's own total for a stretch, which follows the app order set there. Shown beside Ebbflow's number, never used as it. */
     suspend fun ownStepTotal(from: Instant, to: Instant): Long? =
-        client.aggregate(AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), TimeRangeFilter.between(from, to)))[StepsRecord.COUNT_TOTAL]
+        if (runCatching { here() }.isFailure) null else client.aggregate(AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), TimeRangeFilter.between(from, to)))[StepsRecord.COUNT_TOTAL]
 
     private suspend fun <T : Record> pages(type: KClass<T>, range: TimeRangeFilter): List<T> {
         val records = mutableListOf<T>()
         var token: String? = null
         do {
+            here()
             val response = client.readRecords(ReadRecordsRequest(type, range, pageSize = PAGE, pageToken = token))
             records += response.records
             token = response.pageToken
         } while (token != null)
+        here()
         return records
     }
 

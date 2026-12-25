@@ -59,7 +59,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
             }
             val changes = a.snapshot?.changes.orEmpty()
             for (m in a.mine.marks) {
-                val touched = changes.filter { it.key in keys && LocalDate.parse(it.from) <= (m.last ?: a.today) && LocalDate.parse(it.until) >= m.first }.map { it.key }.distinct()
+                val touched = changes.filter { it.key in keys && LocalDate.parse(it.until) >= m.first && m.mayExplain(LocalDate.parse(it.from)) }.map { it.key }.distinct()
                 if (touched.isEmpty()) continue
                 val id = "mark:${m.id}"; nodes[id] = LifeNode(id, Thing.EVENT, m.note?.takeIf(String::isNotBlank) ?: a.mine.kind(m.kind).label, Category.CONTEXT); born[id] = m.first
                 touched.forEach { edges += LifeEdge(id, it, Relation.EXPLAINS) }
