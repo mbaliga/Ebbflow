@@ -9,6 +9,8 @@ import ai.ebbflow.rhythm.DayNames
 import ai.ebbflow.rhythm.Mark as DayMark
 import ai.ebbflow.rhythm.Mine
 import ai.ebbflow.rhythm.DayKind
+import ai.ebbflow.rhythm.Rule
+import ai.ebbflow.rhythm.Resolver
 import ai.ebbflow.rhythm.Say
 import ai.ebbflow.rhythm.Signals
 import ai.ebbflow.rhythm.Why
@@ -90,7 +92,10 @@ private fun DayView(s: Scene, act: Acts, day: Long?, onDay: (Long?) -> Unit) {
                 T(Say.value(told.key, told.value, told.unit) + "   " + Say.certainty(told.certainty), Type.label, Modifier.padding(top = 4.dp))
                 picked?.let { p ->
                     Line("${clock(p.at)} to ${clock(p.until)}", null, hint = "${s.nameOf(p.device)}   ${Say.why(p.why)}")
-                    val others = l.devices.filter { o -> o.device != p.device && o.spans.any { it.start < p.until && it.end > p.at } }
+                    // A night, a workout or a morning pulse is told whole: there the order for the measure decides, not a stretch.
+                    val inParts = Resolver.ruleOf(told.key).let { it == Rule.TIME_SLICES || it == Rule.ONE_SENSOR }; val told2 = told.others.map { it.device }.toSet() + told.stretches.map { it.device }
+                    if (!inParts) { if (told2.any { it != p.device }) Word("Change the order", { act.go(Place.Rule(told.key)) }, Modifier.flush()) }
+                    val others = if (!inParts) emptyList() else l.devices.filter { o -> o.device != p.device && o.device in told2 && o.spans.any { it.start < p.until && it.end > p.at } }
                     if (others.isNotEmpty() || p.why == Why.YOUR_CHOICE) Row {
                         others.take(2).forEach { o -> Word("Use ${s.nameOf(o.device)}", { act.rules(a.rules.copy(stretches = a.rules.stretches.filterNot { it.from < p.until && it.until > p.at && it.key == told.key } + ai.ebbflow.rhythm.StretchChoice(p.at, p.until, o.device, told.key))); picked = null }) }
                         if (p.why == Why.YOUR_CHOICE) Word("Put back", { act.rules(a.rules.copy(stretches = a.rules.stretches.filterNot { it.from < p.until && it.until > p.at && (it.key == told.key || it.key == null) })); picked = null }, strong = false)
@@ -172,7 +177,7 @@ fun DaysPage(s: Scene, act: Acts, at: Place.Days) {
         }
     }) {
         if (old != null && at.mark == null) Word("Name something else too", { also = true; kind = null; from = at.day; until = at.day; note = ""; on = false }, Modifier.flush(), strong = false)
-        Words(kinds.map { it.label } + "New", if (own != null) kinds.size else kinds.indexOfFirst { it.id == kind }, { if (it == kinds.size) own = "" else { own = null; kind = kinds[it].id } }, Modifier.padding(top = 8.dp))
+        Words(kinds.map { it.label } + "New", if (own != null) kinds.size else kinds.indexOfFirst { it.id == kind }, { if (it == kinds.size) { own = ""; kind = null } else { own = null; kind = kinds[it].id } }, Modifier.padding(top = 8.dp))
         own?.let { Field(it, { v -> own = v.take(30) }, "Name", Modifier.padding(top = 14.dp)) }
         Part("Days")
         Stepper("From", Say.near(dayOf(from), a.today), { from--; }, { if (from < now) { from++; if (until < from) until = from } })

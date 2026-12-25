@@ -173,4 +173,22 @@ class KeepTest {
         val d = today; val on = listOf(Span(d.minusDays(1).atMs(18, 0, zone), d.minusDays(1).atMs(18, 20, zone)), Span(d.minusDays(1).atMs(23, 50, zone), d.atMs(0, 30, zone)), Span(d.atMs(5, 0, zone), d.atMs(5, 20, zone)))
         val r = PhoneStates.rest(on, d, zone)!!; assertEquals(d, Series.localDate(r)); assertEquals(270.0, r.value)
     }
+
+    @Test fun aHabitTakenUpAgainKeepsTheDaysItWasMissed() {
+        val l = ledger(); val h = Habit("own", "habit.stretch", "Stretch", HabitHow.DONE, since = today.minusDays(28).toString()); l.change { it.copy(habits = listOf(h)) }
+        (0..6).forEach { l.log(h, today.minusDays(28 - it * 2)) }; l.change { m -> m.copy(habits = m.habits.map { it.copy(ended = today.minusDays(10).toString()) }) }
+        val before = l.analyse().days.days("habit.stretch").size; l.change { it.adding(h.copy(since = today.toString())) }
+        assertEquals(18, before); assertEquals(before, l.analyse().days.days("habit.stretch").size); assertEquals(listOf("${today.minusDays(28)}/${today.minusDays(10)}"), l.mine.habits.single().earlier)
+    }
+
+    @Test fun wordsForAScaleAndNoSignOnNothing() {
+        assertEquals("Heavy", Say.value("cycle.flow", 4.0)); assertEquals("None", Say.value("cycle.flow", 0.0)); assertEquals("Okay", Say.value("mood", 3.0)); assertEquals("3.4", Say.value("mood", 3.4)); assertEquals("+1", Say.size("mood", 1.0))
+        assertEquals("0 min", Say.size("sleep.minutes", -0.3)); assertEquals("−12 min", Say.size("sleep.minutes", -12.0))
+        val l = ledger(); val h = Habit("p", "cycle.flow", "Period", HabitHow.SCALE, since = today.toString()); l.change { it.copy(open = setOf("cycle.flow"), habits = listOf(h)) }; l.log(h, today, 0.0); assertEquals(true, Habits.happened(h, l.analyse(), today))
+    }
+
+    @Test fun nothingSensitiveStandsOutside() {
+        val l = ledger(); l.change { it.copy(open = setOf("mood")) }; l.add((0..60).map { Observation.of("mood", today.minusDays(it).atMs(9, 0, zone), if (it == 0) 1.0 else 4.0 + it % 2, "of 5", Resolution.SESSION, Mine.ME, zone.id) } + (0..60).map(::steps)); l.settleChanged()
+        val t = l.analyse().views.today(); assertTrue(t.headline.contains("Mood"), t.headline); assertFalse(t.outside.contains("Mood", true), t.outside)
+    }
 }

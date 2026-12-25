@@ -39,7 +39,7 @@ data class Mine(
     fun shownTests(): List<SelfTest> = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }
 
     /** With [h] kept. A habit that was ended and is picked again goes on as the one it was, counted from today. */
-    fun adding(h: Habit): Mine = if (habits.none { it.id == h.id }) copy(habits = habits + h) else copy(habits = habits.map { if (it.id == h.id) (if (it.active) it else it.copy(ended = null, since = h.since)) else it })
+    fun adding(h: Habit): Mine = if (habits.none { it.id == h.id }) copy(habits = habits + h) else copy(habits = habits.map { if (it.id == h.id) (if (it.active) it else it.copy(ended = null, since = h.since, earlier = it.earlier + "${it.since}/${it.ended}")) else it })
 
     /** What may stand in a file others can read: nothing about signals that are off, or that only a stopped source told ([gone]). */
     fun forOthers(gone: (String) -> Boolean = { false }): Mine {
@@ -128,6 +128,8 @@ data class Habit(
     /** When it usually happens, in minutes after midnight, and how far from it still counts. */
     val at: Int? = null,
     val within: Int = 60,
+    /** The stretches it was kept before it was ended and taken up again, each as `from/until`. A day in one of them without it is still a day without it. */
+    val earlier: List<String> = emptyList(),
     /** Remind at [at] on days it has not happened. */
     val remind: Boolean = false,
     /** Set for a habit Ebbflow found and the person kept. */

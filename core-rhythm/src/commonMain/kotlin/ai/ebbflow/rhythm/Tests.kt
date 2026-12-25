@@ -159,7 +159,7 @@ object SelfTests {
 
     /** Medicine, treatment, illness, going without food, water or sleep: never offered, and not taken when typed. */
     fun refuses(change: String): Boolean {
-        val t = " " + change.lowercase().replace(Regex("[^\\p{L}\\p{N}'-]+"), " ").trim().replace("fast food", "takeaway").replace("fast-food", "takeaway") + " "
+        val t = " " + change.lowercase().map { if (it.isLetterOrDigit() || it == '\'' || it == '-') it else ' ' }.joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ").replace("fast food", "takeaway").replace("fast-food", "takeaway") + " "
         if (t.startsWith(" no smok") || t.startsWith(" no cigar")) return false
         return TAKEN.containsMatchIn(t) || REFUSED.containsMatchIn(t) || fasting(t)
     }
@@ -186,7 +186,7 @@ data class TestView(
             val n = (a.today.toEpochDay() - t.first.toEpochDay()).toInt()
             val word = when (r.verdict) {
                 Verdict.RUNNING -> if (n < 0) "Starts ${Say.day(t.first, a.today)}" else "Day ${minOf(n + 1, t.days)} of ${t.days}"
-                Verdict.LIKELY -> "Likely cause"; Verdict.NO_CLEAR -> "No clear effect"; Verdict.TOO_FEW -> if (r.pairs >= SelfTests.MIN_PAIRS) "Not kept often enough" else "Too few readings"; Verdict.STOPPED -> "Stopped"
+                Verdict.LIKELY -> "Likely cause"; Verdict.NO_CLEAR -> "No clear effect"; Verdict.TOO_FEW -> if (r.pairs >= SelfTests.MIN_PAIRS) "Not kept often enough" else if (t.result !in a.days.keys) "Its readings are hidden" else "Too few readings"; Verdict.STOPPED -> "Stopped"
             }
             val effect = r.effect?.let(::size); val range = if (r.low != null && r.high != null) "${size(r.low)} to ${size(r.high)}" else null
             return TestView(t.id, t.change, a.labelOf(t.result), r.verdict, t.plan, t.did, n, t.days, if (r.verdict == Verdict.RUNNING) t.on(a.today) else null, word, effect, range, if (r.verdict == Verdict.RUNNING) Say.day(t.last.plusDays(1), a.today) else null,

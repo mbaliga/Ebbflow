@@ -3,6 +3,7 @@ package ai.ebbflow.rhythm
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlin.math.abs
+import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -27,7 +28,7 @@ object Say {
         "ml" -> if (abs(v) >= 1000) "${oneDecimal(v / 1000)} L" else "${number(v)} ml"
         "fraction" -> "${(v * 100).roundToInt()}%"
         "%" -> "${v.roundToInt()}%"
-        "of 5", "of 4" -> oneDecimal(v)
+        "of 5", "of 4" -> (if (v == round(v)) Habits.scale(key).getOrNull(v.toInt() - Habits.lowest(key)) else null) ?: oneDecimal(v)
         "°C from usual" -> (if (v > 0.05) "+" else "") + oneDecimal(v) + "°"
         "kg" -> "${oneDecimal(v)} kg"
         ChangeDetector.DAYS_A_WEEK -> "${oneDecimal(v)} days a week"
@@ -36,8 +37,9 @@ object Say {
 
     /** A difference, with its sign: `+1,200`, `−18 min`. */
     fun size(key: String, v: Double, unit: String = Signals.kindOf(key).unit): String {
-        val sign = if (v < 0) "−" else "+"
-        return sign + if (unit == CLOCK) minutes(abs(v)) else value(key, abs(v), unit).removePrefix("+")
+        val much = if (unit == CLOCK) minutes(abs(v)) else if (unit.startsWith("of ")) oneDecimal(abs(v)) else value(key, abs(v), unit).removePrefix("+")
+        // Nothing has no direction.
+        return (if (much.none { it in '1'..'9' }) "" else if (v < 0) "−" else "+") + much
     }
 
     fun minutes(v: Double): String {

@@ -128,6 +128,8 @@ data class TodayView(
     val rows: List<MeasureRow>, val first: Int,
     /** The day is still going: counts are compared up to this hour. */
     val upToHour: Int? = null,
+    /** The headline for a home screen, where others can read along: nothing about what is sensitive. */
+    val outside: String = "",
     val sample: Boolean = false,
 )
 
@@ -214,7 +216,7 @@ class Views(private val a: Analysis) {
             .let { l -> val o = odd(l); o + (l - o.toSet()) }
         return TodayView(day.toEpochDay(), Say.day(day, now), headline(rows, day, pick), likeness.kinds(day),
             choices.map { LikeChoice(it, likeness.label(day, it), likeness.days(day, it).count { d -> d in recorded }) }, chosen, rows, minOf(FIRST, rows.size),
-            upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() })
+            upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() }, outside = headline(rows.filter { it.key !in Signals.SENSITIVE }, day, pick))
     }
 
     private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= 5 && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= ODD }.sortedByDescending { abs(it.off) }.take(2)

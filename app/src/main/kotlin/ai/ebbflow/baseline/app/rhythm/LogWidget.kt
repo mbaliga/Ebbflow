@@ -5,6 +5,7 @@ import ai.ebbflow.baseline.app.ui.MainActivity
 import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.Habits
 import ai.ebbflow.rhythm.Say
+import ai.ebbflow.rhythm.Signals
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -49,9 +50,9 @@ class LogWidget : AppWidgetProvider() {
         internal fun draw(context: Context): RemoteViews {
             val s = RhythmRepository.get(context).state.value; val v = RemoteViews(context.packageName, R.layout.widget_log)
             // Made-up samples stay in the app: on the home screen they would pass for the person's own day.
-            v.setTextViewText(R.id.headline, if (s.sample) "Samples are on" else s.a?.views?.today()?.headline ?: s.firstLook?.headline ?: context.getString(R.string.app_name))
+            v.setTextViewText(R.id.headline, if (s.sample) "Samples are on" else s.a?.views?.today()?.outside ?: s.firstLook?.outside?.ifEmpty { null } ?: context.getString(R.string.app_name))
             v.setOnClickPendingIntent(R.id.headline, Reminders.open(context, MainActivity.TODAY))
-            val rows = s.habits?.rows.orEmpty().takeIf { !s.sample }.orEmpty().filter { it.how != HabitHow.AUTOMATIC }.take(ROWS.size)
+            val rows = s.habits?.rows.orEmpty().takeIf { !s.sample }.orEmpty().filter { it.how != HabitHow.AUTOMATIC && it.key !in Signals.SENSITIVE }.take(ROWS.size)
             ROWS.forEachIndexed { i, id ->
                 val r = rows.getOrNull(i); v.setViewVisibility(id, if (r == null) View.GONE else View.VISIBLE); if (r == null) return@forEachIndexed
                 val text = r.texts.getOrNull(s.habits!!.today)?.takeIf { r.how != HabitHow.DONE }
