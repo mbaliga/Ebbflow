@@ -265,7 +265,7 @@ class Core(
     private fun found(a: JsonObject): JsonElement {
         val id = a.text("id"); if (!a.flag("keep")) return mine { m -> m.copy(notHabits = m.notHabits + id) }
         val f = ledger.findHabits(view().analysis).firstOrNull { it.id == id } ?: throw CannotRead("gone")
-        return mine { m -> m.adding(Habit("found-" + f.id.filter { it.isLetterOrDigit() }, f.key, f.label.substringBefore(" around"), HabitHow.AUTOMATIC, daysAWeek = f.days.size, at = f.at, found = true, since = ledger.today().toString())) }
+        return mine { m -> m.adding(Habit("found-" + f.id.filter { it.isLetterOrDigit() }, f.key, f.label, HabitHow.AUTOMATIC, daysAWeek = f.days.size, at = f.at, found = true, since = ledger.today().toString())) }
     }
 
     /** The days are drawn here, once, before anything has happened. */
@@ -283,7 +283,7 @@ class Core(
         // One that was stopped goes on where it was, instead of a second one beside it.
         fun kept() = a.maybe("id")?.let { id -> ledger.mine.habits.firstOrNull { it.id == id } } ?: ledger.mine.habits.firstOrNull { (!it.active || ledger.mine.off(it.key)) && (it.key == a.maybe("key") ||
             // By its name only what counts the same way: a word typed in never turns a sensitive signal on.
-            (a.maybe("key") == null && it.key.startsWith(Habits.PREFIX) && (ledger.mine.names[it.key] ?: it.label).equals(label, ignoreCase = true))) }
+            (a.maybe("key") == null && it.key.startsWith(Habits.PREFIX) && (a.maybe("how") ?: it.how.name).equals(it.how.name, ignoreCase = true) && (ledger.mine.names[it.key] ?: it.label).equals(label, ignoreCase = true))) }
         var old = kept()
         val how = a.maybe("how")?.let { HabitHow.valueOf(it.uppercase()) } ?: old?.how ?: HabitHow.DONE
         val key = old?.key ?: a.maybe("key") ?: Habits.keyFor(label, ledger.mine.run { habits.map { it.key }.toSet() + merged.keys + merged.values })
@@ -314,7 +314,8 @@ class Core(
         store.together {
             if (typed && heir != null) store.handOver(key, heir) else if (typed && others.isEmpty()) (if (same) listOf(key) else one).forEach(store::dropMine)
             ledger.change { m -> m.copy(habits = m.habits - h).let { x -> if (same || !(own || store.held(key) == 0)) x else
-                x.passedOn(key, heir).without(key) } }
+                // The days it was kept and not done go along with those it was.
+                x.copy(habits = x.habits.map { if (it.key != heir || it.how == HabitHow.AUTOMATIC) it else it.copy(earlier = (it.earlier + h.earlier + "${h.since}/${h.ended}").distinct()) }).passedOn(key, heir).without(key) } }
             if (own && !same) unname(key)
         }
         back = null

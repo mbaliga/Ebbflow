@@ -285,6 +285,22 @@ class CoreTest {
         assertEquals("both have their day", listOf("1.0", "1.0"), listOf("h-tea", "h-green-tea").map { c.ask("habit.on", """{"id":"$it","day":"${day(2)}"}""")["value"].text })
     }
 
+    @Test fun `a found walk is done on the days of that walk only`() = core().use { c ->
+        fun rows(i: Int) = listOfNotNull("steps,${day(i)}T07:30,${day(i)}T08:00,3000,W,watch".takeIf { i > 14 }, "steps,${day(i)}T13:00,${day(i)}T13:20,900,W,watch")
+        c.ask("bring", """{"file":"${csv("a.csv", (70 downTo 15).flatMap(::rows))}"}"""); now = now - (15 * 24).hours
+        val f = c.ask("habits").list("found").first { "07:" in it["label"].text }; c.ask("found", """{"id":"${f["id"].text}","keep":true}"""); now = now + (15 * 24).hours
+        c.ask("bring", """{"file":"${csv("b.csv", (14 downTo 1).flatMap(::rows))}"}"""); val h = c.ask("habits").list("habits").single(); assertTrue(h["label"].text, "07:" in h["label"].text)
+        assertEquals("14", h["of28"].text); assertEquals("28", h["seen28"].text); val t = h["todayAt"].jsonPrimitive.int; assertEquals("0.0", h.list("grid")[t - 3].text); assertEquals("1.0", h.list("grid")[t - 20].text)
+        assertEquals("", c.ask("habit.on", """{"id":"${h["id"].text}","day":"${day(20)}"}""")["text"].text)
+    }
+
+    @Test fun `added again to be counted another way is another habit, and days not done go along to the other`() = core().use { c -> val was = now
+        now = was - (20 * 24).hours; c.ask("habit", """{"label":"Headache","how":"done"}"""); c.ask("habit", """{"label":"Run"}"""); for (i in 20 downTo 0 step 2) { now = was - (i * 24).hours; if (i == 4) c.ask("habit", """{"label":"Running"}"""); c.ask("log", """{"key":"habit.headache"}"""); if (i % 4 == 0) c.ask("log", """{"key":"habit.run"}""") }
+        val run = c.ask("habits").list("habits").single { it["label"].text == "Run" }; c.ask("join", """{"key":"habit.run","to":"habit.running"}"""); c.ask("habit.end", """{"id":"h-run"}"""); c.ask("habit.forget", """{"id":"h-run"}""")
+        val on = c.ask("habits").list("habits").single { it["label"].text == "Running" }; assertEquals(listOf(run["of28"].text, run["seen28"].text), listOf(on["of28"].text, on["seen28"].text)); assertTrue(on["of28"].text != on["seen28"].text)
+        c.ask("habit.end", """{"id":"h-headache"}"""); c.ask("habit", """{"label":"Headache","how":"scale"}"""); val x = c.ask("habits"); assertEquals("habit.headache-2", x.list("habits").single { it["label"].text == "Headache" }["key"].text); assertEquals("h-headache", x.list("ended").single()["id"].text)
+        now = was }
+
     @Test fun `two habits that are one are ticked, added to and taken back from either`() = core().use { c -> fun row(l: String) = c.ask("habits").list("habits").single { it["label"].text == l }
         listOf("Tea", "Green tea").forEach { c.ask("habit", """{"label":"$it"}""") }; c.ask("join", """{"key":"habit.green-tea","to":"habit.tea"}"""); c.ask("log", """{"key":"habit.green-tea"}""")
         c.ask("unlog", """{"id":"${row("Tea")["last"].text}"}"""); assertEquals(listOf("0.0", "0.0"), listOf(row("Tea"), row("Green tea")).map { it["value"].text })

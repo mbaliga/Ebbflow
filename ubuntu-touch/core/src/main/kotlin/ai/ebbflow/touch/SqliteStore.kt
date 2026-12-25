@@ -149,6 +149,7 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     fun forget(src: String) = together {
         val was = refs("WHERE src = '${src.replace("'", "''")}'").map { it.deviceId }.toSet(); val told = all("SELECT DISTINCT key FROM obs WHERE src = ?", src) { getString(1) }.map { Resolver.groupKey(it) }.toSet()
         change("DELETE FROM obs WHERE src = ? AND retracted IS NOT NULL", listOf(src)) { setString(1, it) }
+        change("DELETE FROM coverage WHERE src = ? AND NOT EXISTS (SELECT 1 FROM obs WHERE src = coverage.src)", listOf(src)) { setString(1, it) }
         // The normals kept so far may hold what it said about these signals.
         val left = refs("").map { it.deviceId }.toSet()
         without { Resolver.groupKey(it) in told }

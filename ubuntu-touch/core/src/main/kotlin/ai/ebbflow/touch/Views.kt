@@ -188,13 +188,17 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     // Habits.
 
     /** One that is joined to another has its days there. */
-    private fun daysOf(h: Habit) = a.days.days(mine.joins[h.key] ?: h.key)
+    private fun daysOf(h: Habit): Map<LocalDate, Double> {
+        if (h.how != HabitHow.AUTOMATIC) return a.days.days(mine.joins[h.key] ?: h.key)
+        // A walk at half past seven is not any step of the day.
+        return (a.days.days(h.key).keys + a.hits[h.id].orEmpty().keys).mapNotNull { d -> Habits.happened(h, a, d)?.let { d to if (it) 1.0 else 0.0 } }.toMap()
+    }
     private fun habit(h: Habit, day: LocalDate): JsonObject {
         val days = daysOf(h); val v = days[day]; val one = with(Core) { mine.own(h.key) }
         val logged = ledger.store.ofSource(Mine.ME, day.toEpochDay(), day.toEpochDay()).filter { it.key in one && it.isActive }.maxByOrNull { it.atMs }
         return buildJsonObject {
             put("id", h.id); put("key", h.key); put("label", mine.names[h.key] ?: h.label); put("how", h.how.name.lowercase()); put("step", h.step); h.daysAWeek?.let { put("daysAWeek", it) }
-            put("value", v ?: 0.0); put("known", v != null); put("text", if (v == null) "" else if (h.how == HabitHow.SCALE) Habits.scale(h.key).getOrNull(Math.round(v).toInt() - Habits.lowest(h.key)) ?: "" else say(h.key, v)); put("stepText", say(h.key, h.step))
+            put("value", v ?: 0.0); put("known", v != null); put("text", if (v == null || h.how == HabitHow.AUTOMATIC) "" else if (h.how == HabitHow.SCALE) Habits.scale(h.key).getOrNull(Math.round(v).toInt() - Habits.lowest(h.key)) ?: "" else say(h.key, v)); put("stepText", say(h.key, h.step))
             if (h.how == HabitHow.SCALE) { put("scale", JsonArray(Habits.scale(h.key).map(::JsonPrimitive))); put("lowest", Habits.lowest(h.key)) }
             logged?.let { put("last", it.id) }
         }
