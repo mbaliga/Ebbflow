@@ -130,13 +130,23 @@ class DeskTest {
         d.choose("weight.kg", false); d.dropKept("weight.kg"); assertEquals(null, row("weight.kg")["kept"]); d.choose("weight.kg", true); assertFalse("71.5" in d.exported())
     }
 
+    @Test fun `deleted for good leaves nothing in the file`() {
+        val f = java.io.File.createTempFile("ebb", ".sqlite"); val d = desk(SqlStore(JdbcSql(f.path).also { it.all("PRAGMA journal_mode=WAL") { } })).month()
+        fun held() = listOf(f, java.io.File(f.path + "-wal")).any { it.exists() && "secretscale" in it.readBytes().toString(Charsets.ISO_8859_1) }
+        val b = Batch(); repeat(300) { b.reading("weight.kg", now - it * 86_400_000L - 3_600_000, 0, 70.0 + it / 100.0, "kg", "sample", "secretscale", "", "", "phone", zone.id, "hk-raw/1") }
+        d.choose("weight.kg", true); d.follow(b, now - 400 * 86_400_000L, now, "weight.kg", false); d.settle(); assertTrue(held())
+        d.choose("weight.kg", false); assertTrue(held()); d.dropKept("weight.kg"); assertFalse(d.takeMissed())
+        assertEquals(null, d.note("wipe")); assertFalse(held()); f.delete()
+    }
+
     @Test fun `a phone that is full keeps what it has and says so`() {
         var full = false; val under = JdbcSql()
         val d = desk(SqlStore(object : Sql by under { override fun run(sql: String, rows: List<List<Any?>>) { if (full && !sql.startsWith("ROLLBACK")) error("database or disk is full"); under.run(sql, rows) } })).month()
         d.keepIdea("water.ml"); val before = d.habits(0); val steps = d.day(today.toEpochDay(), "steps"); assertFalse(d.takeMissed()); full = true
         d.log("h-waterml", today.toEpochDay(), 250.0); assertTrue(d.takeMissed()); d.addHabit("Stretch", "done"); d.choose("steps", false); d.stop("import:healthkit"); d.undo(); assertTrue(d.takeMissed()); assertFalse(d.takeMissed())
         assertTrue(runCatching { d.tap("water.ml", 250.0, now) }.isFailure && runCatching { d.keep("x", "1") }.isFailure)
-        assertEquals("false", d.restore("/nowhere", null).text("ok")); full = false; assertEquals(before, d.habits(0)); assertEquals(steps, d.day(today.toEpochDay(), "steps")); assertFalse(d.healthStopped)
+        assertEquals("false", d.restore("/nowhere", null).text("ok"))
+        d.stop("import:healthkit"); full = false; assertEquals(before, d.habits(0)); assertEquals(steps, d.day(today.toEpochDay(), "steps")); assertFalse(d.healthStopped)
     }
 
     @Test fun `a backup of an empty record is a good one`() {

@@ -214,11 +214,14 @@ struct FocusScreen: View {
 }
 
 struct PrivacyScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var reads: [String] = []
     var body: some View {
         List {
             Section { row("iphone", "Stays on this iPhone"); row("wifi.slash", "No network"); row("person.slash", "No account"); row("icloud.slash", "Not in iCloud") }
-            Section("Reads from Health") { Text(HealthTypes.all.filter { !$0.sensitive }.map(\.name).joined(separator: ", ")).font(.subheadline) }
+            if !model.healthStopped { Section("Reads from Health") { Text(reads.joined(separator: ", ")).font(.subheadline) } }
         }
+        .task(id: model.turn) { reads = await model.reads() }
         .navigationTitle("Privacy").navigationBarTitleDisplayMode(.inline)
     }
     private func row(_ symbol: String, _ text: String) -> some View { Label(text, systemImage: symbol).foregroundStyle(Look.ink) }
@@ -262,7 +265,7 @@ struct BackupScreen: View {
         List {
             if model.backup.on {
                 Section { Line(name: "Folder", value: model.backup.folder ?? ""); Line(name: "Last", value: model.backup.last.map { $0.formatted(.relative(presentation: .named)) } ?? "–") }
-                Section { Button("Back up now") { Task { await model.backUp() } }; if model.backup.problem != nil { Button("Choose folder again") { picking = true } }; Button("Stop", role: .destructive) { model.stopBackup() } }
+                Section { Button("Back up now") { problem = nil; Task { await model.backUp() } }; if model.backup.problem != nil { Button("Choose folder again") { picking = true } }; Button("Stop", role: .destructive) { model.stopBackup() } }
             } else {
                 Section { Button("Choose folder") { picking = true } } footer: { Text("Daily and locked. Not iCloud.") }
             }

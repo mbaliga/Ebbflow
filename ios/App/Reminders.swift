@@ -5,14 +5,16 @@ import UserNotifications
 enum Reminders {
     static func allowed() async -> Bool { (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false }
 
-    static func plan(_ list: [Reminder]) async {
+    /// False when there is something to remind of and the iPhone may not.
+    static func plan(_ list: [Reminder]) async -> Bool {
         let center = UNUserNotificationCenter.current()
-        guard await center.notificationSettings().authorizationStatus == .authorized else { return }
+        guard await center.notificationSettings().authorizationStatus == .authorized else { return list.isEmpty }
         center.removeAllPendingNotificationRequests()
         for r in list.prefix(60) {
             let c = UNMutableNotificationContent(); c.title = r.text; c.sound = .default
             let at = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: Date(ms: r.at))
             try? await center.add(UNNotificationRequest(identifier: r.id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: at, repeats: false)))
         }
+        return true
     }
 }

@@ -34,6 +34,7 @@ struct HabitsScreen: View {
                             }
                         }
                         Section2(title: "Evening") { EveningLine(checkin: h.checkin) }
+                        if model.mute && !model.sample { Button { Task { await model.unmute() } } label: { Label("Reminders are off. Allow them", systemImage: "bell.slash").frame(minHeight: 44) } }
                     }
                 }
                 .padding(.horizontal, Look.edge).padding(.vertical, 12).padding(.bottom, 24)
@@ -164,7 +165,7 @@ private struct AddSheet: View {
                 if !name.isEmpty { Picker("How", selection: $how) { Text("Done").tag(HabitHow.done); Text("Amount").tag(HabitHow.amount); Text("1 to 5").tag(HabitHow.scale) }.pickerStyle(.segmented).labelsHidden() }
                 }
                 ForEach(ideas) { i in
-                    Button { let k = i.key; Task { await model.tell(i.label) { $0.keepIdea(key: k) }; dismiss() } } label: { Label(i.label, systemImage: Glance.symbol(i.key)).foregroundStyle(Look.ink) }
+                    Button { let k = i.key; dismiss(); Task { await model.tell(i.label) { $0.keepIdea(key: k) } } } label: { Label(i.label, systemImage: Glance.symbol(i.key)).foregroundStyle(Look.ink) }
                 }
             }
             .navigationTitle("Add").navigationBarTitleDisplayMode(.inline)
@@ -172,7 +173,7 @@ private struct AddSheet: View {
         }
         .halfSheet()
     }
-    private func add() { let n = name.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; let h = how.rawValue; Task { await model.tell(n) { $0.addHabit(label: n, how: h) }; dismiss() } }
+    private func add() { let n = name.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }; let h = how.rawValue; dismiss(); Task { await model.tell(n) { $0.addHabit(label: n, how: h) } } }
 }
 
 private struct HabitSheet: View {
@@ -198,7 +199,7 @@ private struct HabitSheet: View {
                     DatePicker("At", selection: $at, displayedComponents: .hourAndMinute)
                     if habit.how != .automatic { Toggle("Remind", isOn: $remind).tint(Look.violet) }
                 }
-                Button("Stop following", role: .destructive) { let id = habit.id; Task { await model.tell("Stopped") { $0.endHabit(id: id) }; dismiss() } }
+                Button("Stop following", role: .destructive) { let id = habit.id; dismiss(); Task { await model.tell("Stopped") { $0.endHabit(id: id) } } }
             }
             .navigationTitle(habit.label).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -215,9 +216,10 @@ private struct HabitSheet: View {
 
     private func save() {
         let id = habit.id, n = name, g = Int32(goal), s = step, m = timed ? Int32(Calendar.current.component(.hour, from: at) * 60 + Calendar.current.component(.minute, from: at)) : -1, ask = timed && remind
+        dismiss()
         Task {
             let r = ask ? await model.mayRemind() : false
-            await model.tell("Saved") { $0.editHabit(id: id, label: n, goal: g, at: m, remind: r, step: s) }; dismiss()
+            await model.tell("Saved") { $0.editHabit(id: id, label: n, goal: g, at: m, remind: r, step: s) }
         }
     }
 }

@@ -95,8 +95,9 @@ actor Engine {
         reading = turn
         // What can't be written now, on a full iPhone, waits.
         for l in Inbox.waiting() { do { try record.tap(key: l.key, value: l.value, at: l.at.ms); Inbox.done(l) } catch { break } }
+        // While Focus is stopped its stretches wait in the log, and come in when it is read again.
         let events = FocusLog.events()
-        if let first = events.first {
+        if let first = events.first, !record.focusStopped {
             let b = Batch(); for s in FocusLog.spans(events, now: .now) { b.span(from: s.lowerBound.ms, until: s.upperBound.ms) }
             do { try record.focus(batch: b, from: first.at.ms); FocusLog.forget(before: .now.addingTimeInterval(-3 * 86_400)) } catch {}
         }
@@ -140,6 +141,7 @@ actor Engine {
             return mark
         }
         let s = try await reader.since(t, mark)
+        guard reading == turn else { throw CancellationError() }
         // Health says that a reading is gone, not when it was from. A month back, or all the time nobody looked.
         let last = record.note(name: "hk.at.\(t.id)").flatMap { Int64($0) }.map { Date(ms: $0) } ?? .now
         let changed = min(s.from ?? Date.now, s.all ? min(Self.ago(30), last.addingTimeInterval(-2 * Self.day)) : Date.now)
@@ -156,10 +158,10 @@ actor Engine {
         try keep(record, "hk.back.\(t.id)", String(start(near, t).ms)); try keep(record, "hk.mark.\(t.id)", mark.base64EncodedString()); try keep(record, "hk.at.\(t.id)", String(Date.now.ms))
     }
 
-    /// Older days, two months of everything at a time, until a year without a reading or ten years back.
+    /// Older days, two months of everything at a time, ten years back.
     /// Each two months are settled before the next, so a screen never waits long, and it carries on next time if it is cut short.
     private func history(_ types: [HealthTypes], _ record: Desk) async throws {
-        struct Back { var type: HealthTypes, until: Date, bare = 0 }
+        struct Back { var type: HealthTypes, until: Date }
         func name(_ t: HealthTypes) -> String { "hk.back.\(t.id)" }
         var left = types.compactMap { t in record.note(name: name(t)).flatMap { Int64($0) }.map { Back(type: t, until: Date(ms: $0)) } }
         while !left.isEmpty, !Task.isCancelled, reading == turn {
@@ -167,13 +169,13 @@ actor Engine {
             for b in left {
                 let from = start(b.until.addingTimeInterval(-61 * Self.day), b.type)
                 // What cannot be read now is tried again another time.
-                guard let n = try? await read(b.type, from: from, until: b.until, record) else { continue }
-                next.append(Back(type: b.type, until: from, bare: n == 0 ? b.bare + 1 : 0))
+                guard (try? await read(b.type, from: from, until: b.until, record)) != nil else { continue }
+                next.append(Back(type: b.type, until: from))
             }
             guard reading == turn else { return }
             try record.settle()
             left = try next.filter { b in
-                let more = b.bare < 6 && b.until > Self.ago(3650)
+                let more = b.until > Self.ago(3650)
                 try record.keep(name: name(b.type), text: more ? String(b.until.ms) : "done")
                 return more
             }
@@ -221,12 +223,13 @@ actor Engine {
     func halt() { turn += 1 }
     var healthStopped: Bool { record?.healthStopped ?? false }
     /// Health is not read, and what it said is hidden, until it is read again: then all of it is back, and so is what is new since.
-    func stopHealth() { turn += 1; record?.stop(src: Batch.companion.SRC) }
-    func resumeHealth() { record?.resume(src: Batch.companion.SRC) }
-    /// Whether something the person asked for could not be written down.
-    func missed() -> Bool { desk?.takeMissed() ?? false }
+    /// False when that could not be written down.
+    func stopHealth() -> Bool { turn += 1; record?.stop(src: Batch.companion.SRC); return !(record?.takeMissed() ?? false) }
+    func resumeHealth() -> Bool { record?.resume(src: Batch.companion.SRC); return !(record?.takeMissed() ?? false) }
     /// Deletes what is kept of a sensitive signal that is off. On again, it is read from the start.
-    func drop(_ key: String) { desk?.dropKept(key: key); if made == nil { HealthTypes.all.filter { $0.key == key }.forEach(unmark) } }
+    func drop(_ key: String) -> Bool { let kept = tell { $0.dropKept(key: key) }; if made == nil { HealthTypes.all.filter { $0.key == key }.forEach(unmark) }; return kept }
+    /// What is read from Health, in words.
+    var reads: [String] { allowed.map(\.name) }
     static var sensitive: Set<String> { Set(Desk.companion.sensitive) }
 
     // MARK: Taking it along, and taking it away

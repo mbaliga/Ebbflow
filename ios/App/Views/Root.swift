@@ -5,6 +5,23 @@ enum Route: Hashable {
     case settings, devices, signals, sensitive, normal, focus, backup, move, privacy, sources
 }
 
+/// The record is there and can't be opened: a full iPhone, or a damaged file.
+private struct Stuck: View {
+    @Environment(AppModel.self) private var model
+    @State private var sure = false
+    /// Room enough, so it is the file, and only a backup helps.
+    private var room: Bool { ((try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0) > 200_000_000 }
+    var body: some View {
+        VStack(spacing: 18) {
+            Text(room ? "Your record can't be opened." : "The iPhone is full. Free some space.").multilineTextAlignment(.center)
+            Button("Try again") { Task { await model.openRecord(); await model.comeBack() } }.buttonStyle(.borderedProminent).tint(Look.button)
+            if room { Button("Start again", role: .destructive) { sure = true }.frame(minHeight: 44) }
+        }
+        .padding(Look.edge).frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.ground)
+        .confirmationDialog("The record on this iPhone is deleted. Then you can restore a backup.", isPresented: $sure, titleVisibility: .visible) { Button("Delete", role: .destructive) { Task { await model.deleteEverything() } } }
+    }
+}
+
 struct Root: View {
     @Environment(AppModel.self) private var model
     @SceneStorage("room") private var room = 0
@@ -15,11 +32,7 @@ struct Root: View {
 
     @ViewBuilder private var content: some View {
         if model.stuck {
-            VStack(spacing: 18) {
-                Text("Your record can't be opened. Is the iPhone full?").multilineTextAlignment(.center)
-                Button("Try again") { Task { await model.openRecord(); await model.comeBack() } }.buttonStyle(.borderedProminent).tint(Look.button)
-            }
-            .padding(Look.edge).frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.ground)
+            Stuck()
         } else if model.started {
             VStack(spacing: 0) {
             if model.sample { SampleBar() }

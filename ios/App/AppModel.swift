@@ -30,6 +30,8 @@ final class AppModel {
     /// Something to know that no screen shows by itself.
     var notice: String?
     private(set) var healthStopped = false
+    /// Reminders are on and the iPhone does not allow them.
+    private(set) var mute = false
     /// The room a reminder leads to.
     var wanted: Int?
 
@@ -63,6 +65,8 @@ final class AppModel {
         // Settings move to a new iPhone and the record does not. It begins at the beginning, where a backup can be restored.
         let new = await engine.isNew
         if ready, started, new { started = false; healthAsked = false; for k in ["started", "health", "synced"] { UserDefaults.standard.removeObject(forKey: k) }; lastSync = nil; Backup.stop() }
+        // Killed between a restore and its last step: the record is there, so it opens.
+        if ready, !started, !(await engine.empty) { begin() }
     }
 
     func listen() { let on = healthAsked; Task { await engine.listen(on) { await AppModel.shared.sync() } } }
@@ -100,7 +104,7 @@ final class AppModel {
         if !sample {
             await Glance.make(engine)?.write()
             WidgetCenter.shared.reloadAllTimelines(); EbbflowShortcuts.updateAppShortcutParameters()
-            await Reminders.plan(engine.ask { $0.reminders() } ?? [])
+            mute = !(await Reminders.plan(engine.ask { $0.reminders() } ?? []))
         }
     }
 
@@ -111,11 +115,13 @@ final class AppModel {
         do { try await engine.askHealth() } catch { return }
         healthAsked = true; UserDefaults.standard.set(true, forKey: "health")
         begin(); listen()
-        forgetUndo(); await engine.leaveSample(); await engine.resumeHealth()
+        forgetUndo(); await engine.leaveSample(); if !(await engine.resumeHealth()) { full() }
         await sync(again: true)
     }
 
-    private func full() { notice = "Not saved. Is the iPhone full?" }
+    private func full() { say("Not saved. Is the iPhone full?") }
+    /// Once the sheet or the welcome it comes from has gone: an alert under a sheet is never shown.
+    private func say(_ text: String) { Task { try? await Task.sleep(for: .seconds(1)); notice = text } }
     /// An undo belongs to the record it was made in.
     private func forgetUndo() { fading?.cancel(); undoable = nil }
 
@@ -153,9 +159,9 @@ final class AppModel {
         await sync(again: true)
     }
 
-    func drop(_ s: SignalRow) async { forgetUndo(); await engine.drop(s.key); if await engine.missed() { full() }; await show() }
+    func drop(_ s: SignalRow) async { forgetUndo(); if !(await engine.drop(s.key)) { full() }; await show() }
 
-    func stopHealth() async { forgetUndo(); healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.stopHealth(); listen(); await show() }
+    func stopHealth() async { forgetUndo(); if await engine.stopHealth() { healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); listen() } else { full() }; await show() }
     /// A source only another phone has, or Focus.
     func use(_ src: String, _ on: Bool) async { forgetUndo(); if !(await engine.tell { if on { $0.resume(src: src) } else { $0.stop(src: src) } }) { full() }; await show() }
 
@@ -163,8 +169,13 @@ final class AppModel {
     func mayRemind() async -> Bool {
         if sample { return true }
         if await Reminders.allowed() { return true }
-        notice = "Notifications are off for Ebbflow in the iPhone's settings."; return false
+        say("Notifications are off for Ebbflow in the iPhone's settings."); return false
     }
+    /// Asks for what restored reminders need. Told no before, only the iPhone's settings can change it.
+    func unmute() async {
+        if await Reminders.allowed() { await show() } else if let u = URL(string: UIApplication.openNotificationSettingsURLString) { await UIApplication.shared.open(u) }
+    }
+    func reads() async -> [String] { await engine.reads }
     func readAgain() async { await engine.readAgain(); await sync(again: true) }
 
     // MARK: Export, restore, backup, delete
@@ -176,11 +187,11 @@ final class AppModel {
         let r = await engine.restore(u, pass)
         if r.ok {
             begin()
-            if r.stopped.contains("Health") || (await engine.healthStopped) { healthAsked = false; UserDefaults.standard.set(false, forKey: "health") }
+            let off = await engine.healthStopped
+            if off { healthAsked = false; UserDefaults.standard.set(false, forKey: "health") }
             let hidden = r.hidden.isEmpty ? nil : "\(r.hidden.formatted(.list(type: .and))): off here, so hidden. See Sensitive.", stopped = r.stopped.isEmpty ? nil : "\(r.stopped.formatted(.list(type: .and))): still stopped. See Sources."
             let words = [hidden, stopped].compactMap { $0 }.joined(separator: "\n")
-            // Once the sheet or the welcome it was asked from has gone.
-            if !words.isEmpty { Task { try? await Task.sleep(for: .seconds(1)); notice = words } }
+            if !words.isEmpty { say(words) }
         }
         await show()
         if r.ok { Task { if healthAsked { await engine.askIfNew() }; listen(); await sync(again: true) } }
@@ -196,12 +207,14 @@ final class AppModel {
     func backUp() async { await engine.backUp(always: true); backup = Backup.state }
     func stopBackup() { Backup.stop(); backup = Backup.state }
 
+    /// The app's own memory goes first, so being cut short can't bring Health back in by itself.
     func deleteEverything() async {
-        forgetUndo(); let gone = await engine.deleteEverything(); if !gone { notice = "Not everything could be deleted. Delete the app to be sure." }
-        Backup.stop(); Inbox.empty(); FocusLog.empty(); Glance.erase()
+        forgetUndo(); await engine.halt()
         for k in ["started", "health", "synced"] { UserDefaults.standard.removeObject(forKey: k) }
         started = false; healthAsked = false; lastSync = nil; listen()
-        await show()
+        Backup.stop(); Inbox.empty(); FocusLog.empty(); Glance.erase()
+        if !(await engine.deleteEverything()) { say("Not everything could be deleted. Delete the app to be sure.") }
+        await openRecord(); await show()
     }
 }
 

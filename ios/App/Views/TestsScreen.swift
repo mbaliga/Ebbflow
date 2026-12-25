@@ -115,8 +115,9 @@ struct NewTestScreen: View {
         let c = change, f = cause, k = key, own = results.first { $0.key == key }?.lag ?? 0, l = Int32(key == result && cause == from ? max(own, lag) : own), n = Int32(p.lengths[length]), minutes = Int32(Calendar.current.component(.hour, from: at) * 60 + Calendar.current.component(.minute, from: at)), ask = remind
         Task {
             if await model.ask({ $0.refuses(change: c) ? "true" : "false" }) ?? false { refused = true; return }
+            dismiss()
             let r = ask ? await model.mayRemind() : false
-            await model.tell("Starts tomorrow") { $0.startTest(change: c, from: f, result: k, lag: l, days: n, remind: r ? minutes : -1) }; dismiss()
+            await model.tell("Starts tomorrow") { $0.startTest(change: c, from: f, result: k, lag: l, days: n, remind: r ? minutes : -1) }
         }
     }
 }

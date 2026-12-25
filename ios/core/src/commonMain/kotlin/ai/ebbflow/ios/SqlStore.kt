@@ -48,12 +48,15 @@ class SqlStore(private val db: Sql) : RecordStore {
     }
 
     private var depth = 0
-    fun close() = db.close()
+    private var closed = false
+    fun close() { closed = true; db.close() }
+    /** What was deleted can still lie in pages of the file that nothing uses, and in its log. This writes the file anew without them. */
+    fun wipe() { db.run("VACUUM"); check(db.all("PRAGMA wal_checkpoint(TRUNCATE)") { it.long(0) }.firstOrNull() == 0L) { "the file is in use" } }
 
     override fun <T> together(work: () -> T): T {
         if (depth > 0) return work()
         db.run("BEGIN IMMEDIATE"); depth++
-        try { val r = work(); db.run("COMMIT"); return r } catch (e: Throwable) { db.run("ROLLBACK"); throw e } finally { depth-- }
+        try { val r = work(); db.run("COMMIT"); return r } catch (e: Throwable) { runCatching { db.run("ROLLBACK") }; throw e } finally { depth-- }
     }
 
     private fun put(verb: String, rows: List<Observation>) {
@@ -83,11 +86,14 @@ class SqlStore(private val db: Sql) : RecordStore {
     override fun daysOf(keys: Collection<String>) = keys.distinct().chunked(500).flatMap { some ->
         db.all("SELECT key, COUNT(DISTINCT day) FROM observations WHERE key IN (${marks(some.size)}) GROUP BY key", some) { it.text(0)!! to it.long(1)!!.toInt() }
     }.toMap()
-    override fun drop(keys: Collection<String>): Int = together {
+    override fun thinBaselines(keys: Collection<String>) = together {
         db.all("SELECT id, json FROM baselines") { it.text(0)!! to it.text(1)!! }.forEach { (id, json) ->
             val was = runCatching { BaselineFile.parse(json) }.getOrNull() ?: return@forEach; val less = was.without(keys)
             if (less !== was) db.run("UPDATE baselines SET json = ? WHERE id = ?", listOf(listOf(less.toJson(), id)))
         }
+    }
+    override fun drop(keys: Collection<String>): Int = together {
+        thinBaselines(keys)
         keys.distinct().chunked(500).sumOf { some -> db.run("DELETE FROM observations WHERE key IN (${marks(some.size)})", listOf(some)); db.changed() }
     }
 
@@ -129,7 +135,7 @@ class SqlStore(private val db: Sql) : RecordStore {
 
     override fun putLabels(labels: Map<String, String>) { if (labels.isNotEmpty()) db.run("INSERT OR REPLACE INTO labels(key, label) VALUES (?, ?)", labels.map { listOf(it.key, it.value) }) }
     override fun labels() = db.all("SELECT key, label FROM labels") { it.text(0)!! to it.text(1)!! }.toMap()
-    override fun text(name: String) = db.all("SELECT text FROM texts WHERE name = ?", listOf(name)) { it.text(0) }.firstOrNull()
+    override fun text(name: String) = if (closed) null else db.all("SELECT text FROM texts WHERE name = ?", listOf(name)) { it.text(0) }.firstOrNull()
     override fun putText(name: String, text: String?) = if (text == null) db.run("DELETE FROM texts WHERE name = ?", listOf(listOf(name))) else db.run("INSERT OR REPLACE INTO texts(name, text) VALUES (?, ?)", listOf(listOf(name, text)))
     override fun clear() = together { listOf("observations", "settled", "coverage", "baselines", "labels", "texts").forEach { db.run("DELETE FROM $it") } }
 

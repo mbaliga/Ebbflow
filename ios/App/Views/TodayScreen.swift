@@ -20,6 +20,7 @@ struct TodayScreen: View {
                         ForEach(all ? t.rows : Array(t.rows.prefix(t.first))) { row in
                             NavigationLink(value: Route.measure(row.key, t.day)) { MeasureLine(row: row) }.buttonStyle(.plain)
                         }
+                        if !model.healthAsked && !model.healthStopped && !model.sample && HealthReader.available { Button { Task { await model.connectHealth() } } label: { Label("Connect Health", systemImage: "heart.text.square").frame(minHeight: 44) } }
                         if model.backup.on, let p = model.backup.problem, !model.sample { NavigationLink(value: Route.backup) { Label("No backup: \(p)", systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Look.warn).frame(minHeight: 44) } }
                         if t.rows.count > t.first { Button(all ? "Fewer" : "More") { all.toggle() }.frame(maxWidth: .infinity, minHeight: 44) }
                     }

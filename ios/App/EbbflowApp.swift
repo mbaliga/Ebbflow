@@ -35,8 +35,11 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
     }
 
     /// A reminder asks about a habit or a test, so it opens where both are.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async { await MainActor.run { AppModel.shared.wanted = 2 } }
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner] }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        // UIKit wants its answer on the main thread.
+        DispatchQueue.main.async { AppModel.shared.wanted = 2; done() }
+    }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([.banner]) }
 }
 
 enum Background {

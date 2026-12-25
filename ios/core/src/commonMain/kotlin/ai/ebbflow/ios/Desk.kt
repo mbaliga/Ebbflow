@@ -80,7 +80,9 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     private var missed = false
     fun takeMissed(): Boolean = missed.also { missed = false }
     /** An exception that leaves for Swift ends the app, so what the person asks for either happens or is [missed]. */
-    private inline fun safely(work: () -> Unit) { try { work() } catch (e: Exception) { missed = true; back = null; touched() } }
+    private inline fun safely(crossinline work: () -> Unit) { try { whole { work() } } catch (e: Exception) { missed = true } }
+    /** All of it or nothing, also of what the engine remembers: after a failure it is asked of the file again. */
+    private inline fun <T> whole(crossinline work: () -> T): T = try { store.together { work() } } catch (e: Exception) { ledger = Ledger(store, version, zone, clock); back = null; touched(); throw e }
 
     // Coming in. These fail when the phone is full: then nothing is marked as read.
 
@@ -114,10 +116,10 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
 
     /** Every kind that is on was read from Health up to now, so what is missing until now is not there. */
     @Throws(Exception::class)
-    fun readUntilNow() { ledger.readUntil(Batch.SRC, ms(), body = true); touched() }
+    fun readUntilNow() { whole { ledger.readUntil(Batch.SRC, ms(), body = true) }; touched() }
 
     @Throws(Exception::class)
-    fun settle() { ledger.settleChanged(); touched() }
+    fun settle() { whole { ledger.settleChanged() }; touched(); if (note(WIPE) != null) wipe() }
 
     /** Small notes the app keeps with the record, such as how far each kind of Health reading was read. */
     fun note(name: String): String? = store.text("ios.$name")
@@ -316,7 +318,7 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     fun joins(key: String): String {
         val a = a(); val free = !Resolver.settles(key) && a.mine.habits.none { it.active && it.key == key }; val unit = Signals.kindOf(key).unit
         return json(Joins.serializer(), Joins(if (!free) emptyList() else a.available.filter { it != key && it !in a.mine.hidden && !it.startsWith(Signals.APP_MINUTES_PREFIX) && !Resolver.settles(it) && Signals.kindOf(it).unit == unit }.map { Name(it, a.labelOf(it)) }.sortedBy { it.label },
-            a.mine.merged.filterValues { it == key }.keys.map { Name(it, a.labelOf(it)) }))
+            a.mine.joins.filterValues { it == key }.keys.map { Name(it, a.labelOf(it)) }))
     }
 
     /** Off means not read, not shown and in no open export. What is here of it stays, hidden, until it is on again or [dropKept]. */
@@ -325,7 +327,9 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
         safely { ledger.select(key, on); back = { ledger.select(key, !on) }; touched() }
     }
     /** Deletes what is kept of a sensitive signal that is off, for good. */
-    fun dropKept(key: String) = safely { ledger.dropKept(key); back = null; touched() }
+    fun dropKept(key: String) { safely { store.putText("ios.$WIPE", "1"); ledger.dropKept(key); back = null; touched() }; if (note(WIPE) != null) wipe() }
+    /** On a full phone this fails, and the next sync tries again. */
+    private fun wipe() { runCatching { store.wipe(); store.putText("ios.$WIPE", null) } }
 
     fun trust(device: String, from: Long, until: Long, key: String) = rules { it.copy(stretches = it.stretches.filterNot { s -> s.key == key && s.from < until && from < s.until } + StretchChoice(from, until, device, key)) }
     /** [device] leads among its own kind, or no longer does. */
@@ -366,9 +370,9 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
 
     /** All of it, or nothing. */
     fun restore(path: String, pass: String?): String = json(Restored.serializer(), try {
-        val s = open(path, pass) { ledger.restore(it, stopped) }; stopped(stopped + s.stopped); back = null; touched()
+        val s = whole { open(path, pass) { ledger.restore(it, stopped) }.also { stopped(stopped + it.stopped) } }; back = null; touched()
         Restored(true, s.leftOut.keys.map { a().labelOf(it) }.sorted(), s.stopped.map(::sourceName).sorted())
-    } catch (e: Exception) { touched(); Restored(false) })
+    } catch (e: Exception) { Restored(false) })
 
     private class Locked : Exception()
     private fun <T> open(path: String, pass: String?, use: (ByteSource) -> T): T {
@@ -386,12 +390,14 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     /** Everything [src] said is back. */
     fun resume(src: String) = safely { if (src !in stopped) return@safely; stopped(stopped - src); ledger.resume(listOf(src)); back = null; touched() }
     val healthStopped: Boolean get() = Batch.SRC in stopped
+    val focusStopped: Boolean get() = PhoneStates.SRC in stopped
     /** Lets go of the file, so that it can be deleted: rows that are only deleted inside it can still be found there. */
     fun close() = store.close()
 
     companion object {
         private const val HOUR = 3_600_000L
         private const val STOPPED = "ios.stopped"
+        private const val WIPE = "wipe"
         private val FOREIGN = listOf("screen.", "app.", "phone.screen", "phone.unlocks", "phone.rest", "phone.dark", "phone.vibrate", "phone.first", "phone.last", "liftoff.", "runout.", "bocal.", "eeg.")
         private val DAY_KEYS = listOf("steps", "hr", "sleep.minutes", "exercise.minutes", "energy.active", "distance")
         private val JSON = Json { encodeDefaults = true; explicitNulls = false; allowSpecialFloatingPointValues = false }

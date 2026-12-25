@@ -27,7 +27,7 @@ enum Backup {
     /// Files already in the folder are the person's and stay there.
     static func stop() { for k in ["folder", "name", "last", "problem"] { defaults.removeObject(forKey: "backup." + k) }; Secret.drop() }
 
-    static var due: Bool { state.on && (state.last.map { Date.now.timeIntervalSince($0) > 20 * 3600 } ?? true) }
+    static var due: Bool { state.on && (state.last.map { abs(Date.now.timeIntervalSince($0)) > 20 * 3600 } ?? true) }
 
     /// `write` makes the locked file, `check` opens the copy in the folder the way a restore would. Only then does it count.
     /// [id] is the record's own and in every file name, so two iPhones can share a folder, and a new record never makes room for itself among an old one's backups.
