@@ -269,11 +269,14 @@ class HealthConnectSource(private val context: Context) {
         val o = short.firstOrNull() ?: return@flatMap long
         val at = o.atMs / QUARTER_MS * QUARTER_MS
         long + Observation.of(o.key, at, short.sumOf { it.value }, o.unit, o.res, SRC, o.zone, untilMs = at + QUARTER_MS, device = o.device, privacy = o.privacy,
-            algo = "hc-15min-sum/1", app = o.app, deviceKind = o.deviceKind)
+            algo = QUARTERS, app = o.app, deviceKind = o.deviceKind)
     }
 
     companion object {
         const val SRC = "import:healthconnect"
+        /** Kept for years back: a sum over a quarter of an hour, or an amount that was longer to begin with. */
+        fun quarter(o: Observation): Boolean = o.algo == QUARTERS || (o.untilMs ?: o.atMs) - o.atMs > QUARTER_MS
+        private const val QUARTERS = "hc-15min-sum/1"
         private const val ALGO = "hc-raw/1"
         private const val BUCKET_S = 900L
         private const val QUARTER_MS = 900_000L

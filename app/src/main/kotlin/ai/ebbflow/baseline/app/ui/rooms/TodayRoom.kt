@@ -64,7 +64,7 @@ fun TodayRoom(s: Scene, act: Acts, day: Long?, onDay: (Long?) -> Unit) {
             // A backup that fails is only found out when it is needed, unless it says so here.
             if (day == null && !s.sample && s.backup.on && s.backup.problem != null && !s.backup.busy) Line("Backup isn't being written", { act.go(Place.Backup) }, hint = s.backup.problem)
             if (day == null && a != null && "reminders" !in s.quiet && (a.mine.checkin.on || a.mine.habits.any { it.active && it.remind } || a.mine.shownTests().any { it.remind != null && it.stopped == null && it.last >= a.today })) NoReminders(s, act) { act.hush("reminders") }
-            if (s.syncing && (a?.readings ?: 0L) < 200) Mid("Reading", Type.label, Modifier.padding(top = 8.dp))
+            if (s.syncing && ((a?.readings ?: 0L) < 200 || day == null && t.rows.take(t.first).any { it.value == null })) Mid("Reading", Type.label, Modifier.padding(top = 8.dp))
             if (t.rows.size > t.first) Word(if (all) "Less" else "More", { all = !all }, Modifier.padding(top = 8.dp).flush(), strong = false)
             Spacer(Modifier.height(28.dp))
         }

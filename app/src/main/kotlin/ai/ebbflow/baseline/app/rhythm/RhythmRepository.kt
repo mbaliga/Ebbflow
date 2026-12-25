@@ -215,7 +215,9 @@ class RhythmRepository private constructor(private val context: Context) {
         val now = System.currentTimeMillis()
         suspend fun trying(what: String, id: String?, f: suspend (Ledger) -> Unit) = runCatching { step(id, f) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Log.w(TAG, "$what skipped: ${it.message}") }
         try {
-            if (SourceIds.HEALTH !in off()) runCatching { syncHealth(now, closed); cut = false }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is HealthConnectSource.Away) cut = true; Log.w(TAG, "Health Connect skipped: ${it.message}") }
+            suspend fun <T> body(f: suspend () -> T): T? = if (SourceIds.HEALTH in off()) null else runCatching { f() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is HealthConnectSource.Away) cut = true; Log.w(TAG, "Health Connect skipped: ${it.message}") }.getOrNull()
+            // The last days of everything come first, and are shown: somebody who looks in for ten seconds wants last night.
+            val owed = body { syncDays(now, closed).also { cut = false } }.orEmpty()
             trying("Clock", null) { clockWentBack(now) }
             var themeFrom: Long? = null
             if (usage.allowed()) trying("Usage", SourceIds.USAGE) { themeFrom = syncUsage(it, now) }
@@ -226,43 +228,73 @@ class RhythmRepository private constructor(private val context: Context) {
             }
             withContext(Dispatchers.IO) { feeds.statuses() }.filter { it.granted && it.installedPackage != null }.forEach { st -> trying("${st.producer.name} feed", SourceIds.feed(st.installedPackage!!)) { syncFeed(it, st) } }
             trying("Settling", null) { prefs.edit().putLong(K_SYNC, now).apply(); it.settleChanged() }
+            if (owed.isNotEmpty()) { redraw(plan = false); body { syncMonth(owed, now) }; trying("Settling", null) { it.settleChanged() } }
         } finally { _state.update { it.copy(syncing = false) } }
     }
 
     /** The phone's clock was a month ahead for a while: marks that lie in the future would keep everything from being read until then. */
     private fun clockWentBack(now: Long) {
-        if (listOf(K_USAGE, K_LOOKS, K_HC_WHOLE, K_EEG).none { prefs.getLong(it, 0L) > now + DAY_MS }) return
-        prefs.edit().remove(K_USAGE).remove(K_LOOKS).remove(K_EVENING).remove(K_HC_WHOLE).remove(K_EEG).apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_DONE + it.name) } }.apply()
+        if ((listOf(K_USAGE, K_LOOKS, K_HC_WHOLE, K_EEG) + HealthConnectSource.Kind.entries.map { K_HC_WHOLE + it.name }).none { prefs.getLong(it, 0L) > now + DAY_MS }) return
+        prefs.edit().remove(K_USAGE).remove(K_LOOKS).remove(K_EVENING).remove(K_HC_WHOLE).remove(K_EEG).apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_DONE + it.name).remove(K_HC_WHOLE + it.name) } }.apply()
     }
 
-    private suspend fun syncHealth(now: Long, closed: Boolean) {
-        val grants = health.granted()
+    /** A kind whose month is still to be read: from here on it is known what changed since [mark]. */
+    private class Owed(val kind: HealthConnectSource.Kind, val mark: String?, val next: String)
+
+    private fun wholeAt(kind: HealthConnectSource.Kind): Long = prefs.getLong(K_HC_WHOLE + kind.name, prefs.getLong(K_HC_WHOLE, 0L))
+
+    /** The last days of every kind, and what changed since the last time. Returns the kinds whose whole month is due as well. */
+    private suspend fun syncDays(now: Long, closed: Boolean): List<Owed> {
+        val grants = health.granted(); val owed = mutableListOf<Owed>()
         if (closed && HealthConnectSource.IN_BACKGROUND !in grants) throw HealthConnectSource.Away()
         val today = real.today(); val month = today.minusDays(HC_DAYS)
         // Health Connect says what changed, but its list of deletions is not something to rest a number on: the last
         // days are read again each time, and the whole month once a day.
-        val near = today.minusDays(2); val whole = now - prefs.getLong(K_HC_WHOLE, 0L) > 20 * HOUR_MS
+        val near = today.minusDays(2)
         step(SourceIds.HEALTH) { it.blind("exercise.minutes", HealthConnectSource.Kind.EXERCISE.permission !in grants && grants.isNotEmpty()) }
-        for (kind in HealthConnectSource.Kind.entries) if (kind.permission in grants) runCatching {
+        for (kind in HealthConnectSource.Kind.entries) if (kind.permission in grants) trying(kind) {
             // A sensitive signal that is off is not asked for, whatever Android would allow. On again, it is read from where it stopped.
-            if (kind.sensitive?.let { it !in real.mine.open } == true) { if (prefs.contains(K_HC_MARK + kind.name)) unmark(prefs, kind); return@runCatching }
+            if (kind.sensitive?.let { it !in real.mine.open } == true) { if (prefs.contains(K_HC_MARK + kind.name)) unmark(prefs, kind); return@trying }
             val mark = prefs.getString(K_HC_MARK + kind.name, null)
-            if (mark != null && !prefs.contains(K_HC_DONE + kind.name)) prefs.getLong(K_HC_WHOLE, 0L).takeIf { it > 0 }?.let { prefs.edit().putLong(K_HC_DONE + kind.name, localDay(it, zone).toEpochDay()).apply() }
-            val next: String; val from: LocalDate
-            if (mark == null) { next = health.mark(kind); from = month; if (!prefs.contains(K_HC_FIRST + kind.name)) prefs.edit().putLong(K_HC_FIRST + kind.name, month.toEpochDay()).apply() }
-            else {
-                val since = health.since(kind, mark); next = since.next
+            if (mark != null && !prefs.contains(K_HC_DONE + kind.name)) wholeAt(kind).takeIf { it > 0 }?.let { prefs.edit().putLong(K_HC_DONE + kind.name, localDay(it, zone).toEpochDay()).apply() }
+            // The days since it was last read belong to the last days.
+            val done = prefs.getLong(K_HC_DONE + kind.name, 0L).takeIf { it > 0 && mark != null }?.let(::dayOf) ?: near
+            if (mark == null) {
+                val next = health.mark(kind); if (!prefs.contains(K_HC_FIRST + kind.name)) prefs.edit().putLong(K_HC_FIRST + kind.name, month.toEpochDay()).apply()
+                readHealth(kind, near, now); owed += Owed(kind, null, next)
+            } else {
+                val since = health.since(kind, mark); val from = maxOf(minOf(since.from?.let { localDay(it.toEpochMilli(), zone) } ?: near, near, done), month)
                 // What was deleted, or came late, may be older than this month. Where Ebbflow may look back, it does, a month at a time ([sweep]).
                 if (since.all || since.from?.let { localDay(it.toEpochMilli(), zone) < month } == true) prefs.edit().putBoolean(K_HC_GONE + kind.name, true).apply()
-                from = if (since.all || whole) month else maxOf(minOf(since.from?.let { localDay(it.toEpochMilli(), zone) } ?: near, near), month)
+                readHealth(kind, from, now)
+                if (since.all || done < month || now - wholeAt(kind) > 20 * HOUR_MS) owed += Owed(kind, mark, since.next) else keep(kind, mark, since.next, today)
             }
-            val gap = readGap(kind, month)
-            readHealth(kind, from, now)
-            // A restore or a delete in between has taken the mark away: then it is all read again.
-            step(SourceIds.HEALTH) { if (prefs.getString(K_HC_MARK + kind.name, null) == mark) prefs.edit().putString(K_HC_MARK + kind.name, next).putLong(K_HC_DONE + kind.name, (gap ?: today).toEpochDay()).apply() }
-        }.onFailure { if (it is kotlinx.coroutines.CancellationException || it is HealthConnectSource.Away || it is Halt) throw it; Log.w(TAG, "Health Connect ${kind.name} skipped: ${it.message}") }
-        step(SourceIds.HEALTH) { if (whole) prefs.edit().putLong(K_HC_WHOLE, now).apply(); it.readUntil(HealthConnectSource.SRC, now, body = true) }
+        }
+        step(SourceIds.HEALTH) { it.readUntil(HealthConnectSource.SRC, now, body = true) }
+        return owed
     }
+
+    /** The month before, kind by kind. Left halfway, it goes on another time with the kinds that are missing. */
+    private suspend fun syncMonth(owed: List<Owed>, now: Long) {
+        val today = real.today(); val month = today.minusDays(HC_DAYS)
+        // What a person asks after first, and the heart, which is the most to read, last.
+        for (o in owed.sortedBy { it.kind == HealthConnectSource.Kind.HEART }) trying(o.kind) {
+            val gap = readGap(o.kind, month); readHealth(o.kind, month, now)
+            keep(o.kind, o.mark, o.next, gap ?: today) { putLong(K_HC_WHOLE + o.kind.name, now) }
+        }
+    }
+
+    /** Whether Health Connect was read through once, so that an empty one can be called empty. */
+    fun lookedThrough(): Boolean = realPrefs.all.keys.any { it.startsWith(K_HC_WHOLE) }
+
+    /** One kind that Health Connect refuses must not cost the others. Being away, or stopped, ends it for all of them. */
+    private suspend fun trying(kind: HealthConnectSource.Kind, what: suspend () -> Unit) = runCatching { what() }.onFailure {
+        if (it is kotlinx.coroutines.CancellationException || it is HealthConnectSource.Away || it is Halt) throw it; Log.w(TAG, "Health Connect ${kind.name} skipped: ${it.message}")
+    }
+
+    /** From here on only what is new. A restore or a delete in between has taken the mark away: then it is all read again. */
+    private suspend fun keep(kind: HealthConnectSource.Kind, mark: String?, next: String, done: LocalDate, also: android.content.SharedPreferences.Editor.() -> Unit = {}) =
+        step(SourceIds.HEALTH) { if (prefs.getString(K_HC_MARK + kind.name, null) == mark) prefs.edit().putString(K_HC_MARK + kind.name, next).putLong(K_HC_DONE + kind.name, done.toEpochDay()).apply(also).apply() }
 
     /** Reads whole days again and brings the record in line with them: added, edited and deleted readings. */
     private suspend fun readHealth(kind: HealthConnectSource.Kind, from: LocalDate, now: Long) {
@@ -339,7 +371,12 @@ class RhythmRepository private constructor(private val context: Context) {
         if (kept == null || until <= kept.plusDays(1)) { realPrefs.edit().remove(at).putLong(done, today.toEpochDay()).apply(); return false }
         // Days read one by one and days read in quarter hours are each asked for the way they were.
         val from = maxOf(until.minusDays(30), maxOf(oldest, kept.plusDays(1)), if (until > first) first else oldest); val a = from.startMs(zone); val b = until.startMs(zone)
-        l.follow(HealthConnectSource.SRC, a, b, readWide(kind, a, b, coarse = until <= first), kind.owns); l.settleChanged()
+        // A backup can hold days read one by one from before this phone: beside them quarter hours would count twice.
+        val single = if (!kind.summed || until > first) emptySet() else l.store.ofSource(HealthConnectSource.SRC, from.toEpochDay(), until.toEpochDay()).filter { it.isActive && kind.owns(it.key) && !HealthConnectSource.quarter(it) }.mapTo(HashSet(), ::dayOfRow)
+        val rows = readWide(kind, a, b, coarse = until <= first)
+        if (single.isEmpty()) l.follow(HealthConnectSource.SRC, a, b, rows, kind.owns)
+        else { val held = l.store.ofSource(HealthConnectSource.SRC, from.toEpochDay(), until.toEpochDay()).filter { it.isActive && dayOfRow(it) in single }; l.follow(HealthConnectSource.SRC, a, b, rows.filter { dayOfRow(it) !in single } + held, kind.owns) }
+        l.settleChanged()
         realPrefs.edit().putLong(at, from.toEpochDay()).apply()
         return true
     }
@@ -544,7 +581,7 @@ class RhythmRepository private constructor(private val context: Context) {
 
     /** Removes what is kept of a sensitive signal that is off, for good. */
     suspend fun dropKept(key: String): Int = work { l ->
-        if (!sampleMode) HealthConnectSource.Kind.entries.filter { it.sensitive == key }.forEach { realPrefs.edit().remove(K_HC_MARK + it.name).remove(K_HC_GONE + it.name).remove(K_HC_DONE + it.name).remove(K_HC_BACK + it.name).remove(K_HC_FIRST + it.name).apply() }
+        if (!sampleMode) HealthConnectSource.Kind.entries.filter { it.sensitive == key }.forEach { realPrefs.edit().remove(K_HC_MARK + it.name).remove(K_HC_GONE + it.name).remove(K_HC_DONE + it.name).remove(K_HC_BACK + it.name).remove(K_HC_FIRST + it.name).remove(K_HC_WHOLE + it.name).apply() }
         l.dropKept(key)
     }
 
