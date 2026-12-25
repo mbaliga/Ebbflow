@@ -48,6 +48,10 @@ object Reminders {
 
     /** After anything changed in the person's own record. A reminder that is due and not shown yet is not lost over it: it comes now. */
     fun plan(context: Context, a: Analysis, now: Long = System.currentTimeMillis()) {
+        // One that is showing goes with its habit or test: switched off, ended or gone.
+        val here = a.mine.habits.filter { it.active && !a.mine.off(it.key) }.map { tag(Nudge.Kind.HABIT, it.id) } + a.mine.shownTests().map { tag(Nudge.Kind.TEST, it.id) }
+        val notes = context.getSystemService(NotificationManager::class.java); val ours = listOf(Nudge.Kind.HABIT, Nudge.Kind.TEST).map { "${it.name}:" }
+        runCatching { notes.activeNotifications.forEach { n -> n.tag?.takeIf { t -> ours.any(t::startsWith) && t !in here }?.let { notes.cancel(it, 1) } } }
         val armed = marks(context).getLong(ARMED, 0L)
         arm(context, if (armed in 1..now && due(a, armed, now).isNotEmpty()) armed else next(a, now), ExistingWorkPolicy.REPLACE)
     }

@@ -239,7 +239,7 @@ class Views(private val a: Analysis) {
             .let { l -> val o = odd(l); o + (l - o.toSet()) }
         return TodayView(day.toEpochDay(), Say.day(day, now), headline(rows, day, pick), likeness.kinds(day),
             choices.map { LikeChoice(it, likeness.label(day, it), likeness.days(day, it).count { d -> d in recorded }) }, chosen, rows, minOf(FIRST, rows.size),
-            upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() }, outside = headline(rows.filter { it.key !in Signals.SENSITIVE }, day, pick))
+            upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() }, outside = headline(rows.filter { it.key !in Signals.SENSITIVE && it.key !in a.mine.mixed }, day, pick))
     }
 
     private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= Likeness.ENOUGH && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= rows.count { r -> r.value != null }.let { n -> if (n >= 20) ODD_OF_TWENTY else if (n >= 12) ODD_OF_MANY else ODD }.let { o -> if (it.key == "sleep.minutes") minOf(o, ODD_OF_MANY - 0.5) else o } }.sortedByDescending { abs(it.off) }

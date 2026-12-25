@@ -200,14 +200,15 @@ class Ledger(
     fun resume(srcs: List<String>): Int { owed(); val n = srcs.filter { it != Mine.ME }.sumOf { store.resumeSource(it) }; settleAll(); return n }
 
     /** Removes what is kept of a sensitive signal that is off, for good. */
-    fun dropKept(key: String): Int { val m = mine; if (!m.off(key)) return 0; m.merged[key]?.let { store.thinBaselines(listOf(it)) }; return store.drop(listOf(key)) }
+    fun dropKept(key: String): Int { val m = mine; if (!m.off(key)) return 0; m.into(listOf(key)).takeIf { it.isNotEmpty() }?.let(store::thinBaselines); return store.drop(listOf(key)) }
 
     /** Changes what the person made, in one step. Returns what was there, for an undo. */
-    fun change(by: (Mine) -> Mine): Mine {
-        val was = mine; val now = by(was); mine = now
-        // Split again: normals that earlier builds kept of the two together say something about the sensitive one.
-        (was.mixed - now.mixed).takeIf { it.isNotEmpty() }?.let(store::thinBaselines)
-        return was
+    fun change(by: (Mine) -> Mine): Mine { apart(); val was = mine; mine = by(was); return was }
+
+    /** Once: builds before this one kept normals of a sensitive signal and another together, under the other's name. */
+    private fun apart() {
+        if (store.text(APART) != null) return
+        mine.mixed.takeIf { it.isNotEmpty() }?.let(store::thinBaselines); store.putText(APART, "1")
     }
 
     /** Writes a habit down for [day]. A tick or a scale is one a day, so writing it again changes it; amounts add up. */
@@ -252,7 +253,7 @@ class Ledger(
         val srcs = sources.groupBy({ it.key }, { it.src })
         // The person was there to write a habit down on the days between two they wrote anything at all, or changed a habit. Much longer
         // without a word than is usual for them, and nobody was there: someone who stops writing has not stopped drinking.
-        val there = (totals.filter { srcs[it.key]?.all { s -> s == Mine.ME } == true }.map { it.day } + m.habits.flatMap { listOfNotNull(it.since, it.ended) + it.earlier.flatMap { e -> e.split('/') } }.map { LocalDate.parse(it).toEpochDay() }).distinct().sorted()
+        val there = (totals.filter { !m.off(it.key) && srcs[it.key]?.all { s -> s == Mine.ME } == true }.map { it.day } + m.habits.filterNot { m.off(it.key) }.flatMap { listOfNotNull(it.since, it.ended) + it.earlier.flatMap { e -> e.split('/') } }.map { LocalDate.parse(it).toEpochDay() }).distinct().sorted()
         // For someone who writes on most days, a day without a word is a day they forgot. Someone who writes on Sundays was there all week.
         val silence = there.zipWithNext { a, b -> (b - a).toDouble() }.takeLast(60).let { g -> if (g.isEmpty()) MIN_SILENCE else if (Stats.median(g) <= 1) 1L else (Stats.quantile(g, 0.9) + 1).toLong().coerceIn(MIN_SILENCE, MAX_SILENCE) }
         fun was(day: LocalDate): Boolean { val d = day.toEpochDay(); val at = there.binarySearch(d); if (at >= 0) return true; val next = -at - 1; return next in 1 until there.size && there[next] - there[next - 1] <= silence }
@@ -264,8 +265,8 @@ class Ledger(
         }
         val body = settled.values.flatMap { it.values }
         val today = today()
-        val span = store.span()
-        val light = m.latitude?.takeIf { span != null }?.let { mapOf(Signals.DAY_LENGTH.key to Daylight.table(it, dayOf(span!!.first), today)) }.orEmpty()
+        val since = listOfNotNull(plain.values.mapNotNull { it.keys.minOrNull() }.minOrNull(), body.minOfOrNull { it.day }).minOrNull()
+        val light = m.latitude?.takeIf { since != null }?.let { mapOf(Signals.DAY_LENGTH.key to Daylight.table(it, since!!, today)) }.orEmpty()
         val table = DayTable.of(body, DayTable(merged(plain, m) + light, totals.associate { it.key to it.unit }), worked(body, today))
         return listOf("exercise.minutes").fold(table) { t, k -> store.text(BLIND + k)?.toLongOrNull()?.let { t.withoutZeros(k, dayOf(it)) } ?: t }
     }
@@ -322,7 +323,7 @@ class Ledger(
 
     /** [keep] is false halfway through a first import: a normal made of two days is not one to put on record. */
     fun analyse(keep: Boolean = true): Analysis {
-        val z = zone(); val today = today(); val at = clock()
+        val z = zone(); val today = today(); val at = clock(); apart()
         if (!opened) opening = store.opening()
         val plainSources = opening?.sources ?: store.plainSources()
         val table = table(opening?.days ?: store.plainDays(), plainSources)
@@ -391,19 +392,25 @@ class Ledger(
         fun goes(o: Observation) = if (m.off(o.key)) locked && o.src == Mine.ME else locked || o.isActive
         repo.writeManifest(sink)
         val on = store.counts().keys; val devices = if (locked) emptySet() else store.bodySeen(0, Long.MAX_VALUE).mapTo(HashSet()) { it.ref.deviceId }
-        repo.writeState(sink, if (locked) EbbflowState(store.labels(), chosen, off, store.coverage().mapValues { EbbflowState.ranges(it.value) }, rules, m, unselected = unchosen)
-            else EbbflowState(store.labels().filterKeys { !m.off(it) && !gone(it) }, chosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }, emptySet(), store.coverage().filterKeys { it in on }.mapValues { EbbflowState.ranges(it.value) }, rules.only(devices, ::gone), m.forOthers(devices, ::gone), unselected = unchosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }))
+        repo.writeState(sink, if (locked) EbbflowState(store.labels(), chosen, off, store.coverage().mapValues { EbbflowState.ranges(it.value) }, rules, m, unselected = unchosen, apart = true)
+            else EbbflowState(store.labels().filterKeys { !m.off(it) && !gone(it) }, chosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }, emptySet(), store.coverage().filterKeys { it in on }.mapValues { EbbflowState.ranges(it.value) }, rules.only(devices, ::gone), m.forOthers(devices, ::gone), unselected = unchosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }, apart = true))
+        // What a stopped source told, or a sensitive signal that is off: the normals kept while it still counted hold it too.
+        val hidden = HashSet<String>(Signals.SENSITIVE.filter(m::off))
         store.span()?.let { span ->
             var month = YearMonth.from(dayOf(span.first)); val last = YearMonth.from(dayOf(span.last))
             while (month <= last) {
-                store.between(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).filter(::goes).groupBy { it.src }.byKey().forEach { (src, rows) -> repo.writeStream(sink, src, month, rows) }
+                store.between(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).onEach { if (it.retractedBy == Reconcile.BY_PERSON && it.src != Mine.ME) hidden += Resolver.groupKey(it.key) }.filter(::goes).groupBy { it.src }.byKey().forEach { (src, rows) -> repo.writeStream(sink, src, month, rows) }
                 month = month.plusMonths(1)
             }
         }
-        val hushed = a.baselines.flatMapTo(HashSet()) { b -> b.signals.map { it.key } }.filter { m.off(it) || gone(it) || it in m.mixed }
+        val into = m.into(hidden)
+        fun hushed(key: String) = m.off(key) || gone(key) || !locked && (Resolver.groupKey(key) in hidden || key in into)
+        // Today's own normal is worked out from what counts now, so it can stand in for them.
+        val fresh = a.snapshot?.baseline?.takeIf { !locked && it.signals.isNotEmpty() }
+        val normals = a.baselines.filter { it.id != fresh?.id }.map { b -> b.without(b.signals.map { it.key }.filter(::hushed)) } + listOfNotNull(fresh)
         repo.writeMetrics(sink, a.days, a.today)
         repo.writeResolved(sink, settled.values.flatMap { it.values }, a.sources)
-        repo.writeBaselines(sink, a.baselines.map { it.without(hushed) }.filter { it.signals.isNotEmpty() })
+        repo.writeBaselines(sink, normals.filter { it.signals.isNotEmpty() })
         repo.writeDerived(sink, a.snapshot?.changes.orEmpty(), a.snapshot?.graph)
     }
 
@@ -419,7 +426,7 @@ class Ledger(
     fun restore(file: ByteSource, stopped: Set<String> = emptySet()): RepoImport.Summary {
         var state: EbbflowState? = null; val own = store.text(MINE) != null
         val had = keys().toHashSet(); val yes = chosen; val no = unchosen ?: yes?.let { y -> had.filterTo(HashSet()) { byItself(it) && it !in y } }
-        val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>()
+        val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>(); val normals = ArrayList<BaselineFile>(); apart()
         val summary = store.together {
             owed()
             val latest = HashMap<String, Long>()
@@ -445,10 +452,13 @@ class Ledger(
                     // Whether a sensitive signal is on may only be told later in the file.
                     if (m != null) keep(rows, m) else { val (later, now) = rows.partition { it.key in Signals.SENSITIVE }; wait += later; keep(now, Mine()) }
                 }
-                override fun baseline(file: BaselineFile) { val m = if (own) mine else state?.mine ?: Mine(); file.without(Signals.SENSITIVE.filter(m::off)).takeIf { it.signals.isNotEmpty() }?.let(store::keepBaseline) }
+                override fun baseline(file: BaselineFile) { normals += file }
                 override fun state(s: EbbflowState) { state = s }
             })
             keep(wait, if (own) mine else state?.mine ?: Mine())
+            // Earlier builds kept normals of a sensitive signal and another together.
+            val on = if (own) mine else state?.mine ?: Mine(); val both = state?.takeIf { !it.apart }?.mine?.mixed.orEmpty()
+            normals.forEach { f -> f.without(Signals.SENSITIVE.filter(on::off) + both).takeIf { it.signals.isNotEmpty() }?.let(store::keepBaseline) }
             state?.let { took ->
                 val here = store.labels().keys
                 store.putLabels(took.labels.filterKeys { it !in here })
@@ -461,8 +471,6 @@ class Ledger(
                 took.rules?.let { r -> write(RULES, SourceRules.serializer(), if (store.text(RULES) == null) r else rules.with(r)) }
                 // Which apps may read is asked on every phone anew.
                 took.mine?.let { mine = if (own) mine.with(it) else it.copy(readers = emptySet()) }
-                // Earlier builds kept normals of a sensitive signal and another together.
-                took.mine?.mixed?.takeIf { it.isNotEmpty() }?.let(store::thinBaselines)
             }
             latest.forEach { (src, at) -> if (at >= (store.text(HELD + src)?.toLongOrNull() ?: Long.MIN_VALUE)) store.putText(HELD + src, "${at + 1}") }
             // A backup knows its day up to its last reading. The rest of it is for this phone to read.
@@ -483,6 +491,7 @@ class Ledger(
         const val RULES = "rules"
         const val SELECTED = "selected"
         private const val UNTIL = "until:"
+        private const val APART = "normals.apart"
         private const val BLIND = "blind:"
         private const val DIRTY = "unsettled"
         private const val UNSELECTED = "unselected"
