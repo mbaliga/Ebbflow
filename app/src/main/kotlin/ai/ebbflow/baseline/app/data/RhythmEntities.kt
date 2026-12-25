@@ -202,8 +202,8 @@ interface RhythmDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insertBaseline(row: BaselineRow)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun putBaseline(row: BaselineRow)
+    @Query("DELETE FROM baselines WHERE id IN (:ids)")
+    fun dropBaselines(ids: List<String>)
 
     @Query("SELECT * FROM baselines ORDER BY untilDate DESC, createdAtMs DESC")
     fun baselines(): List<BaselineRow>
