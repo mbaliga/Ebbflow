@@ -15,7 +15,8 @@ final class JourneyTests: XCTestCase {
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = String(format: "%02d-%@", n, name); a.lifetime = .keepAlways; add(a)
     }
     private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
-    private func room(_ t: String) { app.tabBars.buttons[t].tap() }
+    /// An iPad has the rooms at the top, and not in a tab bar.
+    private func room(_ t: String) { let bar = app.tabBars.buttons[t]; (bar.exists ? bar : app.buttons.matching(NSPredicate(format: "label == %@", t)).firstMatch).tap() }
     /// Presses something, scrolling down to it when it is further on.
     private func tap(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         _ = e.waitForExistence(timeout: 20)
@@ -65,6 +66,8 @@ final class JourneyTests: XCTestCase {
             guard all.waitForExistence(timeout: 25) else { break }
             shot("health-sheet"); all.tap(); app.buttons["Allow"].firstMatch.tap()
         }
+        // An iPad says that iCloud is off.
+        let later = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Not Now'")).firstMatch; if later.waitForExistence(timeout: 8) { later.tap() }
         XCTAssert(headline.waitForExistence(timeout: 120)); shot("health-today")
         room("Time"); shot("health-day"); app.buttons["Day before"].tap(); shot("health-yesterday"); app.swipeUp(); shot("health-yesterday-lower")
         XCTAssert(app.staticTexts["Garmin Forerunner 265"].exists, "the watch has its own line")

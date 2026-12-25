@@ -144,7 +144,7 @@ actor Engine {
     private func recent(_ t: HealthTypes, _ record: Desk) async throws -> Data? {
         let name = "hk.mark.\(t.id)", near = Self.ago(90), any = "hk.any.\(t.id)"
         // Health answers a kind it may not tell with nothing. Once it tells, that kind is read from the start.
-        if record.note(name: any) == nil, await reader.has(t) { guard reading == turn else { throw CancellationError() }; unmark(t); try keep(record, any, "1") }
+        if record.note(name: any) == nil, await reader.oldest(t) != nil { guard reading == turn else { throw CancellationError() }; unmark(t); try keep(record, any, "1") }
         guard let text = record.note(name: name), let mark = Data(base64Encoded: text) else {
             let mark = try await reader.mark(t)
             try await read(t, from: Self.ago(2), until: .now, record)
@@ -168,24 +168,28 @@ actor Engine {
         try keep(record, "hk.back.\(t.id)", String(start(near, t).ms)); try keep(record, "hk.mark.\(t.id)", mark.base64EncodedString()); try keep(record, "hk.at.\(t.id)", String(Date.now.ms))
     }
 
-    /// Older days, two months of everything at a time, ten years back.
+    /// Older days, two months of everything at a time, as far as Health goes and ten years at most.
     /// Each two months are settled before the next, so a screen never waits long, and it carries on next time if it is cut short.
     private func history(_ types: [HealthTypes], _ record: Desk) async throws {
-        struct Back { var type: HealthTypes, until: Date }
+        struct Back { var type: HealthTypes, until: Date, end: Date }
         func name(_ t: HealthTypes) -> String { "hk.back.\(t.id)" }
-        var left = types.compactMap { t in record.note(name: name(t)).flatMap { Int64($0) }.map { Back(type: t, until: Date(ms: $0)) } }
+        var left: [Back] = []
+        for t in types {
+            guard reading == turn else { return }
+            if let ms = record.note(name: name(t)).flatMap({ Int64($0) }) { left.append(Back(type: t, until: Date(ms: ms), end: max(Self.ago(3650), await reader.oldest(t) ?? .now))) }
+        }
         while !left.isEmpty, !Task.isCancelled, reading == turn {
             var next: [Back] = []
             for b in left {
                 let from = start(b.until.addingTimeInterval(-61 * Self.day), b.type)
                 // What cannot be read now is tried again another time.
                 guard (try? await read(b.type, from: from, until: b.until, record)) != nil else { continue }
-                next.append(Back(type: b.type, until: from))
+                next.append(Back(type: b.type, until: from, end: b.end))
             }
             guard reading == turn else { return }
             try record.settle()
             left = try next.filter { b in
-                let more = b.until > Self.ago(3650)
+                let more = b.until > b.end
                 try record.keep(name: name(b.type), text: more ? String(b.until.ms) : "done")
                 return more
             }

@@ -110,8 +110,9 @@ extension Int64 {
     var date: Date { date(.current) }
     /// The engine counts in the ordinary calendar, whichever one the iPhone shows, and the time zone can change while the app is open.
     func date(_ zone: TimeZone) -> Date {
-        var c = Calendar(identifier: .gregorian); c.timeZone = zone
-        return c.date(byAdding: .day, value: Int(self), to: c.date(from: DateComponents(year: 1970, month: 1, day: 1))!)!
+        // By name and not by counting days on the spot: Samoa has no 30 December 2011.
+        var c = Calendar(identifier: .gregorian), g = c; c.timeZone = zone; g.timeZone = .gmt
+        return c.date(from: g.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: Double(self) * 86_400)))!
     }
 }
 extension Date {

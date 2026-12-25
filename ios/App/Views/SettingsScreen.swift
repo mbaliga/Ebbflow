@@ -48,7 +48,7 @@ private struct DeleteSheet: View {
             Spacer(minLength: 0)
             if let copy { ShareLink(item: copy) { Text("Save the export").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large) }
             else { Button { working = true; Task { copy = await model.export(); working = false; full = copy == nil } } label: { Text(working ? "Exporting" : full ? "No room to export" : "Export first").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large).disabled(working) }
-            Button(role: .destructive) { Task { await model.deleteEverything(); dismiss() } } label: { Text("Delete").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large)
+            Button(role: .destructive) { Task { await model.deleteEverything(); dismiss() } } label: { Text("Delete").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
             Button("Cancel") { dismiss() }.frame(maxWidth: .infinity, minHeight: 44)
         }
         .padding(24).halfSheet()
