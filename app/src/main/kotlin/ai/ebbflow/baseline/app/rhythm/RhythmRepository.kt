@@ -227,7 +227,7 @@ class RhythmRepository private constructor(private val context: Context) {
                 l.add(eeg.read(prefs.getLong(K_EEG, 0L), minuteNow)); prefs.edit().putLong(K_EEG, minuteNow).apply()
             }
             withContext(Dispatchers.IO) { feeds.statuses() }.filter { it.granted && it.installedPackage != null }.forEach { st -> trying("${st.producer.name} feed", SourceIds.feed(st.installedPackage!!)) { syncFeed(it, st) } }
-            trying("Settling", null) { prefs.edit().putLong(K_SYNC, now).apply(); it.settleChanged() }
+            trying("Settling", null) { prefs.edit().putLong(K_SYNC, now).apply(); it.settleChanged(); if (realPrefs.getBoolean(K_WIPE, false)) wipe() }
             if (owed.isNotEmpty()) { lock.withLock { withContext(Dispatchers.IO) { draw(plan = false, keep = false) } }; body { syncMonth(owed, now) }; trying("Settling", null) { it.settleChanged() } }
         } finally { _state.update { it.copy(syncing = false) } }
     }
@@ -588,8 +588,23 @@ class RhythmRepository private constructor(private val context: Context) {
     /** Removes what is kept of a sensitive signal that is off, for good. */
     suspend fun dropKept(key: String): Int = work { l ->
         if (!sampleMode) HealthConnectSource.Kind.entries.filter { it.sensitive == key }.forEach { realPrefs.edit().remove(K_HC_MARK + it.name).remove(K_HC_GONE + it.name).remove(K_HC_DONE + it.name).remove(K_HC_BACK + it.name).remove(K_HC_FIRST + it.name).remove(K_HC_WHOLE + it.name).apply() }
-        l.dropKept(key)
+        if (!sampleMode) realPrefs.edit().putBoolean(K_WIPE, true).commit()
+        val n = l.dropKept(key); if (!sampleMode) wipe(); n
     }
+
+    /**
+     * What was deleted is gone from the tables, and copies of it can still lie in pages of the file that nothing uses any more, and in its
+     * log. This writes the file anew without them. When it can't, on a full phone, the next sync tries again.
+     */
+    private fun wipe(tries: Int = 5) = runCatching {
+        val file = db.openHelper.writableDatabase; file.execSQL("VACUUM")
+        repeat(tries) {
+            val busy = file.query("PRAGMA wal_checkpoint(TRUNCATE)").use { c -> !c.moveToFirst() || c.getInt(0) != 0 }
+            if (!busy) { realPrefs.edit().remove(K_WIPE).apply(); return@runCatching }
+            Thread.sleep(200)
+        }
+        error("the file is in use")
+    }.onFailure { Log.w(TAG, "Not wiped yet: ${it.message}") }
 
     // Taking it with you.
 
@@ -631,7 +646,7 @@ class RhythmRepository private constructor(private val context: Context) {
         PhoneWatcher.stop(context); Backup(context).stop(); Reminders.cancel(context)
         made = null; AppDatabase.dropSample(context)
         db.clearAllTables(); real.forget()
-        realPrefs.edit().clear().apply(); samplePrefs.edit().clear().apply()
+        realPrefs.edit().clear().putBoolean(K_WIPE, true).commit(); wipe(20); samplePrefs.edit().clear().apply()
         // The new record is not the old one's: it must never make room for itself among the backups of what was here.
         Backup.forgetPhone(context)
         context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
@@ -689,6 +704,7 @@ class RhythmRepository private constructor(private val context: Context) {
         private const val K_EEG = "eeg.last"
         private const val K_SYNC = "sync.last"
         private const val K_SAMPLE = "mode.sample"
+        private const val K_WIPE = "wipe"
         private const val K_OFF = "sources.off"
         private const val FEED_OVERLAP_MS = 6L * HOUR_MS
 

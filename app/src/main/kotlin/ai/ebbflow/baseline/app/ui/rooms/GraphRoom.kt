@@ -106,7 +106,7 @@ fun ThingPage(s: Scene, act: Acts, id: String) {
     Page(a.labelOf(id), act::back, foot = { Do("Save", { act.change("Renamed") { m -> m.copy(names = if (name.isBlank()) m.names - id else m.names + (id to name.trim()), habits = m.habits.map { if (it.key == id && name.isNotBlank()) it.copy(label = name.trim()) else it }) }; act.back() }) }) {
         Field(name, { name = it.take(30) }, "Name", Modifier.padding(top = 18.dp))
         if (same.isNotEmpty() && !ai.ebbflow.rhythm.Resolver.settles(id) && a.mine.habits.none { it.active && it.key == id }) { Line("Same as", { join = !join }, Modifier.padding(top = 12.dp), go = false); if (join) Words(same.map { a.labelOf(it) }, -1, { i -> act.change("Joined") { m -> m.copy(merged = m.merged + (id to same[i])) }; act.back() }) }
-        a.mine.merged.filterValues { it == id }.keys.forEach { k -> Line("${a.labelOf(k)} is joined in", { act.change("Split") { m -> m.copy(merged = m.merged - k) } }, value = "Split", go = false) }
+        a.mine.joins.filterValues { it == id }.keys.forEach { k -> Line("${a.labelOf(k)} is joined in", { act.change("Split") { m -> m.copy(merged = m.merged - k) } }, value = "Split", go = false) }
         Line("Hide", { act.change("Hidden") { m -> m.copy(hidden = m.hidden + id) }; act.back(); }, tip = "Off the screens and the graph. Still recorded.", go = false)
     }
 }

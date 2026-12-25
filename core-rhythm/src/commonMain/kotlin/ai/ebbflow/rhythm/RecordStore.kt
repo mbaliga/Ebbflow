@@ -61,6 +61,8 @@ interface RecordStore {
 
     /** Keeps a Baseline file; one with the same id is left as it is. */
     fun keepBaseline(file: BaselineFile)
+    /** Takes [keys] out of every kept Baseline, and leaves their readings. */
+    fun thinBaselines(keys: Collection<String>)
     /** Newest first. */
     fun baselines(): List<BaselineFile>
 
@@ -104,7 +106,7 @@ class MemoryStore : RecordStore {
     override fun resumeSource(src: String): Int = rows.values.filter { it.src == src && it.retractedBy == Reconcile.BY_PERSON }.onEach { rows[it.id] = it.copy(retractedAtMs = null, retractedBy = null) }.size
     override fun daysOf(keys: Collection<String>) = rows.values.filter { it.key in keys }.groupBy { it.key }.mapValues { (_, l) -> l.map(::day).distinct().size }
     override fun drop(keys: Collection<String>): Int {
-        files.values.toList().forEach { files[it.id] = it.without(keys) }
+        thinBaselines(keys)
         val gone = rows.values.filter { it.key in keys }; gone.forEach { rows.remove(it.id) }; return gone.size
     }
     override fun between(from: Long, until: Long) = rows.values.filter { day(it) in from..until }.sortedBy { it.atMs }
@@ -124,6 +126,7 @@ class MemoryStore : RecordStore {
     override fun cover(src: String, days: Collection<Long>) { covered.getOrPut(src) { HashSet() }.addAll(days) }
     override fun coverage(): Map<String, Collection<Long>> = covered
     override fun keepBaseline(file: BaselineFile) { if (file.id !in files) files[file.id] = file }
+    override fun thinBaselines(keys: Collection<String>) { files.values.toList().forEach { files[it.id] = it.without(keys) } }
     override fun baselines() = files.values.reversed().sortedByDescending { it.window.until }
     override fun putLabels(labels: Map<String, String>) { names.putAll(labels) }
     override fun labels(): Map<String, String> = names.toMap()
