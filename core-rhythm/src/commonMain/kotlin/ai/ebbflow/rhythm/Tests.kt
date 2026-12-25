@@ -59,6 +59,8 @@ data class TestResult(
     val kept: Int = 0, val answered: Int = 0,
     /** Every day of the test that has a result: its number, and the value. */
     val seen: Map<Int, Double> = emptyMap(),
+    /** For most of the pairs the person never said what they did: there is nothing to judge. */
+    val silent: Boolean = false,
 )
 
 object SelfTests {
@@ -95,6 +97,9 @@ object SelfTests {
             if (test.plan[2 * p] == '1') a - b else b - a
         }
         if (differences.size < MIN_PAIRS) return TestResult(test, Verdict.TOO_FEW, pairs = differences.size, kept = kept, answered = answered, seen = seen)
+        // For most pairs nobody said what was done. The draw alone changes nothing, so there is no test to read.
+        val told = (0 until test.days / 2).count { p -> 2 * p in seen && 2 * p + 1 in seen && (2 * p in test.did || 2 * p + 1 in test.did) }
+        if (told * 2 < differences.size) return TestResult(test, Verdict.TOO_FEW, pairs = differences.size, kept = kept, answered = answered, seen = seen, silent = true)
         // Most pairs were lived otherwise than drawn, and the person said so: then this was no test of the change.
         val broken = (0 until test.days / 2).count { p -> 2 * p in seen && 2 * p + 1 in seen && listOf(2 * p, 2 * p + 1).any { i -> test.did[i]?.let { it != (test.plan[i] == '1') } == true } }
         if (broken * 2 > differences.size) return TestResult(test, Verdict.TOO_FEW, pairs = differences.size, kept = kept, answered = answered, seen = seen)
@@ -148,9 +153,9 @@ object SelfTests {
 
     /** Said about a tablet, these make it a medicine and not a screen. */
     private val TAKEN = Regex(" (tablets|(take|taking|skip|skipping|stop|miss|half|halve|double|extra|another|one|two|my) (a |the |my |morning |evening |daily |water |heart |pain |sleeping )*tablet)")
-    private val REFUSED = Regex(" (medic|meds? |tablets |vitamin|birth control|contracept|hormone|statin|antibiotic|painkiller|aspirin|paracetamol|acetaminophen|ibuprofen|naproxen|metformin|thyrox|levothyrox|sertraline|fluoxetine|citalopram|escitalopram|lexapro|zoloft|prozac|xanax|adderall|ritalin|lithium|warfarin|steroid|creatine|nicotine patch|[a-z]{3,}(pril|sartan|statin|prazole|azepam|oxetine|cillin|mycin|zepam|triptan|gliptin|glutide) |pills? |doses? |drugs? |insulin|inhaler|antidepress|treatment|therapy|prescri|supplement|melatonin|" +
-        "(no|skip|skipping|without|miss) (a |my |the )?(breakfast|lunch|dinner|supper|meal)|one meal|only water|water only|eat nothing|eating nothing|nothing to eat|no food|not eat|no eating|eat less|starv|calorie|purg|no water|" +
-        "no sleep|less sleep|sleep less|stay awake|stay up|all-nighter|all nighter|[0-9]+ ?(h|hours|hrs) (of )?sleep|sleep (only )?(for )?[0-9]+ ?(h |hours|hrs)|cold turkey|ill |sick |smoke|start smoking|drink alcohol|get drunk)")
+    private val REFUSED = Regex(" (medic|meds? |tablets |vitamin|birth control|contracept|hormone|statin|antibiotic|antihistamin|antipsychot|beta.?blocker|laxative|ozempic|semaglutide|wegovy|mounjaro|therapist|psychiatrist|painkiller|aspirin|paracetamol|acetaminophen|ibuprofen|naproxen|metformin|thyrox|levothyrox|sertraline|fluoxetine|citalopram|escitalopram|lexapro|zoloft|prozac|xanax|adderall|ritalin|lithium|warfarin|steroid|creatine|nicotine patch|[a-z]{3,}(pril|sartan|statin|prazole|azepam|oxetine|cillin|mycin|zepam|triptan|gliptin|glutide) |pills? |doses? |drugs? |insulin|inhaler|antidepress|treatment|therapy|prescri|supplement|melatonin|" +
+        "(no|skip|skipping|without|miss) (a |my |the )?(breakfast|lunch|dinner|supper|meal)|one meal|only water|water only|eat nothing|eating nothing|nothing to eat|no food|not eat|no eating|eat less|starv|calorie|kcal|fasted|juice only|only juice|juice cleanse|purg|no water|" +
+        "no sleep|less sleep|sleep less|stay awake|stay up|all-nighter|all nighter|[0-9]+ ?(h|hours|hrs) (of )?sleep|sleep (only )?(for )?[0-9]+ ?(h |hours|hrs)|[0-9]+ ?(h|hours|hrs) in bed|cold turkey|ill |sick |smoke|start smoking|drink alcohol|get drunk)")
     private val QUIT = Regex(" (no|quit|stop|less|fewer|without) (smok|cigar)| smoke less | smoke nothing ")
     /** Going without food, and not going at a good pace. By words, because not every platform's patterns can look behind. */
     private fun fasting(t: String): Boolean { val w = t.trim().split(' '); return w.indices.any { i -> w[i] in FAST && w.getOrNull(i - 1) !in PACE_BEFORE && PACE_AFTER.none { w.getOrNull(i + 1).orEmpty().startsWith(it) } } }
@@ -187,12 +192,12 @@ data class TestView(
             val n = (a.today.toEpochDay() - t.first.toEpochDay()).toInt()
             val word = when (r.verdict) {
                 Verdict.RUNNING -> if (n < 0) "Starts ${Say.day(t.first, a.today)}" else "Day ${minOf(n + 1, t.days)} of ${t.days}"
-                Verdict.LIKELY -> "Likely cause"; Verdict.NO_CLEAR -> "No clear effect"; Verdict.TOO_FEW -> if (r.pairs >= SelfTests.MIN_PAIRS) "Not kept often enough" else if (t.result !in a.days.keys) "Its readings are hidden" else "Too few readings"; Verdict.STOPPED -> "Stopped"
+                Verdict.LIKELY -> "Likely cause"; Verdict.NO_CLEAR -> "No clear effect"; Verdict.TOO_FEW -> if (r.silent) "Too few answers" else if (r.pairs >= SelfTests.MIN_PAIRS) "Not kept often enough" else if (t.result !in a.days.keys) "Its readings are hidden" else "Too few readings"; Verdict.STOPPED -> "Stopped"
             }
             val effect = r.effect?.let(::size); val range = if (r.low != null && r.high != null) "${size(r.low)} to ${size(r.high)}" else null
             return TestView(t.id, t.change, a.labelOf(t.result), r.verdict, t.plan, t.did, n, t.days, if (r.verdict == Verdict.RUNNING) t.on(a.today) else null, word, effect, range, if (r.verdict == Verdict.RUNNING) Say.day(t.last.plusDays(1), a.today) else null,
                 r.seen.filterKeys { t.plan[it] == '1' }.map { (i, v) -> Dot(t.first.plusDays(i + t.lag).toEpochDay(), v) }, r.seen.filterKeys { t.plan[it] == '0' }.map { (i, v) -> Dot(t.first.plusDays(i + t.lag).toEpochDay(), v) },
-                if (dots.isEmpty()) null else Strip.of(dots, null, false), if (r.answered == 0) (if (r.verdict == Verdict.LIKELY || r.verdict == Verdict.NO_CLEAR) "You never said whether you kept to it" else null) else "Kept ${r.kept} of ${r.answered}",
+                if (dots.isEmpty()) null else Strip.of(dots, null, false), if (r.silent) "You said what you did on ${r.answered} of ${t.days} days" else if (r.answered == 0) null else "Kept ${r.kept} of ${r.answered}",
                 listOfNotNull(t.change, a.labelOf(t.result), word, effect?.let { "$it, likely $range" }).joinToString(", "))
         }
     }

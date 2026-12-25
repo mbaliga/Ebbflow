@@ -83,7 +83,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
 
     fun leaveSamplesFor(then: () -> Unit) = run { told.value = null; repo.leaveSample(); then(); repo.sync() }
 
-    fun change(say: String?, by: (Mine) -> Mine) = run { val was = repo.change(by); if (say != null) say(say) { repo.change { was } } }
+    fun change(say: String?, by: (Mine) -> Mine) = run { val was = repo.change(by); if (say != null) say(say) { repo.change { was } } else if (told.value?.undo != null) told.value = null }
     /** What was tapped and isn't on the screen yet: a second tap on the same thing is impatience, not a second glass. */
     private val tapped = HashSet<Triple<String, LocalDate, Double?>>()
     fun log(h: Habit, day: LocalDate, value: Double?) = run {
@@ -175,15 +175,20 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     private fun rows(s: RhythmState.Sources): List<SourceRow> = buildList {
         fun state(id: String, allowed: Boolean) = if (id in s.off) SourceRow.State.STOPPED else if (allowed) SourceRow.State.ON else SourceRow.State.OFF
         fun n(id: String) = s.counts[id] ?: 0L
+        // Android and the apps keep the days between; what Ebbflow notes itself has none.
+        fun String?.or(id: String) = if (id in s.off) "Reads the days between too" else this
         add(SourceRow(SourceIds.HEALTH, "Health Connect", if (s.healthConnect == HealthConnectSource.Status.UNAVAILABLE) SourceRow.State.MISSING else state(SourceIds.HEALTH, s.health.any { it in HealthConnectSource.PERMISSIONS || it in HealthConnectSource.MORE }), n(SourceIds.HEALTH),
-            when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; n(SourceIds.HEALTH) > 0 -> null; s.healthOn -> "Nothing in it yet. Switch on Health Connect in your watch's app."; else -> "Sleep, steps, heart, workouts" }))
-        add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { n(SourceIds.USAGE) == 0L }))
-        add(SourceRow(SourceIds.PHONE, "Phone state", state(SourceIds.PHONE, repo.watchesPhone()), n(SourceIds.PHONE), "Sound, Do Not Disturb, theme".takeIf { n(SourceIds.PHONE) == 0L }))
+            when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; n(SourceIds.HEALTH) > 0 -> null; s.healthOn -> "Nothing in it yet. Switch on Health Connect in your watch's app."; else -> "Sleep, steps, heart, workouts" }.or(SourceIds.HEALTH)))
+        add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { n(SourceIds.USAGE) == 0L }.or(SourceIds.USAGE)))
+        add(SourceRow(SourceIds.PHONE, "Phone state", state(SourceIds.PHONE, repo.watchesPhone()), n(SourceIds.PHONE), if (SourceIds.PHONE in s.off) "Not noted while stopped" else "Sound, Do Not Disturb, theme".takeIf { n(SourceIds.PHONE) == 0L }))
         if (n(SourceIds.EEG) > 0 || SourceIds.EEG in s.off) add(SourceRow(SourceIds.EEG, "Headset minutes", state(SourceIds.EEG, true), n(SourceIds.EEG)))
-        s.off.filter { it.startsWith("src:") }.forEach { add(SourceRow(it, if (it.endsWith("healthkit")) "Apple Health" else it.substringAfterLast(':'), SourceRow.State.STOPPED, hint = "From your backup")) }
-        // An app that is gone from this phone can still have a past here, stopped with it.
-        s.off.filter { id -> id.startsWith("feed:") && s.feeds.none { it.installedPackage?.let(SourceIds::feed) == id } }.forEach { id -> val pkg = id.removePrefix("feed:"); add(SourceRow(id, FeedSource.PRODUCERS.firstOrNull { pkg in it.packages }?.name ?: pkg.substringAfterLast('.'), SourceRow.State.STOPPED, hint = "Not on this phone")) }
-        s.feeds.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L)) }
+        // An app that is gone from this phone, or a source only a backup told of, can still have a past here, to hide and to bring back.
+        val gone = (s.off + s.counts.filterValues { it > 0 }.keys).filter { id -> id.startsWith("src:") || (id.startsWith("feed:") && s.feeds.none { it.installedPackage?.let(SourceIds::feed) == id }) }
+        gone.forEach { id ->
+            val from = id.substringAfter(':'); val label = if (id.endsWith("healthkit")) "Apple Health" else FeedSource.PRODUCERS.firstOrNull { from in it.packages }?.name ?: from.substringAfterLast(':').substringAfterLast('.')
+            add(SourceRow(id, label, if (id in s.off) SourceRow.State.STOPPED else SourceRow.State.MISSING, n(id), if (id.startsWith("src:")) "From your backup" else if (id in s.off) "Not on this phone" else null))
+        }
+        s.feeds.filter { f -> f.installedPackage != null || f.producer.packages.none { SourceIds.feed(it) in gone } }.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L, null.or(id.orEmpty()))) }
     }
 
     private fun extras(s: RhythmState.Sources): List<SourceRow> = if (!s.healthOn) emptyList() else buildList {

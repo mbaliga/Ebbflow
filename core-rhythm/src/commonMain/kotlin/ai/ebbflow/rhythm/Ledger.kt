@@ -94,6 +94,13 @@ class Ledger(
         store.withdraw(store.ofSource(daily, span.first, span.last).filter { it.isActive && Series.localDate(it) in days }.map { it.id }, now(), Reconcile.BY_SOURCE)
     }
 
+    /** The other way round for a day whose log breaks off: its total says more than the hours up to there. Only where there is a total. */
+    fun preferTotal(daily: String, hourly: String, day: LocalDate) {
+        val d = day.toEpochDay()
+        if (store.ofSource(daily, d, d).none { it.isActive && Series.localDate(it) == day }) return
+        store.withdraw(store.ofSource(hourly, d, d).filter { it.isActive && Series.localDate(it) == day }.map { it.id }, now(), Reconcile.BY_SOURCE)
+    }
+
     // Settling: which device is believed for which stretch.
 
     var rules: SourceRules

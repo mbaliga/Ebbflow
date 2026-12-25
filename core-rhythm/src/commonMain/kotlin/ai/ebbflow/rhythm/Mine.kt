@@ -61,7 +61,11 @@ data class Mine(
             marks = marks + old.marks.filter { o -> marks.none { it.id == o.id || (it.kind == o.kind && it.from == o.from) } },
             kinds = kinds + old.kinds.filter { o -> kinds.none { it.id == o.id } },
             // The same thing kept twice would count twice: the habit made here stays.
-            habits = habits + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) },
+            habits = habits.map { h ->
+                // It stays with its past: a day it was not done before this phone is still a day it was not done.
+                val same = old.habits.filter { o -> o.id == h.id || (o.active && h.active && o.key == h.key) }
+                h.copy(earlier = (h.earlier + same.flatMap { o -> o.earlier + listOfNotNull("${o.since}/${o.ended ?: h.since}".takeIf { o.since < (o.ended ?: h.since) && o.since < h.since }) }).distinct())
+            } + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) },
             notHabits = notHabits + old.notHabits,
             tests = tests + old.tests.filter { o -> tests.none { it.id == o.id } },
             words = words + old.words.filter { o -> words.none { it.about(o.a, o.b) } },
@@ -138,6 +142,8 @@ data class Habit(
     val ended: String? = null,
 ) {
     val active: Boolean get() = ended == null
+    /** It was kept that day, now or in an earlier stretch. */
+    fun keptOn(day: LocalDate): Boolean = day.toString().let { d -> (d >= since && (ended == null || d < ended)) || earlier.any { e -> d >= e.substringBefore('/') && d < e.substringAfter('/') } }
 }
 
 @Serializable

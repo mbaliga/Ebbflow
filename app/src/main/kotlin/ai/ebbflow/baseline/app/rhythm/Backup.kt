@@ -135,6 +135,9 @@ class Backup(private val context: Context) {
     }
 
     companion object {
+        /** After everything was deleted: what is made from now on is another record's, and the old files are left alone. */
+        fun forgetPhone(context: Context) { context.getSharedPreferences("phone", Context.MODE_PRIVATE).edit().clear().commit() }
+
         private const val TAG = "Backup"
         /** By hand and by itself at the same time: one after the other, never into the same file. */
         private val one = kotlinx.coroutines.sync.Mutex()
