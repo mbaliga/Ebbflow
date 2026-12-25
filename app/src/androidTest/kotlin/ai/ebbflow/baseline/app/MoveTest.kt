@@ -49,6 +49,9 @@ class MoveTest {
         repo.change { it.copy(habits = listOf(water, walk), checkin = Checkin(on = true, at = 21 * 60), marks = listOf(Mark("trip", DayKind.TRAVEL.id, today.plusDays(-6).toString(), today.plusDays(-4).toString(), "Goa")),
             tests = listOf(SelfTest("t1", "Evening walk", "steps", "sleep.minutes", 1, today.plusDays(1).toString(), SelfTests.plan(28)))) }
         (1..9).forEach { d -> repo.log(water, today.plusDays(-d), 250.0 * d); if (d % 2 == 0) repo.log(walk, today.plusDays(-d), 1.0) }
+        // Something of phone use has to be there to be stopped with it.
+        val at = System.currentTimeMillis() - 26 * 3_600_000L
+        ai.ebbflow.baseline.app.data.RoomRecordStore(ai.ebbflow.baseline.app.data.AppDatabase.get(ctx)).insert(listOf(ai.ebbflow.rhythm.Observation.of("phone.unlocks", at, 3.0, "count", ai.ebbflow.rhythm.Resolution.SAMPLE, ai.ebbflow.rhythm.PhoneStates.SRC, java.time.ZoneId.systemDefault().id)))
         repo.withdraw(SourceIds.USAGE)
         val a = repo.state.value.a!!; assertTrue("there is something to move: ${a.days.keys}", a.days.days("steps").size >= 9 && a.days.days("sleep.minutes").size >= 9)
         File(dir, "told.txt").writeText(told(a))
@@ -61,7 +64,7 @@ class MoveTest {
         val was = File(dir, "told.txt").readText(); val backup = File(dir, "backup.age")
         repo.restore({ backup.inputStream() }, phrase)
         assertEquals("the backup brings everything back", was, told(repo.state.value.a!!))
-        assertTrue("what was stopped is still stopped", SourceIds.USAGE in repo.state.value.sources.off)
+        assertTrue("what was stopped is still stopped, not only ${repo.state.value.sources.off}", SourceIds.USAGE in repo.state.value.sources.off)
         // The new phone asks Health Connect itself. Whatever it answers, nothing that came back may go.
         repo.sync(); allow(); repo.sync()
         val now = repo.state.value.a!!; val before = was.lineSequence().first { it.startsWith("steps ") }

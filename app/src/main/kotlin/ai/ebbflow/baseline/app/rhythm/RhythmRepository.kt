@@ -221,9 +221,11 @@ class RhythmRepository private constructor(private val context: Context) {
             val mark = prefs.getString(K_HC_MARK + kind.name, null)
             if (mark != null && !prefs.contains(K_HC_DONE + kind.name)) prefs.getLong(K_HC_WHOLE, 0L).takeIf { it > 0 }?.let { prefs.edit().putLong(K_HC_DONE + kind.name, localDay(it, zone).toEpochDay()).apply() }
             val next: String; val from: LocalDate
-            if (mark == null) { next = health.mark(kind); from = month }
+            if (mark == null) { next = health.mark(kind); from = month; if (!prefs.contains(K_HC_FIRST + kind.name)) prefs.edit().putLong(K_HC_FIRST + kind.name, month.toEpochDay()).apply() }
             else {
                 val since = health.since(kind, mark); next = since.next
+                // What was deleted may be older than this month. Where Ebbflow may look back, it does, a month at a time ([sweep]).
+                if (since.all) prefs.edit().putBoolean(K_HC_GONE + kind.name, true).apply()
                 from = if (since.all || whole) month else maxOf(minOf(since.from?.let { localDay(it.toEpochMilli(), zone) } ?: near, near), month)
             }
             val gap = readGap(l, kind, month)
@@ -272,7 +274,34 @@ class RhythmRepository private constructor(private val context: Context) {
             val more = runCatching { lock.withLock { withContext(Dispatchers.IO) { back(kind) } } }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; Log.w(TAG, "Health Connect ${kind.name} history skipped: ${it.message}"); false }
             if (!more) break; some = true
         }
+        for (kind in HealthConnectSource.Kind.entries) while (true) {
+            val more = runCatching { lock.withLock { withContext(Dispatchers.IO) { sweep(kind) } } }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; Log.w(TAG, "Health Connect ${kind.name} sweep skipped: ${it.message}"); false }
+            if (!more) break; some = true
+        }
         if (some) redraw()
+    }
+
+    /**
+     * After something was deleted in Health Connect: goes back over everything that was read, a month at a time, and takes out what
+     * is not there any more. Only with leave to read older data, because without it Health Connect leaves things out and doesn't say so;
+     * and once a week at most, because some apps delete and write again all day long.
+     */
+    private suspend fun sweep(kind: HealthConnectSource.Kind): Boolean {
+        if (sampleMode || !started() || SourceIds.HEALTH in off()) return false
+        val l = real; val grants = health.granted(); val today = l.today(); val at = K_HC_SWEEP + kind.name; val done = K_HC_SWEPT + kind.name
+        if (HealthConnectSource.HISTORY !in grants || kind.permission !in grants || kind.sensitive?.let { l.mine.off(it) } == true) return false
+        if (!realPrefs.contains(at)) {
+            if (!realPrefs.getBoolean(K_HC_GONE + kind.name, false) || today.toEpochDay() - realPrefs.getLong(done, 0L) < 7) return false
+            realPrefs.edit().remove(K_HC_GONE + kind.name).putLong(at, today.minusDays(HC_DAYS).toEpochDay()).apply()
+        }
+        val until = dayOf(realPrefs.getLong(at, 0L)); val first = realPrefs.getLong(K_HC_FIRST + kind.name, 0L).takeIf { it > 0 }?.let(::dayOf)
+        val oldest = listOfNotNull(first, realPrefs.getLong(K_HC_BACK + kind.name, 0L).takeIf { it > 0 }?.let(::dayOf)).minOrNull()
+        if (first == null || oldest == null || until <= oldest) { realPrefs.edit().remove(at).putLong(done, today.toEpochDay()).apply(); return false }
+        // Days read one by one and days read in quarter hours are each asked for the way they were.
+        val from = maxOf(until.minusDays(30), oldest, if (until > first) first else oldest); val a = from.startMs(zone); val b = until.startMs(zone)
+        l.follow(HealthConnectSource.SRC, a, b, health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b), coarse = until <= first), kind.owns); l.settleChanged()
+        realPrefs.edit().putLong(at, from.toEpochDay()).apply()
+        return true
     }
 
     /** One month further back. False when there is nothing left to read. */
@@ -328,7 +357,7 @@ class RhythmRepository private constructor(private val context: Context) {
         }
         // Only a day whose evening was looked at can be a day without late use.
         told?.let { l.cover(PhoneStates.SRC, evening, it); prefs.edit().putLong(K_EVENING, it.toEpochDay()).apply() }
-        l.readUntil(UsageSource.SRC, hourNow)
+        l.readUntil(UsageSource.SRC, hourNow); l.readUntil(PhoneStates.SRC, hourNow)
         prefs.edit().putLong(K_USAGE, hourNow).putInt(K_USAGE_READS, USAGE_READS).apply()
         return recent.themeFrom
     }
@@ -468,7 +497,7 @@ class RhythmRepository private constructor(private val context: Context) {
 
     /** Removes what is kept of a sensitive signal that is off, for good. */
     suspend fun dropKept(key: String): Int = work { l ->
-        if (!sampleMode) HealthConnectSource.Kind.entries.filter { it.sensitive == key }.forEach { realPrefs.edit().remove(K_HC_DONE + it.name).remove(K_HC_BACK + it.name).apply() }
+        if (!sampleMode) HealthConnectSource.Kind.entries.filter { it.sensitive == key }.forEach { realPrefs.edit().remove(K_HC_DONE + it.name).remove(K_HC_BACK + it.name).remove(K_HC_FIRST + it.name).apply() }
         l.dropKept(key)
     }
 
@@ -539,6 +568,10 @@ class RhythmRepository private constructor(private val context: Context) {
         private const val K_STARTED = "started"
         private const val K_HC_MARK = "hc.mark."
         private const val K_HC_BACK = "hc.back."
+        private const val K_HC_FIRST = "hc.first."
+        private const val K_HC_GONE = "hc.gone."
+        private const val K_HC_SWEEP = "hc.sweep."
+        private const val K_HC_SWEPT = "hc.swept."
         private const val K_HC_WHOLE = "hc.whole"
         /** How far back Health Connect lets an app read without the history permission. */
         private const val HC_DAYS = 29

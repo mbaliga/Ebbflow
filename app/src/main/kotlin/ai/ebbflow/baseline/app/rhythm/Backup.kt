@@ -104,7 +104,11 @@ class Backup(private val context: Context) {
             while (c.moveToNext()) { val n = c.getString(1) ?: continue; if (mine.matches(n)) own += Triple(c.getString(0), n, c.getLong(2)) }
         }
         // By the date in the name: not every folder says when a file was written. The one just made is never among them.
-        own.filter { it.first != made }.sortedWith(compareByDescending<Triple<String, String, Long>> { it.second.take(18) }.thenByDescending { it.third }).drop(KEEP - 1).forEach { (id, _, _) ->
+        val today = own.firstOrNull { it.first == made }?.second?.take(18)
+        val old = own.filter { it.first != made }.sortedWith(compareByDescending<Triple<String, String, Long>> { it.second.take(18) }.thenByDescending { it.third })
+        // One for each of the last days: a few taps in a row must not push the week out.
+        val keep = old.filter { it.second.take(18) != today }.distinctBy { it.second.take(18) }.take(KEEP - 1).toSet()
+        (old - keep).forEach { (id, _, _) ->
             runCatching { DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(folder, id)) }
         }
     }

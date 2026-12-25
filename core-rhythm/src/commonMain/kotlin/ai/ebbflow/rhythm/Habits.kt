@@ -124,7 +124,8 @@ object Habits {
         // A walk at half past seven is not any step of the day.
         if (timed(h)) return a.hits[h.id]?.get(day) ?: a.days.days(h.key)[day]?.let { if (it > 0) null else false }
         val v = a.days.days(h.key)[day] ?: return if (h.how == HabitHow.AUTOMATIC || h.how == HabitHow.SCALE) null else false
-        return v > 0
+        // "None" is an answer too.
+        return v > 0 || h.how == HabitHow.SCALE
     }
 
     private fun timed(h: Habit) = h.found && h.at != null && h.how == HabitHow.AUTOMATIC && TRACKS.any { it.key == h.key }
@@ -217,7 +218,7 @@ data class HabitsView(
             }
             val weeks = (STEADY_WEEKS downTo 1).map { w -> val m = monday.minusWeeks(w); (0..6).count { Habits.happened(h, a, m.plusDays(it)) == true } }
             return HabitRow(h.id, h.key, h.label, h.how, h.step, cells,
-                (0..6).map { i -> days[monday.plusDays(i)]?.takeIf { it > 0 && seen(monday.plusDays(i)) }?.let(::text) }, done, h.daysAWeek, words, weeks, today, h.at, scale, "${h.label}, $words")
+                (0..6).map { i -> days[monday.plusDays(i)]?.takeIf { (it > 0 || h.how == HabitHow.SCALE) && seen(monday.plusDays(i)) }?.let(::text) }, done, h.daysAWeek, words, weeks, today, h.at, scale, "${h.label}, $words")
         }
     }
 }

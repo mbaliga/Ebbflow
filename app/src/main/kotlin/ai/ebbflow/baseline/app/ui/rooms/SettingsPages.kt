@@ -46,7 +46,9 @@ fun SettingsPage(s: Scene, act: Acts) = Page("Settings", act::back) {
         val m = a.mine
         Switch(m.checkin.on, "Evening check-in", { on -> act.change(null) { it.copy(checkin = it.checkin.copy(on = on)) }; if (on) act.remind() })
         if (m.checkin.on) Stepper("At", Say.clock(m.checkin.at), { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at - 30).mod(1440))) } }, { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at + 30).mod(1440))) } })
-        Switch(m.latitude != null, "Day length", { on -> act.change(null) { it.copy(latitude = if (on) 20 else null) } }, tip = "Daylight can be the reason two things move together. Only a whole degree of latitude is kept.")
+        var asked by rememberSaveable { mutableStateOf(false) }; var typed by rememberSaveable { mutableStateOf("") }
+        Switch(m.latitude != null || asked, "Day length", { on -> asked = on && m.latitude == null; if (!on) act.change(null) { it.copy(latitude = null) } }, tip = "Daylight can be the reason two things move together. Only a whole degree of latitude is kept.")
+        if (asked && m.latitude == null) { val v = typed.trim().replace('−', '-').toIntOrNull(); Row(verticalAlignment = Alignment.Bottom) { Field(typed, { typed = it.take(3) }, "Your latitude, south with a minus", Modifier.weight(1f), problem = if (typed.length > 1 && v !in -70..70) "-70 to 70" else null); Word("Save", { act.change(null) { it.copy(latitude = v) }; asked = false }, enabled = v != null && v in -70..70) } }
         m.latitude?.let { l -> Stepper("Latitude", if (l >= 0) "$l° N" else "${-l}° S", { act.change(null) { it.copy(latitude = (l - 1).coerceAtLeast(-70)) } }, { act.change(null) { it.copy(latitude = (l + 1).coerceAtMost(70)) } }) }
     }
     Switch(s.sample, "Made-up samples", { act.samples(it) })
@@ -59,7 +61,7 @@ fun SettingsPage(s: Scene, act: Acts) = Page("Settings", act::back) {
 fun SourceLine(r: SourceRow, act: Acts) {
     val (word, go) = when (r.state) { SourceRow.State.ON -> null to null; SourceRow.State.OFF -> "Allow" to { act.allow(r.id) }; SourceRow.State.STOPPED -> "Read again" to { act.allow(r.id) }; SourceRow.State.MISSING -> null to null }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Line(r.label, null, Modifier.weight(1f), hint = r.hint ?: if (r.count > 0) Say.count(r.count.toInt(), "reading") else null)
+        Line(r.label, null, Modifier.weight(1f), hint = if (r.state == SourceRow.State.STOPPED) "Reads the days between too" else r.hint ?: if (r.count > 0) Say.count(r.count.toInt(), "reading") else null)
         if (word != null && go != null) Word(word, go, about = r.label) else if (r.state == SourceRow.State.MISSING) Mid("Not on this phone", modifier = Modifier.padding(end = 10.dp))
     }
 }
@@ -163,7 +165,7 @@ fun BackupPage(s: Scene, act: Acts) {
     Page("Backup", act::back) {
         Spacer(Modifier.height(10.dp))
         if (b.on) {
-            Line(b.folder ?: "Folder", null, hint = if (b.busy) "Writing" else b.last?.let { "Last: $it" } ?: "Not written yet"); b.problem?.let { T(it, Type.label) }
+            Line(b.folder ?: "Folder", null, hint = if (b.busy) "Writing" else b.last?.let { "Last: $it" } ?: "Not written yet", tip = "Keeps this phone's last 7 days here and removes its own older ones."); b.problem?.let { T(it, Type.label) }
             Row(Modifier.flush()) { Word("Back up now", { act.backupNow() }, enabled = !b.busy); Word("Turn off", { act.backupStop() }, strong = false) }
         } else if (!setting) Line("Back up daily", { setting = true }, hint = "Locked, to a folder you pick")
         else {
