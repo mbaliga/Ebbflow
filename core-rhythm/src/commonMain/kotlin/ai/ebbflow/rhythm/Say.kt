@@ -93,13 +93,18 @@ object Say {
     // Where a day stands.
 
     /** Null for a usual day: nothing is said about the usual. */
-    fun tag(place: Place, n: Int, timing: Boolean): String? = when (place) {
+    fun tag(place: Place, n: Int, timing: Boolean, body: Boolean = false): String? = when (place) {
+        Place.LOW, Place.HIGH -> if (body) (if (place == Place.HIGH) "Above usual" else "Below usual") else edge(place, timing)
         Place.LOWEST -> "${if (timing) "Earliest" else "Lowest"} of ${n + 1}"
-        Place.LOW -> if (timing) "Early" else "Low"
-        Place.HIGH -> if (timing) "Late" else "High"
         Place.HIGHEST -> "${if (timing) "Latest" else "Highest"} of ${n + 1}"
         Place.USUAL, Place.UNKNOWN -> null
     }
+
+    private fun edge(place: Place, timing: Boolean) = if (place == Place.HIGH) (if (timing) "Late" else "High") else if (timing) "Early" else "Low"
+
+    /** What a doctor also measures or asks about. It is only ever told against the person's own usual: `Low blood oxygen` would be a finding. */
+    fun isVital(key: String): Boolean = key in VITAL || key.startsWith("hr")
+    private val VITAL = setOf("breath.rate", "spo2", "skin.temp", "weight.kg", "mood", "stress.felt", "cycle.flow")
 
     /** Two or three words for a headline: `Short sleep`, `Few steps`. */
     fun unusual(key: String, label: String, high: Boolean): String = when (key) {
@@ -110,7 +115,7 @@ object Say {
         "phone.first" -> if (high) "Late first look" else "Early first look"
         "phone.last" -> if (high) "Phone late" else "Phone away early"
         "phone.unlocks" -> if (high) "Many unlocks" else "Few unlocks"
-        else -> (if (high) "High " else "Low ") + inline(label)
+        else -> if (isVital(key)) "$label ${if (high) "above" else "below"} usual" else (if (high) "High " else "Low ") + inline(label)
     }
 
     /** A label inside a line: `Resting heart rate` as `resting heart rate`, but `HRV` stays. */

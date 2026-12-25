@@ -44,6 +44,9 @@ data class BaselineFile(
 
     fun signal(key: String): SignalNormal? = signals.firstOrNull { it.key == key }
 
+    /** The same normal without some of its signals. */
+    fun without(keys: Collection<String>): BaselineFile = if (signals.none { it.key in keys }) this else copy(signals = signals.filterNot { it.key in keys })
+
     fun toJson(): String = JSON.encodeToString(serializer(), this)
 
     @Serializable

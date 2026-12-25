@@ -84,7 +84,9 @@ interface Acts {
     fun select(key: String, on: Boolean) {}
 
     suspend fun lines(day: LocalDate, key: String? = null): DayLines? = null
-    suspend fun graph(a: Analysis, type: Float = 1f): LifeGraph = LifeGraph.of(a, type = type)
+    suspend fun graph(a: Analysis): LifeGraph = LifeGraph.of(a)
+    /** Removes for good what is kept of a sensitive signal that is off. */
+    fun drop(key: String) {}
     suspend fun preview(r: SourceRules): List<RulesPreview> = emptyList()
 
     fun export() {}

@@ -23,11 +23,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
@@ -151,7 +151,7 @@ class JourneyTest {
         }
     }
 
-    private fun everyRoom(prefix: String) = rooms.forEach { r -> part("$prefix-$r") { room(r); if (r == "Graph" && prefix != "empty") { val t = System.currentTimeMillis(); runCatching { compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(" things, ", substring = true).fetchSemanticsNodes().isNotEmpty() } }; note("$prefix graph drawn after ${System.currentTimeMillis() - t} ms") }; Thread.sleep(600); shot("$prefix-${r.lowercase()}"); checkTouch("$prefix-$r") } }
+    private fun everyRoom(prefix: String) = rooms.forEach { r -> part("$prefix-$r") { room(r); if (r == "Graph" && prefix != "empty") { val t = System.currentTimeMillis(); runCatching { compose.waitUntil(10_000) { there("Links") || there("No links yet") || there("Other links") } }; note("$prefix graph drawn after ${System.currentTimeMillis() - t} ms") }; Thread.sleep(600); shot("$prefix-${r.lowercase()}"); checkTouch("$prefix-$r") } }
 
     /** Every page that can be reached, from a full record. */
     private fun everyPage(prefix: String) {
@@ -162,11 +162,13 @@ class JourneyTest {
         part("$prefix-test") { room("Habits"); tap("No phone after", substring = true); shot("$prefix-test"); back(); scrollTo("Tests"); tap("New"); shot("$prefix-new-test"); back() }
         part("$prefix-link") { room("Graph"); Thread.sleep(1500); scrollTo("Links"); compose.onAllNodesWithText("Late phone use > Sleep").onFirst().performScrollTo().performClick(); compose.waitForIdle(); shot("$prefix-link"); checkTouch("link"); scrollTo("You know better"); shot("$prefix-link-lower"); back() }
         part("$prefix-graph-tap") {
-            room("Graph"); val map = compose.onNodeWithContentDescription(" things, ", substring = true); map.performScrollTo(); Thread.sleep(800)
-            val web = ai.ebbflow.rhythm.LifeGraph.of(repo.state.value.a!!).web; val c = web.cell("sleep.minutes")!!
-            map.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * c.x, height * c.y / web.tall)) }; Thread.sleep(600)
-            check(compose.onAllNodesWithText("Measure").fetchSemanticsNodes().isNotEmpty()) { "a tap on Sleep opens Sleep" }; shot("$prefix-graph-tapped")
-            map.performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, 2f)) }; compose.waitForIdle()
+            fun river(id: String) = compose.onAllNodesWithContentDescription(id, substring = true).fetchSemanticsNodes().isNotEmpty()
+            room("Graph"); compose.onAllNodesWithText("Life").onFirst().performScrollTo(); Thread.sleep(800)
+            compose.onAllNodesWithContentDescription("Late phone use, before Sleep", substring = true).onFirst().performTouchInput { click(androidx.compose.ui.geometry.Offset(width / 2f, 60f)) }; Thread.sleep(900)
+            check(river("Sleep, after Late phone use")) { "a tap on a stream goes there" }; shot("$prefix-graph-stream")
+            compose.onAllNodesWithContentDescription("Late phone use, ", substring = true).onFirst().performTouchInput { swipeRight() }; Thread.sleep(900)
+            check(river("Late phone use, before Sleep")) { "a swipe goes back to Sleep" }; shot("$prefix-graph-tapped"); scrollTo("Other links"); shot("$prefix-graph-other-links")
+            compose.onAllNodesWithText("Life").onFirst().performScrollTo(); compose.onAllNodesWithContentDescription("Sleep, ", substring = true).onFirst().performClick(); Thread.sleep(600)
         }
         part("$prefix-sources-map") { room("Graph"); compose.onAllNodesWithText("Life").onFirst().performScrollTo(); tap("Sources"); Thread.sleep(800); shot("$prefix-graph-sources"); tap("Life") }
         part("$prefix-days") { room("Time"); tap("Day"); icon("Day before"); Thread.sleep(800); shot("$prefix-day-before"); tap(java.time.LocalDate.now().minusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))); shot("$prefix-name-days"); back(); icon("Day after") }
@@ -277,7 +279,7 @@ class JourneyTest {
         run {
             val pass = "four plain test words".toCharArray(); val locked = File(ctx.cacheDir, "backup-test.age")
             runBlocking {
-                Age.encrypt(FileOutputStream(locked), pass).use { repo.writeRecord(it) }
+                Age.encrypt(FileOutputStream(locked), pass).use { repo.writeRecord(it, locked = true) }
                 val started = System.currentTimeMillis(); val holds = repo.check({ locked.inputStream() }, pass)
                 val wrong = runCatching { repo.check({ locked.inputStream() }, "not the words".toCharArray()) }.exceptionOrNull()
                 assertTrue("a wrong passphrase is told apart", wrong is ai.ebbflow.rhythm.Age.WrongPassphrase)
@@ -295,15 +297,40 @@ class JourneyTest {
 
         // 7. Stop one source: its readings are taken back.
         part("stop") {
-            room("Today"); icon("Settings"); tap("Sources"); tap("Health Connect"); shot("stop-asks"); tap("Stop"); Thread.sleep(2000)
-            assertTrue("it is off", "health" in repo.state.value.sources.off); assertEquals("its readings are gone", 0L, repo.state.value.sources.counts["health"] ?: 0L); shot("stopped"); home()
+            room("Today"); icon("Settings"); tap("Sources"); tap("Health Connect"); shot("stop-asks"); val held = repo.state.value.sources.counts["health"]; tap("Stop"); Thread.sleep(2000)
+            assertTrue("it is off", "health" in repo.state.value.sources.off); assertEquals("its readings are gone", 0L, repo.state.value.sources.counts["health"] ?: 0L); shot("stopped")
+            FileOutputStream(zip).use { o -> runBlocking { repo.writeRecord(o) } }
+            ZipFile(zip).use { z -> assertTrue("an open export has nothing of a stopped source", z.entries().toList().none { it.name.contains("healthconnect") }) }
+            tap("Read again"); Thread.sleep(1500); runBlocking { repo.sync() }
+            assertEquals("read again: everything is back", held, repo.state.value.sources.counts["health"]); shot("read-again"); home()
+        }
+
+        // 7b. Weight, off: Android would allow it, and Ebbflow does not ask. On: it is read. Off again: hidden, and can be deleted.
+        part("sensitive") {
+            shell("pm grant $pkg ${HealthConnectSource.READ_WEIGHT}"); shell("pm grant $pkg android.permission.health.WRITE_WEIGHT")
+            fun weights() = AppDatabase.get(ctx).rhythmDao().between(Long.MIN_VALUE, Long.MAX_VALUE).count { it.key == "weight.kg" }
+            runBlocking {
+                val at = LocalDate.now(zone).minusDays(2).atTime(8, 0).atZone(zone).toInstant()
+                HealthConnectClient.getOrCreate(ctx).insertRecords(listOf(androidx.health.connect.client.records.WeightRecord(time = at, zoneOffset = zone.rules.getOffset(at), weight = androidx.health.connect.client.units.Mass.kilograms(70.0), metadata = Metadata.manualEntry())))
+                repo.sync(); assertEquals("off: not read", 0, weights())
+                repo.change { it.copy(open = it.open + "weight.kg") }; repo.sync(); assertEquals("on: read", 1, weights())
+                repo.change { it.copy(open = it.open - "weight.kg") }; repo.sync(); assertEquals("off again: kept, hidden", mapOf("weight.kg" to 1), repo.state.value.a!!.kept)
+            }
+            FileOutputStream(zip).use { o -> runBlocking { repo.writeRecord(o) } }
+            ZipFile(zip).use { z -> assertTrue("off: in no open export", z.entries().toList().none { e -> z.getInputStream(e).readBytes().decodeToString().contains("weight.kg") }) }
+            room("Today"); icon("Settings"); tap("Sensitive"); shot("sensitive-kept"); checkTouch("sensitive-kept"); tap("Delete"); shot("sensitive-delete"); tap("Delete"); Thread.sleep(1500)
+            assertEquals("deleted for good", 0, weights()); home()
         }
         val realBeforeSamples = realCount()
 
         // 8. Two thin weeks, then five full months, of made-up samples.
         runBlocking { repo.enterSample(days = 14, density = 0.6) }; waitText("Made-up samples"); everyRoom("thin")
         runBlocking { repo.enterSample() }; waitText("Made-up samples"); everyRoom("full"); everyPage("full"); settings("full")
-        assertTrue("samples are never exported", runCatching { runBlocking { repo.writeRecord(java.io.ByteArrayOutputStream()) } }.isFailure)
+        run {
+            val f = File(ctx.cacheDir, "during-samples.zip"); FileOutputStream(f).use { o -> runBlocking { repo.writeRecord(o, locked = true) } }
+            ZipFile(f).use { z -> assertTrue("a backup made while samples show holds the person's own record", z.entries().toList().none { it.name.contains(SampleRecord.SRC.replace(':', '-')) }) }
+            part("sample-widget") { widget() }
+        }
         part("evening") { scenario.onActivity { inst.callActivityOnNewIntent(it, android.content.Intent(ctx, MainActivity::class.java).putExtra(MainActivity.OPEN, MainActivity.EVENING)) }; waitText("Today?"); shot("evening"); checkTouch("evening"); tap("Done") }
 
         // 9. Restart while samples are shown, larger text, and light.
@@ -372,7 +399,7 @@ class JourneyTest {
         val sleep = s["sleep.minutes"]?.get(on)
         note("sleep on $day: ${sleep?.value}, ${sleep?.certainty}, ${sleep?.others}")
         assertEquals("one night, and not two added up", 450.0, sleep!!.value, 1.0)
-        note("sources: ${ai.ebbflow.rhythm.LifeGraph.sources(repo.state.value.a!!) { repo.state.value.names.of(it) }.nodes.map { it.id }}")
+        note("sources: ${ai.ebbflow.rhythm.LifeGraph.sources(repo.state.value.a!!, repo.state.value.names::of).nodes.map { it.id }}")
         val hc = healthConnectSteps(day)
         note("Health Connect's own total for the same day: $hc")
         // A deletion and an edit at the source are followed.

@@ -14,8 +14,8 @@ import ai.ebbflow.rhythm.Say
 import ai.ebbflow.rhythm.Step
 import ai.ebbflow.rhythm.Thing
 import ai.ebbflow.rhythm.Analysis
-import ai.ebbflow.rhythm.Web
-import ai.ebbflow.rhythm.Webs
+import ai.ebbflow.rhythm.Rivers
+import ai.ebbflow.rhythm.Run
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,70 +40,80 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The living map. Cells that move together sit side by side; a tap lights up what is joined. */
+/**
+ * One thing at a time, as a river: what comes first runs in, what follows runs out. The names above it, a tap on a stream and a
+ * swipe all lead to the next thing, and the links that don't run through this one are listed under it.
+ */
 @Composable
 fun GraphRoom(s: Scene, act: Acts, start: String? = null, first: Int = 0) {
     val a = s.a
-    var view by rememberSaveable { mutableIntStateOf(first) }; var picked by rememberSaveable { mutableStateOf(start) }; var month by rememberSaveable { mutableIntStateOf(-1) }; var search by rememberSaveable { mutableStateOf<String?>(null) }
-    // Large text gets larger cells, so the names still stand inside them.
+    var view by rememberSaveable { mutableIntStateOf(first) }; var picked by rememberSaveable { mutableStateOf(start) }; var lit by rememberSaveable { mutableStateOf(start != null) }
+    var month by rememberSaveable { mutableIntStateOf(-1) }; var search by rememberSaveable { mutableStateOf<String?>(null) }; var page by remember(picked, view) { mutableStateOf(emptyMap<Run, Int>()) }
     val type = LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
-    val g by produceState<LifeGraph?>(null, a, type) { value = a?.let { act.graph(it, type) } }
-    val sources by produceState<LifeGraph?>(null, a, type) { value = a?.let { withContext(Dispatchers.Default) { LifeGraph.sources(it, type, s.nameOf) } } }
+    val g by produceState<LifeGraph?>(null, a) { value = a?.let { act.graph(it) } }
+    val sources by produceState<LifeGraph?>(null, a) { value = a?.let { withContext(Dispatchers.Default) { LifeGraph.sources(it, s.nameOf) } } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Words(listOf("Life", "Sources"), view, { view = it; picked = null }, Modifier.weight(1f)); Icon(Mark.SEARCH, "Search", { search = if (search == null) "" else null }); SettingsDoor(act)
+            Words(listOf("Life", "Sources"), view, { view = it; picked = null; lit = false }, Modifier.weight(1f)); Icon(Mark.SEARCH, "Search", { search = if (search == null) "" else null }); SettingsDoor(act)
         }
         val graph = (if (view == 0) g else sources) ?: return@Column
         if (a == null) return@Column
+        fun to(id: String) { picked = id; lit = true }
         val frame = graph.frames.getOrNull(if (month < 0 || view == 1) graph.frames.lastIndex else month) ?: graph.frames.last()
-        search?.let { q -> Column(Modifier.padding(horizontal = EDGE)) { Field(q, { search = it.take(30) }, "Find"); graph.nodes.filter { q.isNotBlank() && it.kind != Thing.RULE && it.label.contains(q.trim(), true) }.take(5).forEach { n -> Line(n.label, { picked = n.id; search = null }, hint = thing(n.kind), go = false) } } }
-        if (graph.map.cells.size < 3) { Column(Modifier.padding(horizontal = EDGE)) { Emblem(Modifier.fillMaxWidth().height(260.dp).padding(vertical = 20.dp)); Mid(if (view == 0) "Needs a week of readings." else "Nothing connected.", Type.label) }; return@Column }
-        val web = remember(graph, frame) { if (frame === graph.frames.last()) graph.web else Webs.then(graph.web, frame.links + graph.edges.filter { it.a in frame.alive && it.b in frame.alive }) }
-        val odd = remember(a) { a.views.today(a.today).rows.filter { it.place == ai.ebbflow.rhythm.Place.HIGHEST || it.place == ai.ebbflow.rhythm.Place.LOWEST }.map { it.key }.toSet() }
-        val said = remember(graph, web, picked, a) { said(graph, web, picked, a, if (view == 0 && month < 0) odd else emptySet()) }
-        val near = remember(web, picked) { picked?.let { id -> Webs.around(web, id, type) { said[it]?.run { listOfNotNull(name, more).joinToString("\n") } ?: "" } } }
-        WebMap(web, near, picked?.let { web.home(it)?.id }, said, { picked = it }, "${graph.nodes.size} things, ${frame.links.size} links", Modifier.padding(horizontal = 6.dp))
+        search?.let { q -> Column(Modifier.padding(horizontal = EDGE)) { Field(q, { search = it.take(30) }, "Find"); graph.nodes.filter { q.isNotBlank() && it.kind != Thing.RULE && it.label.contains(q.trim(), true) }.take(5).forEach { n -> Line(n.label, { to(n.id); search = null }, hint = thing(n.kind), go = false) } } }
+        val mains = remember(graph) { Rivers.mains(graph) }
+        if (mains.isEmpty()) { Column(Modifier.padding(horizontal = EDGE)) { Emblem(Modifier.fillMaxWidth().height(260.dp).padding(vertical = 20.dp)); Mid(if (view == 0) "Needs a week of readings." else "Nothing connected.", Type.label) }; return@Column }
+        val main = picked?.takeIf { graph.node(it) != null } ?: mains.first(); val n = graph.node(main)!!
+        val said = remember(graph, frame, main) { said(graph, frame, main, a) }
+        val river = remember(graph, frame, main, type, page) { Rivers.of(graph, main, frame, type, page) }
+        val names = (if (main in mains) mains else listOf(main) + mains)
+        Strip(names.map { graph.node(it)?.label ?: it }, names.indexOf(main), { to(names[it]) })
+        RiverMap(river, lit, said, { t -> if (t.more > 0) page = page + (t.run to (page[t.run] ?: 0) + 1) else to(t.id) }, { lit = !lit }, { d -> names.getOrNull(names.indexOf(main) + d)?.let(::to) }, Modifier.padding(horizontal = 4.dp))
+        if (river.streams.isEmpty()) Mid(if (view == 1) "Told by one source." else if (frame.links.isEmpty()) "No links yet. They take a few weeks." else "Nothing joined to it yet.", Type.label, Modifier.padding(horizontal = EDGE, vertical = 6.dp))
         if (view == 0) MonthSlider(graph.frames.map { it.label }, graph.frames.indexOf(frame), { month = if (it == graph.frames.lastIndex) -1 else it }, Modifier.padding(horizontal = EDGE))
         Column(Modifier.padding(horizontal = EDGE)) {
-            val n = picked?.let(graph::node)
-            if (n != null) { if (view == 0) Joined(n, graph, frame, s, act, view) else Told(n, graph, act) }
-            else if (view == 1) {
-                Part("Devices", tip = "More fibres, leads on more days. Buds are what only one device tells.")
-                web.cells.filter { graph.node(it.id)?.kind == Thing.SOURCE && it.named }.map { d -> graph.node(d.id)!! to web.all.count { it.a == d.id && it.of.first().relation == Relation.MEASURES } }.sortedByDescending { it.second }.forEach { (d, k) -> Line(d.label, { picked = d.id }, hint = if (k == 1) "1 measure" else "$k measures", go = false) }
-            } else {
-                // The surest first, and one line for each strand: a night's parts say the same as the night.
-                val links = remember(a, web) { web.all.reversed().mapNotNull { w -> w.of.firstOrNull { it.relation == Relation.LINK }?.let { e -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } } }.filter { it.explainedBy == null && it.say == null } }
-                if (links.isNotEmpty() && month < 0) { Part("Links", tip = "More fibres, surer. They meet at what follows. A lit cell is out of the usual today."); links.take(8).forEach { LinkLine(it, act) } }
-                val out = remember(a) { a.linkViews.filter { it.explainedBy != null } }
-                if (out.isNotEmpty() && month < 0) { Part("Explained away"); out.take(4).forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, hint = l.explainedBy, go = false) } }
+            val joins = remember(graph, frame) { Rivers.joins(graph, frame) }
+            if (view == 1) { Told(n, graph, act); val rest = mains.filter { it != main }; if (rest.isNotEmpty()) { Part("Others", tip = SHAPE); rest.forEach { id -> val o = graph.node(id)!!; val k = joins.count { it.a == id && it.of.first().relation == Relation.MEASURES }; Line(o.label, { to(id) }, hint = if (o.kind == Thing.SOURCE) Say.count(k, "measure") else Say.count(joins.count { it.b == id && it.of.first().relation == Relation.MEASURES }, "source"), go = false) } } }
+            else {
+                if (lit) Joined(n, graph, frame, s, act)
+                // One line for each join, the surest first: a night's parts say the same as the night.
+                if (month < 0) {
+                    var all by rememberSaveable { mutableStateOf(false) }
+                    val links = remember(a, joins, main, lit) { joins.filter { !lit || (it.a != main && it.b != main) }.mapNotNull { w -> w.of.firstOrNull { it.relation == Relation.LINK }?.let { e -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } } }.filter { it.explainedBy == null && it.say == null } }
+                    if (links.isNotEmpty()) { Part(if (lit) "Other links" else "Links", tip = SHAPE); (if (all) links else links.take(6)).forEach { LinkLine(it, act) }; if (links.size > 6) Word(if (all) "Fewer" else "All ${links.size}", { all = !all }, Modifier.flush(), strong = false) }
+                    val out = remember(a) { a.linkViews.filter { it.explainedBy != null } }
+                    if (out.isNotEmpty() && !lit) { Part("Explained away"); out.take(4).forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, hint = l.explainedBy, go = false) } }
+                }
             }
             Spacer(Modifier.height(36.dp))
         }
     }
 }
 
-/** What the picked cell is, and everything joined to it. */
+private const val SHAPE = "What comes first runs in from above, what follows runs out below. Beside it: the same day, either way round. The further the ink reaches, the surer. Tap a stream to go there."
+
+/** What the main thing is, and everything joined to it. */
 @Composable
-private fun Joined(n: LifeNode, g: LifeGraph, f: Frame, s: Scene, act: Acts, view: Int) {
+private fun Joined(n: LifeNode, g: LifeGraph, f: Frame, s: Scene, act: Acts) {
     val a = s.a!!
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Head(n.label, style = Type.value); Mid(thing(n.kind)) }
-        if (view == 0 && n.kind != Thing.CONTEXT) Icon(Mark.EDIT, "Edit ${n.label}", { act.go(open(n)) }) }
-    val near = (f.links + g.edges).filter { it.a == n.id || it.b == n.id }.sortedByDescending { it.step?.ordinal ?: -1 }
-    near.take(10).forEach { e ->
-        val o = g.node(if (e.a == n.id) e.b else e.a) ?: return@forEach; val link = if (e.relation == Relation.LINK) a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } else null
-        if (link != null) LinkLine(link, act) else Line(o.label, null, hint = relation(e, n.id))
-    }
-    if (view == 0 && n.id in a.days.keys) Line("Days", { act.go(Place.Measure(n.id, a.today.toEpochDays().toLong())) })
+        if (n.kind != Thing.CONTEXT) Icon(Mark.EDIT, "Edit ${n.label}", { act.go(open(n)) }) }
+    val near = remember(g, f, n) { Rivers.joins(g, f, n.id).filter { it.a == n.id || it.b == n.id } }
+    near.forEach { j -> val e = j.of.first(); val o = g.node(j.other(n.id)) ?: return@forEach; val link = if (e.relation == Relation.LINK) a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } else null
+        if (link != null) LinkLine(link, act) else Line(o.label, null, hint = relation(e, n.id)) }
+    if (n.id in a.days.keys) Line("Days", { act.go(Place.Measure(n.id, a.today.toEpochDays().toLong())) })
 }
 
 /** Who tells a measure and who leads, or what a device tells. */
 @Composable
 private fun Told(n: LifeNode, g: LifeGraph, act: Acts) {
-    val near = g.web.all.filter { it.a == n.id || it.b == n.id }.reversed(); val rule = g.edges.any { it.relation == Relation.SETTLES && it.b == n.id }
+    val near = remember(g, n) { Rivers.joins(g).filter { it.a == n.id || it.b == n.id } }; val rule = g.edges.any { it.relation == Relation.SETTLES && it.b == n.id }
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Head(n.label, style = Type.value); Mid(thing(n.kind)) }; if (rule) Word("Change", { act.go(Place.Rule(n.id)) }) }
-    near.forEach { w -> val e = w.of.first(); val o = g.node(if (w.a == n.id) w.b else w.a) ?: return@forEach
-        Line(o.label, null, hint = if (e.relation == Relation.DELIVERS) relation(e, n.id) else if (!g.edges.any { it.relation == Relation.SETTLES && it.b == w.b }) null else if (e.effect >= .005f) "Leads ${(e.effect * 100).toInt()}% of days" else "Compared") }
+    near.forEach { j -> val e = j.of.first(); val o = g.node(j.other(n.id)) ?: return@forEach
+        Line(o.label, null, hint = if (e.relation == Relation.DELIVERS) relation(e, n.id) else if (g.edges.none { it.relation == Relation.SETTLES && it.b == j.b }) null else lead(e)) }
 }
+
+private fun lead(e: LifeEdge) = if (e.effect >= .005f) "Leads ${(e.effect * 100).toInt()}% of days" else "Compared"
 
 private fun open(n: LifeNode): Place = when { n.id.startsWith("test:") -> Place.Test(n.id.removePrefix("test:")); n.id.startsWith("habit:") -> Place.EditHabit(n.id.removePrefix("habit:")); n.id.startsWith("mark:") -> Place.Days(0, mark = n.id.removePrefix("mark:")); else -> Place.Thing(n.id) }
 
@@ -115,14 +125,18 @@ private fun relation(e: LifeEdge, me: String) = when (e.relation) {
     Relation.CHANGES -> if (e.a == me) "Changes" else "Changed by"; Relation.MEASURES -> if (e.a == me) "Watches" else "Watched by"; Relation.PART_OF -> "Part of"
 }
 
-/** The names in the drawing, what the picked one does to each, and what is out of the usual today. */
-private fun said(g: LifeGraph, web: Web, picked: String?, a: Analysis, odd: Set<String>): Map<String, Said> {
-    val home = picked?.let { web.home(it)?.id }
-    return g.nodes.associate { n ->
-        val top = home?.takeIf { it != n.id }?.let { h -> web.all.firstOrNull { (it.a == n.id && it.b == h) || (it.b == n.id && it.a == h) }?.of?.firstOrNull { it.relation == Relation.LINK && (h == picked || it.a == picked || it.b == picked) } }
-        val more = top?.let { e -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag }?.effect }
-        n.id to Said(n.label, more, n.id in odd || g.web.cell(n.id)?.parts?.any { it.id in odd } == true)
-    }
+/** What stands in the drawing: names, what each does with the main thing, and the same in words for the ear. */
+private fun said(g: LifeGraph, f: Frame, main: String, a: Analysis): (String) -> Said {
+    val joins = Rivers.joins(g, f, main); val own = joins.filter { it.a == main || it.b == main }.associateBy { it.other(main) }
+    val before = own.count { it.value.directed && it.value.b == main }; val after = own.count { it.value.directed && it.value.a == main }; val along = own.size - before - after; val name = g.node(main)?.label ?: main
+    val all = mutableMapOf<String, Said>()
+    return { id -> all.getOrPut(id) {
+        val label = g.node(id)?.label ?: id
+        if (id == main) Said(label, aloud = listOfNotNull(label, "$before before".takeIf { before > 0 }, "$after after".takeIf { after > 0 }, "$along beside".takeIf { along > 0 }).joinToString(", "))
+        else { val j = own[id]; val e = j?.of?.first()
+            val more = when { e == null -> null; e.relation == Relation.LINK -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag }?.effect; e.relation == Relation.MEASURES && e.effect > 0 && g.edges.any { it.relation == Relation.SETTLES && it.b == j.b } -> "${(e.effect * 100).toInt()}% of days"; else -> null }
+            Said(label, more, listOfNotNull(label, if (j == null) null else if (!j.directed) "same day as $name" else if (j.b == main) "before $name" else "after $name", more, e?.takeIf { it.relation == Relation.LINK }?.let { Say.step(it.step ?: Step.E1) }).joinToString(", ")) }
+    } }
 }
 
 /** A signal as the person wants it: its name, joined with another, or off the screens. */

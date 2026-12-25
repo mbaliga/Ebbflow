@@ -164,10 +164,10 @@ data class HabitsView(
 
         fun of(a: Analysis, found: List<FoundHabit>, tests: List<TestView>): HabitsView {
             val monday = a.today.minusDays(a.today.dayOfWeek.isoDayNumber - 1)
-            val rows = a.mine.habits.filter { it.active }.map { row(it, a, monday) }
+            val rows = a.mine.habits.filter { it.active && !a.mine.off(it.key) }.map { row(it, a, monday) }
             val have = rows.map { it.key }.toSet()
             return HabitsView(monday.toEpochDay(), a.today.dayOfWeek.isoDayNumber - 1, rows, found, tests,
-                Habits.IDEAS.filter { it.key !in have && (it.key !in Signals.SENSITIVE || it.key in a.mine.open) }, a.mine.checkin,
+                Habits.IDEAS.filter { it.key !in have && !a.mine.off(it.key) }, a.mine.checkin,
                 rows.filter { it.how != HabitHow.AUTOMATIC && it.today == null })
         }
 

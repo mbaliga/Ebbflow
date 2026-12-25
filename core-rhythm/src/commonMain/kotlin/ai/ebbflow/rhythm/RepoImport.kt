@@ -53,7 +53,11 @@ class NotARecord(message: String) : Exception(message)
 class RepoImport(private val limits: Limits = Limits()) {
     data class Limits(val files: Int = 100_000, val totalBytes: Long = 2L shl 30, val lineChars: Int = 64 * 1024, val smallFile: Int = 64 shl 20)
 
-    data class Summary(val readings: Int, val baselines: Int, val firstMs: Long?, val lastMs: Long?)
+    data class Summary(
+        val readings: Int, val baselines: Int, val firstMs: Long?, val lastMs: Long?,
+        /** Readings that were not brought in, because their sensitive signal is off here: how many of each. */
+        val leftOut: Map<String, Int> = emptyMap(),
+    )
 
     interface Keeper {
         fun readings(rows: List<Observation>) {}
