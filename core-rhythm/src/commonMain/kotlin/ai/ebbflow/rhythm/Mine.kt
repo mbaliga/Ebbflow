@@ -32,6 +32,51 @@ data class Mine(
     val readers: Set<String> = emptySet(),
     val checkin: Checkin = Checkin(),
 ) {
+    /** A sensitive signal that is not switched on: not read, not shown, not counted, and in no export. */
+    fun off(key: String): Boolean = key in Signals.SENSITIVE && key !in open
+
+    /** Tests about signals that are on. */
+    fun shownTests(): List<SelfTest> = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }
+
+    /** With [h] kept. A habit that was ended and is picked again goes on as the one it was, counted from today. */
+    fun adding(h: Habit): Mine = if (habits.none { it.id == h.id }) copy(habits = habits + h) else copy(habits = habits.map { if (it.id == h.id) (if (it.active) it else it.copy(ended = null, since = h.since, earlier = it.earlier + "${it.since}/${it.ended}")) else it })
+
+    /** What may stand in a file others can read: nothing about signals that are off, or that only a stopped source told ([gone]). */
+    fun forOthers(gone: (String) -> Boolean = { false }): Mine {
+        fun no(key: String) = off(key) || gone(key)
+        return copy(
+            habits = habits.filterNot { off(it.key) || (it.how == HabitHow.AUTOMATIC && gone(it.key)) }, tests = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::no) }, words = words.filterNot { no(it.a) || no(it.b) || it.reason?.let(::no) == true },
+            names = names.filterKeys { !no(it) }, merged = merged.filterNot { no(it.key) || no(it.value) }, hidden = hidden.filterNotTo(HashSet(), ::no),
+            notHabits = notHabits.filterNotTo(HashSet()) { id -> no(id.substringBefore('@')) }, readers = emptySet(),
+        )
+    }
+
+    /**
+     * This phone's choices with those of a backup beside them. Both sets are kept; where they speak about the same
+     * thing, this phone wins. A backup never switches a sensitive signal on and never lets another app read.
+     */
+    fun with(old: Mine): Mine {
+        val ids = habits.map { it.id }.toSet(); val keys = habits.filter { it.active }.map { it.key }.toSet()
+        return copy(
+            marks = marks + old.marks.filter { o -> marks.none { it.id == o.id || (it.kind == o.kind && it.from == o.from) } },
+            kinds = kinds + old.kinds.filter { o -> kinds.none { it.id == o.id } },
+            // The same thing kept twice would count twice: the habit made here stays.
+            habits = habits.map { h ->
+                // It stays with its past: a day it was not done before this phone is still a day it was not done.
+                val same = old.habits.filter { o -> o.id == h.id || (o.active && h.active && o.key == h.key) }
+                h.copy(earlier = (h.earlier + same.flatMap { o -> o.earlier + listOfNotNull("${o.since}/${o.ended ?: h.since}".takeIf { o.since < (o.ended ?: h.since) && o.since < h.since }) }).distinct())
+            } + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) },
+            notHabits = notHabits + old.notHabits,
+            tests = tests + old.tests.filter { o -> tests.none { it.id == o.id } },
+            words = words + old.words.filter { o -> words.none { it.about(o.a, o.b) } },
+            names = old.names + names,
+            merged = merged + old.merged.filter { (gone, stays) -> gone !in merged && gone !in merged.values && stays !in merged },
+            hidden = hidden + old.hidden,
+            latitude = latitude ?: old.latitude,
+            checkin = if (checkin == Checkin()) old.checkin else checkin,
+        )
+    }
+
     /** The kinds of day in force on [day], the person's order. */
     fun kindsOn(day: LocalDate): List<DayKind> = marks.filter { it.covers(day) }.map { kind(it.kind) }.distinct()
     fun kind(id: String): DayKind = (kinds + DayKind.BUILT_IN).firstOrNull { it.id == id } ?: DayKind(id, id, apart = false)
@@ -46,6 +91,8 @@ data class Mark(val id: String, val kind: String, val from: String, /** Null whi
     val first: LocalDate get() = LocalDate.parse(from)
     val last: LocalDate? get() = until?.let(LocalDate::parse)
     fun covers(day: LocalDate): Boolean = day >= first && last.let { it == null || day <= it }
+    /** Whether it can be the reason for something that began on [day]: it was there by then, or came within the week after. A later one explains nothing. */
+    fun mayExplain(day: LocalDate): Boolean = first <= day.plusDays(7) && last.let { it == null || it >= day.minusDays(2) }
 }
 
 /** [apart] kinds are compared only with each other: a day in bed is not a slow Tuesday. */
@@ -87,6 +134,8 @@ data class Habit(
     /** When it usually happens, in minutes after midnight, and how far from it still counts. */
     val at: Int? = null,
     val within: Int = 60,
+    /** The stretches it was kept before it was ended and taken up again, each as `from/until`. A day in one of them without it is still a day without it. */
+    val earlier: List<String> = emptyList(),
     /** Remind at [at] on days it has not happened. */
     val remind: Boolean = false,
     /** Set for a habit Ebbflow found and the person kept. */
@@ -95,6 +144,8 @@ data class Habit(
     val ended: String? = null,
 ) {
     val active: Boolean get() = ended == null
+    /** It was kept that day, now or in an earlier stretch. */
+    fun keptOn(day: LocalDate): Boolean = day.toString().let { d -> (d >= since && (ended == null || d < ended)) || earlier.any { e -> d >= e.substringBefore('/') && d < e.substringAfter('/') } }
 }
 
 @Serializable

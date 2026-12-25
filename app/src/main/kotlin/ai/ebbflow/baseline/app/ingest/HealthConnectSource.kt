@@ -78,7 +78,12 @@ class HealthConnectSource(private val context: Context) {
         CAFFEINE(READ_FOOD, NutritionRecord::class, { it == Signals.CAFFEINE.key }),
         MINDFUL(READ_MINDFUL, MindfulnessSessionRecord::class, { it == Signals.MINDFUL.key }),
         WEIGHT(READ_WEIGHT, WeightRecord::class, { it == Signals.WEIGHT.key }),
-        CYCLE(READ_CYCLE, MenstruationFlowRecord::class, { it == Signals.CYCLE.key }),
+        CYCLE(READ_CYCLE, MenstruationFlowRecord::class, { it == Signals.CYCLE.key });
+
+        /** Amounts that a look far back keeps in quarter hours. */
+        val summed: Boolean get() = this == STEPS || this == DISTANCE || this == ENERGY
+        /** The sensitive signal it becomes: read only while the person has switched that signal on. */
+        val sensitive: String? get() = SENSITIVE.entries.firstOrNull { it.value == permission }?.key
     }
 
     /** What this phone's Health Connect can hand over: skin temperature and mindfulness came later. */
@@ -134,6 +139,26 @@ class HealthConnectSource(private val context: Context) {
         }
     }
 
+    /** When the oldest record of a kind begins that Health Connect still holds. */
+    suspend fun earliest(kind: Kind): Instant? {
+        here(); val r = client.readRecords(ReadRecordsRequest(kind.type, TimeRangeFilter.before(Instant.now()), ascendingOrder = true, pageSize = 1)); here()
+        return r.records.firstOrNull()?.let(::start)
+    }
+
+    /** Ebbflow isn't on screen and has no leave to read then. */
+    class Away : Exception("not on screen")
+
+    /**
+     * To an app that is not on screen and has no leave to read then, Health Connect answers with that app's own records only: here an
+     * empty list, and no error. That is no word on the day, so nothing is read then, and what was read meanwhile doesn't count.
+     */
+    private suspend fun here() {
+        fun front() = android.app.ActivityManager.RunningAppProcessInfo().also(android.app.ActivityManager::getMyMemoryState).importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        if (front() || IN_BACKGROUND in granted()) return
+        // Just opened, or just back from Android's own page.
+        kotlinx.coroutines.delay(500); if (!front()) throw Away()
+    }
+
     private fun start(r: Record): Instant = when (r) {
         is StepsRecord -> r.startTime
         is DistanceRecord -> r.startTime
@@ -179,23 +204,26 @@ class HealthConnectSource(private val context: Context) {
             Kind.CAFFEINE -> pages(NutritionRecord::class, range).mapNotNull { r -> r.caffeine?.inMilligrams?.takeIf { it > 0 }?.let { amount(Signals.CAFFEINE.key, r.startTime, r.endTime, r.startZoneOffset, it, "mg", r) } }
             Kind.MINDFUL -> pages(MindfulnessSessionRecord::class, range).map { obs(Signals.MINDFUL.key, it.startTime, it.endTime, it.startZoneOffset, minutes(it.startTime, it.endTime), "min", Resolution.SESSION, it) }
             Kind.WEIGHT -> pages(WeightRecord::class, range).map { obs(Signals.WEIGHT.key, it.time, null, it.zoneOffset, it.weight.inKilograms, "kg", Resolution.SESSION, it) }
-            Kind.CYCLE -> pages(MenstruationFlowRecord::class, range).map { obs(Signals.CYCLE.key, it.time, null, it.zoneOffset, when (it.flow) { MenstruationFlowRecord.FLOW_LIGHT -> 2.0; MenstruationFlowRecord.FLOW_MEDIUM -> 3.0; MenstruationFlowRecord.FLOW_HEAVY -> 4.0; else -> 1.0 }, "of 4", Resolution.SESSION, it) }
+            // Without a strength it says only that there was one: no level is made up for it.
+            Kind.CYCLE -> pages(MenstruationFlowRecord::class, range).filter { it.flow in listOf(MenstruationFlowRecord.FLOW_LIGHT, MenstruationFlowRecord.FLOW_MEDIUM, MenstruationFlowRecord.FLOW_HEAVY) }.map { obs(Signals.CYCLE.key, it.time, null, it.zoneOffset, when (it.flow) { MenstruationFlowRecord.FLOW_LIGHT -> 2.0; MenstruationFlowRecord.FLOW_MEDIUM -> 3.0; else -> 4.0 }, "of 4", Resolution.SESSION, it) }
         }
-        return if (coarse && kind in listOf(Kind.STEPS, Kind.DISTANCE, Kind.ENERGY)) quarters(rows) else rows
+        return if (coarse && kind.summed) quarters(rows) else rows
     }
 
     /** Health Connect's own total for a stretch, which follows the app order set there. Shown beside Ebbflow's number, never used as it. */
     suspend fun ownStepTotal(from: Instant, to: Instant): Long? =
-        client.aggregate(AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), TimeRangeFilter.between(from, to)))[StepsRecord.COUNT_TOTAL]
+        if (runCatching { here() }.isFailure) null else client.aggregate(AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), TimeRangeFilter.between(from, to)))[StepsRecord.COUNT_TOTAL]
 
     private suspend fun <T : Record> pages(type: KClass<T>, range: TimeRangeFilter): List<T> {
         val records = mutableListOf<T>()
         var token: String? = null
         do {
+            here()
             val response = client.readRecords(ReadRecordsRequest(type, range, pageSize = PAGE, pageToken = token))
             records += response.records
             token = response.pageToken
         } while (token != null)
+        here()
         return records
     }
 
@@ -241,11 +269,14 @@ class HealthConnectSource(private val context: Context) {
         val o = short.firstOrNull() ?: return@flatMap long
         val at = o.atMs / QUARTER_MS * QUARTER_MS
         long + Observation.of(o.key, at, short.sumOf { it.value }, o.unit, o.res, SRC, o.zone, untilMs = at + QUARTER_MS, device = o.device, privacy = o.privacy,
-            algo = "hc-15min-sum/1", app = o.app, deviceKind = o.deviceKind)
+            algo = QUARTERS, app = o.app, deviceKind = o.deviceKind)
     }
 
     companion object {
         const val SRC = "import:healthconnect"
+        /** Kept for years back: a sum over a quarter of an hour, or an amount that was longer to begin with. */
+        fun quarter(o: Observation): Boolean = o.algo == QUARTERS || (o.untilMs ?: o.atMs) - o.atMs > QUARTER_MS
+        private const val QUARTERS = "hc-15min-sum/1"
         private const val ALGO = "hc-raw/1"
         private const val BUCKET_S = 900L
         private const val QUARTER_MS = 900_000L
@@ -309,6 +340,9 @@ class HealthConnectSource(private val context: Context) {
         val MORE: Set<String> = setOf(READ_FLOORS, READ_BREATH, READ_OXYGEN, READ_SKIN, READ_WATER, READ_FOOD, READ_MINDFUL)
         /** Each asked for alone, only once the person has turned that signal on. */
         val SENSITIVE: Map<String, String> = mapOf(Signals.WEIGHT.key to READ_WEIGHT, Signals.CYCLE.key to READ_CYCLE)
+
+        /** What the first question asks for, in the person's words. */
+        val NAMES: List<Pair<String, String>> = listOf(READ_SLEEP to "Sleep", READ_STEPS to "Steps", READ_HEART_RATE to "Heart rate", READ_RESTING_HEART_RATE to "Resting heart rate", READ_HRV to "Heart rate variability", READ_EXERCISE to "Workouts", READ_DISTANCE to "Distance", READ_ENERGY to "Energy")
 
         /** Asked for on their own, after the person has seen what the first permissions give. */
         const val IN_BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"

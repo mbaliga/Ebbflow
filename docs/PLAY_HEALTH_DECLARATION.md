@@ -30,7 +30,7 @@ category Play shows.
 
 The first eight are asked for together from Sources. The next seven are asked for as a second step. Weight
 and menstruation are each asked for alone, and only once the person has switched that measure on under
-Settings > Sensitive.
+Settings > Sensitive. While the switch is off they are not read, even if the permission is still there.
 
 Two more permissions, each asked for on its own from the Sources screen and never at first launch:
 

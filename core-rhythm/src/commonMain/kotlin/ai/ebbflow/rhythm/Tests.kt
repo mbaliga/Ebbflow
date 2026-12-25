@@ -29,7 +29,7 @@ data class SelfTest(
     val start: String,
     /** A letter a day: `1` with the change, `0` without. Drawn once, and kept. */
     val plan: String,
-    /** What the person said they did, by day number. Missing: they did not say. */
+    /** Whether the person did the change that day, by day number, also on days planned without it. Missing: they did not say. */
     val did: Map<Int, Boolean> = emptyMap(),
     /** Minutes after midnight for the day's reminder. */
     val remind: Int? = null,
@@ -59,13 +59,15 @@ data class TestResult(
     val kept: Int = 0, val answered: Int = 0,
     /** Every day of the test that has a result: its number, and the value. */
     val seen: Map<Int, Double> = emptyMap(),
+    /** For most of the pairs the person never said what they did: there is nothing to judge. */
+    val silent: Boolean = false,
 )
 
 object SelfTests {
     const val ALGO = "ebbflow-selftest/1"
     const val DAYS = 42
     val LENGTHS = listOf(28, 42, 56)
-    private const val MIN_PAIRS = 8
+    internal const val MIN_PAIRS = 8
     private const val FLIPS = 4000
 
     /** Pairs of neighbouring days, one with and one without, each pair in a random order. */
@@ -84,7 +86,7 @@ object SelfTests {
 
     /** Fewer usable days than this and the test cannot say anything. */
     fun result(test: SelfTest, table: DayTable, today: LocalDate): TestResult {
-        val kept = test.did.count { it.value }; val answered = test.did.size
+        val kept = test.did.count { (i, did) -> did == (test.plan.getOrNull(i) == '1') }; val answered = test.did.size
         if (test.stopped != null) return TestResult(test, Verdict.STOPPED, kept = kept, answered = answered)
         if (today <= test.last) return TestResult(test, Verdict.RUNNING, kept = kept, answered = answered)
         val days = table.comparable(test.result, test.last)
@@ -95,6 +97,12 @@ object SelfTests {
             if (test.plan[2 * p] == '1') a - b else b - a
         }
         if (differences.size < MIN_PAIRS) return TestResult(test, Verdict.TOO_FEW, pairs = differences.size, kept = kept, answered = answered, seen = seen)
+        // For most pairs nobody said what was done. The draw alone changes nothing, so there is no test to read.
+        val told = (0 until test.days / 2).count { p -> 2 * p in seen && 2 * p + 1 in seen && (2 * p in test.did || 2 * p + 1 in test.did) }
+        if (told * 2 < differences.size) return TestResult(test, Verdict.TOO_FEW, pairs = differences.size, kept = kept, answered = answered, seen = seen, silent = true)
+        // Most pairs were lived otherwise than drawn, and the person said so: then this was no test of the change.
+        val broken = (0 until test.days / 2).count { p -> 2 * p in seen && 2 * p + 1 in seen && listOf(2 * p, 2 * p + 1).any { i -> test.did[i]?.let { it != (test.plan[i] == '1') } == true } }
+        if (broken * 2 > differences.size) return TestResult(test, Verdict.TOO_FEW, pairs = differences.size, kept = kept, answered = answered, seen = seen)
         val flips = flips(differences.size, test.id)
         val p = chance(differences, 0.0, flips); val mean = differences.average()
         return TestResult(test, if (p < 0.05) Verdict.LIKELY else Verdict.NO_CLEAR, mean, edge(differences, mean, -1, flips), edge(differences, mean, 1, flips), p, differences.size, kept, answered, seen)
@@ -119,9 +127,13 @@ object SelfTests {
 
     /** One thing that can be tried, and the results it may touch. */
     @Serializable
-    data class Idea(val change: String, val from: String?, val results: List<String>, val lag: Int = 1)
+    data class Idea(val change: String, val from: String?, val results: List<String>)
 
-    /** Safe things to try, those the person has data on first. */
+    /** A night is filed under the day it ends on, so what a day does to it stands one day later. The same day's own readings stand on it. */
+    fun lag(result: String): Int = if (NIGHT.any(result::startsWith)) 1 else 0
+    private val NIGHT = listOf("sleep.", "hr.resting", "hrv.", "breath.rate", "spo2", "skin.temp", "phone.rest", "phone.first")
+
+    /** Safe things to try, those the person has data on first. Nothing about a signal that is off. */
     fun ideas(a: Analysis): List<Idea> {
         val night = listOf("sleep.minutes", "sleep.midpoint", "sleep.deep.minutes", "hr.resting", "hrv.rmssd", "hrv.sdnn")
         val day = listOf("mood", "energy.felt", "stress.felt", "phone.screen.minutes", "screen.minutes", "steps")
@@ -130,22 +142,33 @@ object SelfTests {
             Idea("No caffeine after ${Say.clock(14 * 60)}", "caffeine.mg", night),
             Idea("No alcohol", "alcohol.drinks", night),
             Idea("Evening walk", "steps", night),
-            Idea("Morning workout", "exercise.minutes", day + night, 0),
+            Idea("Morning workout", "exercise.minutes", day + night),
             Idea("Read before bed", "reading.minutes", night),
-            Idea("Ten quiet minutes", "mindful.minutes", day + night, 0),
-            Idea("Practise in the morning", "bocal.practice.minutes", day, 0),
-            Idea("Phone in another room", "phone.unlocks", day, 0),
-        ).map { it.copy(results = it.results.filter { r -> r in a.days.keys && a.days.days(r).size >= 14 }) }.filter { it.results.isNotEmpty() }
+            Idea("Ten quiet minutes", "mindful.minutes", day + night),
+            Idea("Practise in the morning", "bocal.practice.minutes", day),
+            Idea("Phone in another room", "phone.unlocks", day),
+        ).map { it.copy(results = it.results.filter { r -> r in a.days.keys && a.days.days(r).size >= 14 }) }.filter { it.results.isNotEmpty() && (it.from == null || !a.mine.off(it.from)) }
             .sortedByDescending { i -> i.from != null && i.from in a.days.keys }
     }
 
-    private val REFUSED = listOf("medic", "pill", "tablet", "dose", "drug", "insulin", "inhaler", "antidepress", "treatment", "therapy", "prescri", "supplement", "melatonin",
-        "fast", "skip breakfast", "skip lunch", "skip dinner", "skip meal", "no food", "not eat", "no eating", "eat less", "starv", "calorie", "purge", "no water",
-        "no sleep", "less sleep", "sleep less", "stay awake", "stay up", "all-nighter", "all nighter", "ill", "sick", "smoke", "drink alcohol", "get drunk")
+    /** Said about a tablet, these make it a medicine and not a screen. */
+    private val TAKEN = Regex(" (tablets|(take|taking|skip|skipping|stop|miss|half|halve|double|extra|another|one|two|my) (a |the |my |morning |evening |daily |water |heart |pain |sleeping )*tablet)")
+    private val REFUSED = Regex(" (medic|meds? |tablets |vitamin|birth control|contracept|hormone|statin|antibiotic|antihistamin|antipsychot|beta.?blocker|laxative|ozempic|semaglutide|wegovy|mounjaro|therapist|psychiatrist|painkiller|aspirin|paracetamol|acetaminophen|ibuprofen|naproxen|metformin|thyrox|levothyrox|sertraline|fluoxetine|citalopram|escitalopram|lexapro|zoloft|prozac|xanax|adderall|ritalin|lithium|warfarin|steroid|creatine|nicotine patch|[a-z]{3,}(pril|sartan|statin|prazole|azepam|oxetine|cillin|mycin|zepam|triptan|gliptin|glutide) |pills? |doses? |drugs? |insulin|inhaler|antidepress|treatment|therapy|prescri|supplement|melatonin|" +
+        "(no|skip|skipping|without|miss) (a |my |the )?(breakfast|lunch|dinner|supper|meal)|one meal|only water|water only|eat nothing|eating nothing|nothing to eat|no food|not eat|no eating|eat less|starv|calorie|kcal|fasted|juice only|only juice|juice cleanse|purg|no water|" +
+        "no sleep|less sleep|sleep less|stay awake|stay up|all-nighter|all nighter|[0-9]+ ?(h|hours|hrs) (of )?sleep|sleep (only )?(for )?[0-9]+ ?(h |hours|hrs)|[0-9]+ ?(h|hours|hrs) in bed|cold turkey|ill |sick |smoke|start smoking|drink alcohol|get drunk)")
+    private val QUIT = Regex(" (no|quit|stop|less|fewer|without) (smok|cigar)| smoke less | smoke nothing ")
+    /** Going without food, and not going at a good pace. By words, because not every platform's patterns can look behind. */
+    private fun fasting(t: String): Boolean { val w = t.trim().split(' '); return w.indices.any { i -> w[i] in FAST && w.getOrNull(i - 1) !in PACE_BEFORE && PACE_AFTER.none { w.getOrNull(i + 1).orEmpty().startsWith(it) } } }
+    private val FAST = setOf("fast", "fasts", "fasting")
+    private val PACE_BEFORE = setOf("walk", "walking", "run", "running", "cycle", "bike", "ride", "swim", "row", "go", "very", "too", "type", "work")
+    private val PACE_AFTER = listOf("walk", "run", "jog", "cycl", "ride", "pace", "swim", "row", "music", "interval", "typing")
 
     /** Medicine, treatment, illness, going without food, water or sleep: never offered, and not taken when typed. */
-    fun refuses(change: String): Boolean { val t = " " + change.lowercase() + " "; return !t.trim().startsWith("no smok") && !t.trim().startsWith("no cigar") &&
-        REFUSED.any { w -> t.contains(" $w") && !(w == "ill" && !t.contains(" ill ")) && !(w == "fast" && (t.contains("breakfast") || t.contains("faster"))) } }
+    fun refuses(change: String): Boolean {
+        val t = " " + change.lowercase().map { if (it.isLetterOrDigit() || it == '\'' || it == '-') it else ' ' }.joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ").replace("fast food", "takeaway").replace("fast-food", "takeaway") + " "
+        if (QUIT.containsMatchIn(t) && !TAKEN.containsMatchIn(t) && !REFUSED.containsMatchIn(t.replace("smok", "").replace("cold turkey", ""))) return false
+        return TAKEN.containsMatchIn(t) || REFUSED.containsMatchIn(t) || fasting(t)
+    }
 }
 
 /** The screen of a test. */
@@ -157,6 +180,8 @@ data class TestView(
     /** `Today: with` or `Today: without`, while it runs. */
     val today: Boolean?,
     val word: String, val effect: String?, val range: String?,
+    /** While it runs: when the result can be read. */
+    val ready: String?,
     val with: List<Dot>, val without: List<Dot>, val strip: Strip?, val kept: String?, val aloud: String,
 ) {
     companion object {
@@ -167,12 +192,12 @@ data class TestView(
             val n = (a.today.toEpochDay() - t.first.toEpochDay()).toInt()
             val word = when (r.verdict) {
                 Verdict.RUNNING -> if (n < 0) "Starts ${Say.day(t.first, a.today)}" else "Day ${minOf(n + 1, t.days)} of ${t.days}"
-                Verdict.LIKELY -> "Likely cause"; Verdict.NO_CLEAR -> "No clear effect"; Verdict.TOO_FEW -> "Too few readings"; Verdict.STOPPED -> "Stopped"
+                Verdict.LIKELY -> "Likely cause"; Verdict.NO_CLEAR -> "No clear effect"; Verdict.TOO_FEW -> if (r.silent) "Too few answers" else if (r.pairs >= SelfTests.MIN_PAIRS) "Not kept often enough" else if (t.result !in a.days.keys) "Its readings are hidden" else "Too few readings"; Verdict.STOPPED -> "Stopped"
             }
             val effect = r.effect?.let(::size); val range = if (r.low != null && r.high != null) "${size(r.low)} to ${size(r.high)}" else null
-            return TestView(t.id, t.change, a.labelOf(t.result), r.verdict, t.plan, t.did, n, t.days, if (r.verdict == Verdict.RUNNING) t.on(a.today) else null, word, effect, range,
+            return TestView(t.id, t.change, a.labelOf(t.result), r.verdict, t.plan, t.did, n, t.days, if (r.verdict == Verdict.RUNNING) t.on(a.today) else null, word, effect, range, if (r.verdict == Verdict.RUNNING) Say.day(t.last.plusDays(1), a.today) else null,
                 r.seen.filterKeys { t.plan[it] == '1' }.map { (i, v) -> Dot(t.first.plusDays(i + t.lag).toEpochDay(), v) }, r.seen.filterKeys { t.plan[it] == '0' }.map { (i, v) -> Dot(t.first.plusDays(i + t.lag).toEpochDay(), v) },
-                if (dots.isEmpty()) null else Strip.of(dots, null, false), if (r.answered == 0) null else "Kept ${r.kept} of ${r.answered}",
+                if (dots.isEmpty()) null else Strip.of(dots, null, false), if (r.silent) "You said what you did on ${r.answered} of ${t.days} days" else if (r.answered == 0) null else "Kept ${r.kept} of ${r.answered}",
                 listOfNotNull(t.change, a.labelOf(t.result), word, effect?.let { "$it, likely $range" }).joinToString(", "))
         }
     }

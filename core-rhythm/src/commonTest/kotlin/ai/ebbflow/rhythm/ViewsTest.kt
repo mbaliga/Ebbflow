@@ -39,7 +39,7 @@ class ViewsTest {
     @Test fun aPulseAtNoonIsComparedWithNoons() {
         fun beat(d: LocalDate, h: Int, v: Double) = Observation.of("hr", d.atMs(h, 0, zone), v, "bpm", Resolution.SAMPLE, "import:x", zone.id, untilMs = d.atMs(h, 15, zone), device = "W", app = "a", deviceKind = DeviceKind.WATCH)
         // Mornings are calm and evenings are not: at noon only the calm half of today is there.
-        val l = ledger(hour = 12).with((0..11).flatMap { w -> val d = monday.minusWeeks(w); (7..11).map { beat(d, it, 60.0 + w % 4 + if (w == 0) 2 else 0) } + if (w > 0) (15..20).map { beat(d, it, 95.0) } else emptyList() })
+        val l = ledger(hour = 12).with((0..11).flatMap { w -> val d = monday.minusWeeks(w); (5..11).map { beat(d, it, 60.0 + w % 4 + if (w == 0) 2 else 0) } + if (w > 0) (15..20).map { beat(d, it, 95.0) } else emptyList() })
         val row = l.analyse().views.today().rows.single { it.key == "hr" }
         assertEquals(Place.USUAL, row.place); assertTrue(row.strip.dots.all { it.v < 65 }); assertEquals(62.0, row.strip.at)
     }
@@ -100,7 +100,8 @@ class ViewsTest {
 
     @Test fun aYoungRecordIsComparedWithWhatItHas() {
         fun young(n: Int) = ledger(hour = 20).with((1..n).map { val d = monday.minusDays(it); Observation.of("steps", d.atMs(9, 0, zone), 5000.0 + it, "count", Resolution.SAMPLE, "import:x", zone.id, untilMs = d.atMs(9, 30, zone), device = "W", app = "a", deviceKind = DeviceKind.WATCH) }).analyse()
-        assertEquals("All days", young(5).views.today().let { it.choices[it.chosen].label }); assertEquals("Weekdays", young(10).views.today().let { it.choices[it.chosen].label })
+        assertEquals("All days", young(5).views.today().let { it.choices[it.chosen].label }); assertEquals("Weekdays", young(12).views.today().let { it.choices[it.chosen].label })
+        assertEquals("5 days recorded", young(5).views.today(monday.minusDays(1)).headline, "nothing is usual yet")
         val g = LifeGraph.of(young(10)); assertEquals(g.nodes.map { it.id }.toSet(), g.frames.last().alive.toSet(), "everything there is has its name")
     }
 
@@ -111,5 +112,14 @@ class ViewsTest {
         assertTrue(said.none { ':' in it.replace(Regex("\\d:\\d"), "") || '_' in it }, said.filter { ':' in it }.take(3).toString())
         val shown = a.views.main(); assertTrue("phone.screen.minutes" in shown && "screen.minutes" !in shown, "one line for one thing: $shown")
         assertEquals("next to Wednesdays", "next to " + Say.inline("Wednesdays")); assertEquals("weekdays", Say.inline("Weekdays"))
+    }
+
+    @Test fun aNewWatchIsNotUsualYet() {
+        // Months with one watch, three days with another, and never both: today's short night can't be held against anything.
+        val today = monday.plusDays(1); val now = today.atMs(20, 0, zone)
+        fun night(d: Int, watch: String, min: Double) = today.minusDays(d).let { day -> Observation.of("sleep.minutes", day.atMs(0, 0, zone), min, "min", Resolution.SESSION, "import:x", zone.id, untilMs = day.atMs(0, 0, zone) + (min * 60_000).toLong(), device = watch, app = "a", deviceKind = DeviceKind.WATCH) }
+        val l = Ledger(MemoryStore(), "t", { zone }, { kotlinx.datetime.Instant.fromEpochMilliseconds(now) })
+        l.add((4..90).map { night(it, "Old", 440.0 + it % 5 * 6) } + (0..3).map { night(it, "New", if (it == 0) 230.0 else 441.0) }); l.settleAll()
+        val t = l.analyse().views.today(); assertTrue("sual" !in t.headline, t.headline)
     }
 }

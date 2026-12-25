@@ -19,6 +19,14 @@ interface RecordStore {
     /** Every active reading of one source, withdrawn by the person. How many there were. */
     fun withdrawSource(src: String, atMs: Long): Int
 
+    /** Undoes [withdrawSource]: every reading of one source that the person withdrew stands again. How many there were. */
+    fun resumeSource(src: String): Int
+    /** Removes every reading of [keys] for good, and those signals from every kept Baseline. How many readings there were. */
+    fun drop(keys: Collection<String>): Int
+
+    /** On how many days there is anything of each of [keys], withdrawn or not: what [drop] would remove. */
+    fun daysOf(keys: Collection<String>): Map<String, Int>
+
     /** Every reading of whole days, withdrawn ones too, oldest first. */
     fun between(from: Long, until: Long): List<Observation>
     fun ofSource(src: String, from: Long, until: Long): List<Observation>
@@ -93,6 +101,12 @@ class MemoryStore : RecordStore {
     override fun replace(rows: List<Observation>) = rows.forEach { this.rows[it.id] = it }
     override fun withdraw(ids: List<String>, atMs: Long, by: String) = ids.forEach { id -> rows[id]?.let { rows[id] = it.copy(retractedAtMs = atMs, retractedBy = by) } }
     override fun withdrawSource(src: String, atMs: Long): Int = rows.values.filter { it.src == src && it.isActive }.also { l -> withdraw(l.map { it.id }, atMs, Reconcile.BY_PERSON) }.size
+    override fun resumeSource(src: String): Int = rows.values.filter { it.src == src && it.retractedBy == Reconcile.BY_PERSON }.onEach { rows[it.id] = it.copy(retractedAtMs = null, retractedBy = null) }.size
+    override fun daysOf(keys: Collection<String>) = rows.values.filter { it.key in keys }.groupBy { it.key }.mapValues { (_, l) -> l.map(::day).distinct().size }
+    override fun drop(keys: Collection<String>): Int {
+        files.values.toList().forEach { files[it.id] = it.without(keys) }
+        val gone = rows.values.filter { it.key in keys }; gone.forEach { rows.remove(it.id) }; return gone.size
+    }
     override fun between(from: Long, until: Long) = rows.values.filter { day(it) in from..until }.sortedBy { it.atMs }
     override fun ofSource(src: String, from: Long, until: Long) = rows.values.filter { it.src == src && day(it) in from..until }
     override fun withdrawnAmong(ids: List<String>) = ids.filter { rows[it]?.isActive == false }

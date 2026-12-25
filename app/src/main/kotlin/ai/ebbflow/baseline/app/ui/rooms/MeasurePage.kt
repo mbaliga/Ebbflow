@@ -44,20 +44,20 @@ fun MeasurePage(s: Scene, act: Acts, key: String, day: Long) {
     Page(m.row.label, act::back) {
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) { T(m.row.text, Type.number); m.row.tag?.let { T(it, Type.label, Modifier.padding(start = 16.dp, bottom = 10.dp)) } }
         Mid(listOfNotNull(Say.near(date, a.today), m.usual?.let { "usually $it" }).joinToString(", "), Type.label)
-        Words(choices.map { a.views.likeness.label(date, it) }, choices.indexOf(like).coerceAtLeast(0), { like = choices[it] }, Modifier.padding(top = 10.dp))
+        Words(choices.map { a.views.likeness.label(date, it) }, choices.indexOfFirst { a.views.likeness.label(date, it) == m.like }, { like = choices[it] }, Modifier.padding(top = 10.dp))
         StripPlot(m.row.strip, Modifier.padding(top = 4.dp).semantics { contentDescription = m.row.aloud }, tall = 44.dp)
 
         if (m.hours.any { it != null } || m.usualHours.any { it != null }) {
             Part("Hours", tip = "Solid is this day. Hatched is your usual.")
-            HoursPlot(m.hours, m.usualHours, Signals.kindOf(key).rollup != DailyRollup.SUM, "Hour by hour, busiest at ${Say.clock((m.hours.withIndex().maxByOrNull { it.value ?: 0f }?.index ?: 0) * 60)}")
+            HoursPlot(m.hours, m.usualHours, Signals.kindOf(key).rollup != DailyRollup.SUM, "Hour by hour" + if (m.hours.any { it != null } && Signals.kindOf(key).rollup == DailyRollup.SUM) ", busiest at ${Say.clock((m.hours.withIndex().maxByOrNull { it.value ?: 0f }?.index ?: 0) * 60)}" else "")
         }
         Words(listOf("Weekdays", "Months"), by, { by = it }, Modifier.padding(top = 24.dp))
         val y = m.year
-        if (by == 0) BoxColumns(y.week, y.lo, y.hi, y.aloud, at = m.row.strip.at.takeIf { m.row.strip.at == m.row.value }, atIn = date.dayOfWeek.isoDayNumber - 1) else BoxColumns(y.months, y.lo, y.hi, y.aloud)
+        if (by == 0) BoxColumns(y.week, y.lo, y.hi, y.weekAloud, at = m.row.strip.at.takeIf { m.row.strip.at == m.row.value }, atIn = date.dayOfWeek.isoDayNumber - 1) else BoxColumns(y.months, y.lo, y.hi, y.aloud)
 
         if (m.changes.isNotEmpty()) { Part("Changes"); m.changes.take(4).forEach { ChangeLine(it, act, named = false) } }
-        val links = remember(a) { a.linkViews.filter { (it.a == key || it.b == key) && it.explainedBy == null && it.say == null } }
-        if (links.isNotEmpty()) { Part("Links"); links.take(5).forEach { LinkLine(it, act) } }
+        val links = remember(a) { a.linkViews.filter { (it.a == key || it.b == key) && it.explainedBy == null && !it.aside } }
+        if (links.isNotEmpty()) { var every by remember(key) { mutableStateOf(false) }; Part("Links"); (if (every) links else links.take(5)).forEach { LinkLine(it, act) }; if (links.size > 5) Word(if (every) "Fewer" else "All ${links.size}", { every = !every }, Modifier.flush(), strong = false) }
 
         if (Resolver.settles(key)) {
             val told by produceState<ai.ebbflow.rhythm.DayLines?>(null, a, day) { value = act.lines(date, key) }
@@ -95,7 +95,7 @@ fun DeviceLanes(s: Scene, d: ai.ebbflow.rhythm.DayLines, key: String?) {
 /** What moved, from what to what, since when. A tap says why. */
 @Composable
 fun ChangeLine(e: ChangeMark, act: Acts, named: Boolean = true) =
-    Line(if (named) e.label else e.text, { act.go(Place.Days(e.from, e.until)) }, hint = (if (named) e.text + "   " else "") + e.dates, value = e.reason ?: "Why?", go = false)
+    Line(if (named) e.label else e.text, { act.go(Place.Days(e.from, e.until, e.mark)) }, hint = (if (named) e.text + "   " else "") + e.dates, value = e.reason ?: "Why?", go = false)
 
 @Composable
 fun LinkLine(l: ai.ebbflow.rhythm.LinkView, act: Acts) = Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, hint = listOfNotNull(l.word, l.effect?.let { "$it per ${l.per}" }).joinToString("   "), lead = { Sureness(minOf(l.step.ordinal, 4)) }, go = false)

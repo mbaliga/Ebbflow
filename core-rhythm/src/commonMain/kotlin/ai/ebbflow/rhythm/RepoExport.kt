@@ -29,8 +29,8 @@ class ZipSink(out: ByteSink) : RepoSink, AutoCloseable {
  * Ebbflow, and an Ebbflow export unzipped into an empty folder is a valid repo.
  *
  * - `manifest.json`
- * - `local/streams/<yyyy>/<yyyy-mm>-<src>/stream.md` + `data.jsonl`: every observation, retracted ones
- *   included (they carry `retracted`), one stream per source per month (stream/1, irregular, jsonl)
+ * - `local/streams/<yyyy>/<yyyy-mm>-<src>/stream.md` + `data.jsonl`: every observation that goes along,
+ *   in a locked backup retracted ones too (they carry `retracted`), one stream per source per month (stream/1, irregular, jsonl)
  * - `local/metrics/<key>.jsonl`: one line per day (metric/1, D-AU)
  * - `local/ebbflow/state.json`: names, choices and coverage, so an export can be restored ([RepoImport])
  * - `local/baseline/<id>.json`: every Baseline file, newest and superseded alike (baseline/1)
@@ -133,7 +133,8 @@ class RepoExport(
         }
     }
 
-    fun writeMetrics(sink: RepoSink, table: DayTable) {
+    /** [today] is not over yet, and says so. */
+    fun writeMetrics(sink: RepoSink, table: DayTable, today: LocalDate? = null) {
         for (key in table.keys.sorted()) {
             val unit = table.unit(key)
             val days = table.days(key)
@@ -146,6 +147,7 @@ class RepoExport(
                     put("v", v)
                     put("unit", unit)
                     put("res", "day")
+                    if (day == today) put("partial", true)
                     put("src", "ebbflow")
                     put("auth", "machine")
                     put("class", "private")

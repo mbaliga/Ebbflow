@@ -3,6 +3,7 @@ package ai.ebbflow.rhythm
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlin.math.abs
+import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -27,7 +28,7 @@ object Say {
         "ml" -> if (abs(v) >= 1000) "${oneDecimal(v / 1000)} L" else "${number(v)} ml"
         "fraction" -> "${(v * 100).roundToInt()}%"
         "%" -> "${v.roundToInt()}%"
-        "of 5", "of 4" -> oneDecimal(v)
+        "of 5", "of 4" -> (if (v == round(v)) Habits.scale(key).getOrNull(v.toInt() - Habits.lowest(key)) else null) ?: oneDecimal(v)
         "°C from usual" -> (if (v > 0.05) "+" else "") + oneDecimal(v) + "°"
         "kg" -> "${oneDecimal(v)} kg"
         ChangeDetector.DAYS_A_WEEK -> "${oneDecimal(v)} days a week"
@@ -36,8 +37,9 @@ object Say {
 
     /** A difference, with its sign: `+1,200`, `−18 min`. */
     fun size(key: String, v: Double, unit: String = Signals.kindOf(key).unit): String {
-        val sign = if (v < 0) "−" else "+"
-        return sign + if (unit == CLOCK) minutes(abs(v)) else value(key, abs(v), unit).removePrefix("+")
+        val much = if (unit == CLOCK) minutes(abs(v)) else if (unit.startsWith("of ")) oneDecimal(abs(v)) else value(key, abs(v), unit).removePrefix("+")
+        // Nothing has no direction.
+        return (if (much.none { it in '1'..'9' }) "" else if (v < 0) "−" else "+") + much
     }
 
     fun minutes(v: Double): String {
@@ -93,13 +95,18 @@ object Say {
     // Where a day stands.
 
     /** Null for a usual day: nothing is said about the usual. */
-    fun tag(place: Place, n: Int, timing: Boolean): String? = when (place) {
+    fun tag(place: Place, n: Int, timing: Boolean, body: Boolean = false): String? = when (place) {
+        Place.LOW, Place.HIGH -> if (body) (if (place == Place.HIGH) "Above usual" else "Below usual") else edge(place, timing)
         Place.LOWEST -> "${if (timing) "Earliest" else "Lowest"} of ${n + 1}"
-        Place.LOW -> if (timing) "Early" else "Low"
-        Place.HIGH -> if (timing) "Late" else "High"
         Place.HIGHEST -> "${if (timing) "Latest" else "Highest"} of ${n + 1}"
         Place.USUAL, Place.UNKNOWN -> null
     }
+
+    private fun edge(place: Place, timing: Boolean) = if (place == Place.HIGH) (if (timing) "Late" else "High") else if (timing) "Early" else "Low"
+
+    /** What a doctor also measures or asks about. It is only ever told against the person's own usual: `Low blood oxygen` would be a finding. */
+    fun isVital(key: String): Boolean = key in VITAL || key.startsWith("hr")
+    private val VITAL = setOf("breath.rate", "spo2", "skin.temp", "weight.kg", "mood", "stress.felt", "cycle.flow")
 
     /** Two or three words for a headline: `Short sleep`, `Few steps`. */
     fun unusual(key: String, label: String, high: Boolean): String = when (key) {
@@ -107,14 +114,15 @@ object Say {
         "sleep.midpoint" -> if (high) "Late night" else "Early night"
         "steps" -> if (high) "Many steps" else "Few steps"
         "exercise.minutes" -> if (high) "Big workout" else "Light workout"
+        "sleep.awake.minutes" -> if (high) "Restless night" else "Calm night"
         "phone.first" -> if (high) "Late first look" else "Early first look"
         "phone.last" -> if (high) "Phone late" else "Phone away early"
         "phone.unlocks" -> if (high) "Many unlocks" else "Few unlocks"
-        else -> (if (high) "High " else "Low ") + inline(label)
+        else -> if (isVital(key)) "$label ${if (high) "above" else "below"} usual" else (if (high) "High " else "Low ") + inline(label)
     }
 
     /** A label inside a line: `Resting heart rate` as `resting heart rate`, but `HRV` stays. */
-    fun inline(label: String): String = if ((label.length > 1 && label[1].isUpperCase()) || DayOfWeek.entries.any { label.startsWith(it.name, ignoreCase = true) }) label else label.replaceFirstChar(Char::lowercase)
+    fun inline(label: String): String = if ((label.length > 1 && label[1].isUpperCase()) || DayOfWeek.entries.any { label.startsWith(it.name, ignoreCase = true) }) label else if (label.startsWith("Do Not")) label else label.replaceFirstChar(Char::lowercase)
 
     // Devices and rules.
 
@@ -152,7 +160,7 @@ object Say {
     fun stepInfo(s: Step): String = when (s) {
         Step.E0 -> "Both are in your record."
         Step.E1 -> "They move together beyond weekday, slow drift and carry-over."
-        Step.E2 -> "Still there after training, travel, illness and the day before."
+        Step.E2 -> "Still there after the day before and the kinds of day you marked."
         Step.E3 -> "Improves the forecast on days it never saw."
         Step.E4 -> "A planned before and after. Not in this version."
         Step.E5 -> "You tested it, on days picked at random."

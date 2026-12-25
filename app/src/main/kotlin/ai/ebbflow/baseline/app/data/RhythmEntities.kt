@@ -115,6 +115,18 @@ interface RhythmDao {
     @Query("UPDATE observations SET retractedAtMs = :atMs, retractedBy = 'person' WHERE src = :src AND retractedAtMs IS NULL")
     fun retractSource(src: String, atMs: Long): Int
 
+    @Query("UPDATE observations SET retractedAtMs = NULL, retractedBy = NULL WHERE src = :src AND retractedBy = 'person'")
+    fun resumeSource(src: String): Int
+
+    @Query("SELECT `key` AS src, COUNT(DISTINCT day) AS n FROM observations WHERE `key` IN (:keys) GROUP BY `key`")
+    fun daysOf(keys: List<String>): List<SourceCountRow>
+
+    @Query("DELETE FROM observations WHERE `key` IN (:keys)")
+    fun drop(keys: List<String>): Int
+
+    @Query("SELECT COUNT(*) FROM observations WHERE `key` = :key AND src = :src AND day = :day AND retractedAtMs IS NULL")
+    fun countOn(key: String, src: String, day: Long): Int
+
     /** Every reading of whole days, withdrawn ones too. The record is never loaded at once: ask for a month at most. */
     @Query("SELECT * FROM observations WHERE day BETWEEN :from AND :until ORDER BY atMs")
     fun between(from: Long, until: Long): List<ObservationRow>
@@ -189,6 +201,9 @@ interface RhythmDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insertBaseline(row: BaselineRow)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun putBaseline(row: BaselineRow)
 
     @Query("SELECT * FROM baselines ORDER BY untilDate DESC, createdAtMs DESC")
     fun baselines(): List<BaselineRow>
