@@ -77,11 +77,40 @@ class HiddenTest {
         }
     }
 
+    /** Every way back: a day is zero only where some phone was asked about it, and always there. */
+    @Test fun aBackupKnowsNothingOfTheDaysAfterIt() {
+        val key = "alcohol.drinks"; val on = setOf(key); val beer = Habit("b", key, "Alcohol", HabitHow.AMOUNT, since = "2026-09-24")
+        fun water(d: Int) = listOf(of("water.ml", d, 8, 250.0))
+        fun zeros(p: Phone) = p.l.analyse().days.days(key).filterValues { it == 0.0 }.keys.map { (today.toEpochDay() - it.toEpochDay()).toInt() }.toSet()
+        fun debug100(l: Ledger) = zip(l, true) { it.replace("\"apart\"", "\"was\"") }
+        fun lived(until: Int) = Phone(90).apply { l.change { it.copy(open = on).adding(beer).adding(Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "2026-09-24")) }; live(until) { d -> water(d) + if (d > 60) listOf(of(key, d, 20, 1.0)) else emptyList() } }
+        // The last drink was sixty days ago. On a phone where it is off first, and then on.
+        val all = (1..60).toSet(); val file = zip(lived(0).l, true); val a = Phone(0); a.l.change { it.adding(Habit("x", "habit.x", "X", HabitHow.DONE, since = "2026-12-23")) }; a.l.restore(BytesIn(file)); assertTrue(a.l.mine.off(key)); a.l.change { it.copy(open = on) }; assertEquals(all, zeros(a))
+        // Off for the last forty days there, on here without the habit; with the habit; and as the last test build wrote it.
+        val p = lived(40); val early = zip(p.l, true); val kept = p.l.mine.habits; p.l.change { it.copy(open = emptySet()) }; p.live(20, ::water); val off = zip(p.l, true)
+        val hers = p.l.mine; p.l.mine = hers.copy(habits = kept); val old = debug100(p.l); p.l.mine = hers; p.l.change { it.copy(open = on) }; p.live(0, ::water); val late = zip(p.l, true)
+        assertEquals((41..60).toSet() + (1..20), zeros(p))
+        for (f in listOf(off, old)) for (mine in listOf(false, true)) { val q = Phone(0); q.l.change { m -> m.copy(open = on).let { if (mine) it.adding(beer.copy(id = "own", since = "2026-12-13")) else it } }; q.l.add((0..12).flatMap(::water)); q.l.settleChanged(); q.l.restore(BytesIn(f)); assertEquals(if (f === old) emptySet() else (41..60).toSet(), zeros(q).filter { it > 20 }.toSet(), "$mine: the last test build did not write down when it went off, so only up to the last drink") }
+        // An older backup, then a newer one, and the other way round.
+        for (order in listOf(listOf(early, late), listOf(late, early), listOf(early, off, late))) { val q = Phone(0); order.forEach { q.l.restore(BytesIn(it)) }; assertEquals((41..60).toSet() + (1..20), zeros(q)) }
+        // Ended and taken up again the same day, then off and on by mistake.
+        val e = lived(5); e.l.change { m -> m.copy(habits = m.habits.map { if (it.id == "b") it.copy(ended = today.minusDays(5).toString()) else it }) }; e.l.change { it.adding(beer.copy(since = today.minusDays(5).toString())) }
+        e.l.change { m -> m.copy(habits = m.habits.map { if (it.id == "b") it.copy(ended = today.minusDays(5).toString()) else it }) }; e.l.change { it.adding(beer.copy(since = today.minusDays(5).toString())) }
+        e.l.change { it.copy(open = emptySet()) }; e.l.change { it.copy(open = on) }; e.live(0, ::water); assertEquals(all, zeros(e))
+    }
+
+    @Test fun aFullPhoneStillOpens() {
+        val p = Phone(40).live(0, ::plain); p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null); val steps = p.l.analyse().days.days("steps")
+        p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null)
+        val full = object : RecordStore by p.l.store { override fun putText(name: String, text: String?) = throw IllegalStateException("full"); override fun settle(days: Collection<Long>, rows: List<Resolved>) = throw IllegalStateException("full"); override fun keepBaseline(file: BaselineFile) = throw IllegalStateException("full") }
+        assertEquals(steps, Ledger(full, "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(19, 0, zone)) }).analyse().days.days("steps"))
+    }
+
     @Test fun aPauseIsStillAPauseAfterAnOlderBackup() {
         val h = Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "2026-10-01"); val then = Mine(habits = listOf(h))
         val now = Mine(habits = listOf(h.copy(since = "2026-12-01", earlier = listOf("2026-10-01/2026-10-20"))))
-        assertEquals(listOf("2026-10-01/2026-10-20"), now.with(then).habits.single().earlier)
-        assertEquals(listOf("2026-10-01/2026-12-01"), Mine(habits = listOf(h.copy(since = "2026-12-01"))).with(then).habits.single().earlier)
+        assertEquals(listOf("2026-10-01/2026-10-20"), now.with(then, today, LocalDate(2026, 10, 10)).habits.single().earlier)
+        assertEquals(listOf("2026-10-01/2026-12-10"), Mine(habits = listOf(h.copy(since = "2026-12-20"))).with(then, today, LocalDate(2026, 12, 10)).habits.single().earlier)
     }
 
     @Test fun aJoinedSensitiveSignalDoesNotTravelInTheOthersNormal() {
