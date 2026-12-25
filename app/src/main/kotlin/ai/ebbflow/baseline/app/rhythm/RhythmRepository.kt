@@ -110,6 +110,8 @@ object SourceIds {
         id == USAGE -> listOf(UsageSource.SRC, UsageSource.SRC_DAILY, PhoneStates.SRC)
         id == PHONE -> listOf(PhoneStates.SRC_LOOKS)
         id == EEG -> listOf(EegSource.SRC)
+        // A source only another phone has, such as Apple Health in a backup from an iPhone.
+        id.startsWith("src:") -> listOf(id.removePrefix("src:"))
         id.startsWith("feed:") -> listOf(FeedSource.srcFor(id.removePrefix("feed:")))
         else -> emptyList()
     }
@@ -467,7 +469,9 @@ class RhythmRepository private constructor(private val context: Context) {
         check(!sampleMode) { "Leave samples first" }
         val summary = plain(open(), passphrase).use { l.restore(it.asByteSource(), off().flatMapTo(HashSet(), SourceIds::srcs)) }
         // A beta record names the app and not the device. Reading the last month again replaces those rows.
-        prefs.edit().apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_MARK + it.name) } }.putBoolean(K_STARTED, true).apply()
+        // What was stopped stays stopped, and can be read again under Sources like any other.
+        val halted = summary.stopped.map { SourceIds.idOf(it) ?: "src:$it" }
+        prefs.edit().apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_MARK + it.name) } }.putBoolean(K_STARTED, true).putStringSet(K_OFF, off() + halted).apply()
         l.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC)
         summary
     }

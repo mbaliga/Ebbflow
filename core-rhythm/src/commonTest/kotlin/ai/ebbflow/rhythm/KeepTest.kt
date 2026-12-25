@@ -75,5 +75,13 @@ class KeepTest {
         val fresh = ledger(); assertFailsWith<NotARecord> { fresh.restore(BytesIn(out.bytes())) }; assertEquals(null, fresh.store.span())
     }
 
+    @Test fun aSwitchMovesOnlyItself() {
+        val l = ledger(); l.add((1..20).map(::steps)); l.add((1..20).map(::app)); l.select("steps", false); l.select("steps", true); l.withdraw(listOf(hc))
+        val water = (1..20).map { Observation.of("water.ml", today.minusDays(it).atMs(9, 0, zone), 200.0, "ml", Resolution.SAMPLE, "import:x", zone.id) }; l.add(water); assertTrue("water.ml" in l.analyse().selected, "a signal that arrives later is followed")
+        l.select("app.minutes:com.secret", true); l.select("water.ml", false); l.resume(listOf(hc)); assertEquals(setOf("app.minutes:com.secret", "steps"), l.analyse().selected)
+        val moved = ledger(); moved.restore(BytesIn(zip(l))); assertEquals(l.analyse().selected, moved.analyse().selected)
+        val old = ledger(); old.add((1..20).map(::steps)); old.add(water); old.settleChanged(); old.chosen = setOf("steps"); assertEquals(setOf("steps"), old.analyse().selected); old.select("steps", false); assertTrue(old.analyse().selected.isEmpty(), "an older choice is kept as it was")
+    }
+
     @Test fun noAppMayReadAfterARestoreUntilAskedAgain() { val l = ledger(); l.change { it.copy(readers = setOf("x")) }; val f = ledger(); f.restore(BytesIn(zip(l))); assertTrue(f.mine.readers.isEmpty()) }
 }

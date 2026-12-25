@@ -160,6 +160,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { n(SourceIds.USAGE) == 0L }))
         add(SourceRow(SourceIds.PHONE, "Phone state", state(SourceIds.PHONE, repo.watchesPhone()), n(SourceIds.PHONE), "Sound, Do Not Disturb, theme".takeIf { n(SourceIds.PHONE) == 0L }))
         if (n(SourceIds.EEG) > 0 || SourceIds.EEG in s.off) add(SourceRow(SourceIds.EEG, "Headset minutes", state(SourceIds.EEG, true), n(SourceIds.EEG)))
+        s.off.filter { it.startsWith("src:") }.forEach { add(SourceRow(it, if (it.endsWith("healthkit")) "Apple Health" else it.substringAfterLast(':'), SourceRow.State.STOPPED, hint = "From your backup")) }
         s.feeds.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L)) }
     }
 
