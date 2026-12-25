@@ -195,25 +195,28 @@ class Ledger(
      * that was worked out with it, and is in no file others can read.
      */
     private var hid: Map<String, Long>
-        get() = store.text(HID).orEmpty().lines().filter { ' ' in it }.associate { it.substringAfter(' ') to it.substringBefore(' ').toLong() }
+        get() = store.text(HID).orEmpty().lines().filter { ' ' in it }.mapNotNull { l -> l.substringBefore(' ').toLongOrNull()?.let { l.substringAfter(' ') to it } }.toMap()
         set(value) = store.putText(HID, value.entries.sortedBy { it.key }.joinToString("\n") { "${it.value} ${it.key}" }.ifEmpty { null })
 
+    /** Now, and not before the last normal that was kept: a clock can have been ahead. */
+    private fun hidNow() = maxOf(now(), store.baselines().maxOfOrNull(::made) ?: 0L)
+
     /** Stops [srcs]: what they wrote is kept, hidden and out of every number, until [resume]. */
-    fun withdraw(srcs: List<String>): Int { owed(); val n = srcs.sumOf { store.withdrawSource(it, now()).also { n -> if (n > 0) hid += it to now() } }; settleAll(); return n }
+    fun withdraw(srcs: List<String>): Int { val n = store.together { owed(); srcs.sumOf { store.withdrawSource(it, now()).also { n -> if (n > 0) hid += it to hidNow() } } }; settleAll(); return n }
 
     /** Everything has to be settled again. Written down first, so that it is done also when the app is closed halfway. */
     private fun owed() = store.putText(ALGO, null)
 
     /** Reads [srcs] again: everything they wrote before they were stopped is back. */
-    fun resume(srcs: List<String>): Int { owed(); val n = srcs.filter { it != Mine.ME }.sumOf { store.resumeSource(it) }; hid -= srcs.toSet(); settleAll(); return n }
+    fun resume(srcs: List<String>): Int { val n = store.together { owed(); hid -= srcs.toSet(); srcs.filter { it != Mine.ME }.sumOf { store.resumeSource(it) } }; settleAll(); return n }
 
     /** Removes what is kept of a sensitive signal that is off, for good. */
-    fun dropKept(key: String): Int { val m = mine; if (!m.off(key)) return 0; m.into(listOf(key)).takeIf { it.isNotEmpty() }?.let(store::thinBaselines); hid = hid - key + (EVER to now()); return store.drop(listOf(key)) }
+    fun dropKept(key: String): Int { val m = mine; if (!m.off(key)) return 0; m.into(listOf(key)).takeIf { it.isNotEmpty() }?.let(store::thinBaselines); hid = hid - key + (EVER to hidNow()); return store.drop(listOf(key)) }
 
     /** Changes what the person made, in one step. Returns what was there, for an undo. */
     fun change(by: (Mine) -> Mine): Mine {
         apart(); val was = mine; val now = by(was)
-        val shut = Signals.SENSITIVE.filter { now.off(it) && !was.off(it) }; if (shut.isNotEmpty()) store.daysOf(shut).keys.takeIf { it.isNotEmpty() }?.let { k -> hid += k.associateWith { now() } }
+        val shut = Signals.SENSITIVE.filter { now.off(it) && !was.off(it) }; if (shut.isNotEmpty()) store.daysOf(shut).keys.takeIf { it.isNotEmpty() }?.let { k -> hid += k.associateWith { hidNow() } }
         val open = Signals.SENSITIVE.filterTo(HashSet()) { !now.off(it) }; if (hid.keys.any { it in open }) hid -= open
         mine = now; return was
     }
@@ -221,7 +224,10 @@ class Ledger(
     /** Once: builds before this one kept normals of a sensitive signal and another together, under the other's name. */
     private fun apart() {
         if (store.text(APART) != null) return
-        mine.mixed.takeIf { it.isNotEmpty() }?.let(store::thinBaselines); if (store.baselines().isNotEmpty()) hid += EVER to now()
+        val m = mine; val shut = Signals.SENSITIVE.filter(m::off); val held = m.into(Signals.SENSITIVE); val files = store.baselines()
+        // When it was hidden is not known. That something was, is.
+        if (files.isNotEmpty() && (held.isNotEmpty() || files.any { !it.whole } || store.daysOf(shut).isNotEmpty() || store.withdrawnSources().any { it != Mine.ME })) hid += EVER to hidNow()
+        if (held.isNotEmpty()) store.thinBaselines(held)
         store.putText(APART, "1")
     }
 
@@ -348,6 +354,7 @@ class Ledger(
         val recent = joined(hours(selected + mine.joins.filterValues { it in selected }.keys, today.minusWeeks(Perspective.WEEKS), today))
         val snapshot = if (selected.isEmpty()) null else engine.analyse(table, recent, selected, today, z, at, previous)
         var baselines = history
+        // What a sensitive signal that is on is joined into is not kept: it would outlive the switch.
         val own = snapshot?.baseline?.without(mine.mixed)
         if (keep && own != null && own.signals.isNotEmpty() && engine.needsNewBaseline(previous, own.signals.map { it.key }, today)) {
             // A phone that is full must still open: the normal is worked out again next time.
@@ -416,7 +423,7 @@ class Ledger(
             }
         }
         // Today's own normal is worked out from what counts now. One from before something was hidden is not: it stays here.
-        val fresh = a.snapshot?.baseline?.takeIf { !locked && it.signals.isNotEmpty() }; val since = if (locked) null else hid.values.maxOrNull()
+        val fresh = a.snapshot?.baseline?.without(m.mixed)?.takeIf { !locked && it.signals.isNotEmpty() }; val since = if (locked) null else hid.values.maxOrNull()
         val normals = a.baselines.filter { f -> f.id != fresh?.id && (since == null || made(f) > since) }.map { f -> f.without(f.signals.map { it.key }.filter { m.off(it) || gone(it) }) } + listOfNotNull(fresh)
         val ids = normals.mapTo(HashSet()) { it.id }
         repo.writeMetrics(sink, a.days, a.today)
@@ -437,7 +444,7 @@ class Ledger(
     fun restore(file: ByteSource, stopped: Set<String> = emptySet()): RepoImport.Summary {
         var state: EbbflowState? = null; val own = store.text(MINE) != null
         val had = keys().toHashSet(); val yes = chosen; val no = unchosen ?: yes?.let { y -> had.filterTo(HashSet()) { byItself(it) && it !in y } }
-        val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>(); val normals = ArrayList<BaselineFile>(); apart()
+        val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>(); val normals = ArrayList<BaselineFile>(); var shy = false; apart()
         val summary = store.together {
             owed()
             val latest = HashMap<String, Long>()
@@ -459,6 +466,7 @@ class Ledger(
             }
             val s = RepoImport().read(file, object : RepoImport.Keeper {
                 override fun readings(rows: List<Observation>) {
+                    shy = shy || rows.any { it.key in Signals.SENSITIVE || it.retractedBy == Reconcile.BY_PERSON && it.src != Mine.ME }
                     val m = if (own) mine else state?.mine
                     // Whether a sensitive signal is on may only be told later in the file.
                     if (m != null) keep(rows, m) else { val (later, now) = rows.partition { it.key in Signals.SENSITIVE }; wait += later; keep(now, Mine()) }
@@ -468,12 +476,12 @@ class Ledger(
             })
             keep(wait, if (own) mine else state?.mine ?: Mine())
             // Earlier builds kept normals of a sensitive signal and another together.
-            val on = if (own) mine else state?.mine ?: Mine(); val both = state?.takeIf { !it.apart }?.mine?.mixed.orEmpty()
+            val on = if (own) mine else state?.mine ?: Mine(); val both = state?.takeIf { !it.apart }?.mine?.into(Signals.SENSITIVE).orEmpty()
             val made = store.baselines().mapTo(HashSet()) { it.at }
             normals.filter { it.at !in made }.forEach { f -> f.without(Signals.SENSITIVE.filter(on::off) + both).takeIf { it.signals.isNotEmpty() }?.let(store::keepBaseline) }
             // What was hidden where the file was made, and what is hidden here, was in them.
-            val then = state?.hid.orEmpty(); val shut = normals.flatMapTo(HashSet()) { f -> f.signals.map { it.key }.filter(on::off) } + latest.keys.filter { it in stopped }
-            hid = (hid.keys + then.keys).associateWith { maxOf(hid[it] ?: 0L, then[it] ?: 0L) } + shut.associateWith { now() } + (if (normals.isNotEmpty() && state?.apart != true) mapOf(EVER to now()) else emptyMap())
+            val then = state?.hid.orEmpty().filterKeys { '\n' !in it }.mapValues { minOf(it.value, now()) }; val shut = normals.flatMapTo(HashSet()) { f -> f.signals.map { it.key }.filter(on::off) } + latest.keys.filter { it in stopped }
+            hid = (hid.keys + then.keys).associateWith { maxOf(hid[it] ?: 0L, then[it] ?: 0L) } + shut.associateWith { hidNow() } + (if (normals.isNotEmpty() && state?.apart != true && (shy || both.isNotEmpty() || normals.any { !it.whole })) mapOf(EVER to hidNow()) else emptyMap())
             state?.let { took ->
                 val here = store.labels().keys
                 store.putLabels(took.labels.filterKeys { it !in here })
@@ -487,6 +495,8 @@ class Ledger(
                 // Which apps may read is asked on every phone anew.
                 took.mine?.let { mine = if (own) mine.with(it) else it.copy(readers = emptySet()) }
             }
+            // What is read here, or on here, hides nothing.
+            val still = store.withdrawnSources().toHashSet() + Signals.SENSITIVE.filter(mine::off) + EVER; if (hid.keys.any { it !in still }) hid = hid.filterKeys { it in still }
             latest.forEach { (src, at) -> if (at >= (store.text(HELD + src)?.toLongOrNull() ?: Long.MIN_VALUE)) store.putText(HELD + src, "${at + 1}") }
             // A backup knows its day up to its last reading. The rest of it is for this phone to read.
             (latest + listOfNotNull(latest.values.maxOrNull()?.let { Resolver.SRC to it })).forEach { (src, at) -> readTo(src, at) }

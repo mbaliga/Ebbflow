@@ -47,6 +47,9 @@ data class BaselineFile(
     /** The same normal without some of its signals. It has another id, because the first was made from all of them and could be worked back. */
     fun without(keys: Collection<String>): BaselineFile = if (signals.none { it.key in keys }) this else signals.filterNot { it.key in keys }.let { copy(signals = it, id = idFor(window.until, it), supersedes = null) }
 
+    /** Whether the id was made from these signals, and not from more that have been taken out since. */
+    internal val whole: Boolean get() = id == idFor(window.until, signals)
+
     fun toJson(): String = JSON.encodeToString(serializer(), this)
 
     @Serializable
