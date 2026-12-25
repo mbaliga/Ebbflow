@@ -49,7 +49,8 @@ read. What is already here is hidden: it leaves your rhythm, normal, graph and e
 switch it on again, with the days between read as well. A locked backup keeps a stopped source's readings, and what you wrote down yourself for
 something that is off; never what a source said about it. Settings > Sensitive can delete what it kept, for good. A reading that you clear yourself, or that
 is deleted in Health Connect, counts nowhere any more. For readings older than a month Ebbflow can only see a deletion
-if you allowed it to read that far back, and it looks once a week; what came out of a backup stays. What no longer counts stays in the phone's database, and in a
+if you allowed it to read that far back, and it looks once a week. If Health Connect
+clears out everything before a date, your past stays here, and so does what came out of a backup. What no longer counts stays in the phone's database, and in a
 locked backup, marked as taken back. Settings > Delete everything wipes the phone's copy at once. So does
 uninstalling. Access can also be removed in Health Connect, in Usage Access and in each app's permissions.
 

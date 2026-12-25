@@ -139,6 +139,9 @@ class HealthConnectSource(private val context: Context) {
         }
     }
 
+    /** When the oldest record of a kind begins that Health Connect still holds. */
+    suspend fun earliest(kind: Kind): Instant? = client.readRecords(ReadRecordsRequest(kind.type, TimeRangeFilter.before(Instant.now()), ascendingOrder = true, pageSize = 1)).records.firstOrNull()?.let(::start)
+
     private fun start(r: Record): Instant = when (r) {
         is StepsRecord -> r.startTime
         is DistanceRecord -> r.startTime

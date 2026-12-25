@@ -122,7 +122,7 @@ object Say {
     }
 
     /** A label inside a line: `Resting heart rate` as `resting heart rate`, but `HRV` stays. */
-    fun inline(label: String): String = if ((label.length > 1 && label[1].isUpperCase()) || DayOfWeek.entries.any { label.startsWith(it.name, ignoreCase = true) }) label else label.replaceFirstChar(Char::lowercase)
+    fun inline(label: String): String = if ((label.length > 1 && label[1].isUpperCase()) || DayOfWeek.entries.any { label.startsWith(it.name, ignoreCase = true) }) label else if (label.startsWith("Do Not")) label else label.replaceFirstChar(Char::lowercase)
 
     // Devices and rules.
 

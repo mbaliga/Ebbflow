@@ -148,9 +148,10 @@ object SelfTests {
 
     /** Said about a tablet, these make it a medicine and not a screen. */
     private val TAKEN = Regex(" (tablets|(take|taking|skip|skipping|stop|miss|half|halve|double|extra|another|one|two|my) (a |the |my |morning |evening |daily |water |heart |pain |sleeping )*tablet)")
-    private val REFUSED = Regex(" (medic|pills? |doses? |drugs? |insulin|inhaler|antidepress|treatment|therapy|prescri|supplement|melatonin|" +
-        "skip breakfast|skip lunch|skip dinner|skip meal|no food|not eat|no eating|eat less|starv|calorie|purg|no water|" +
-        "no sleep|less sleep|sleep less|stay awake|stay up|all-nighter|all nighter|ill |sick |smoke|drink alcohol|get drunk)")
+    private val REFUSED = Regex(" (medic|meds? |tablets |vitamin|birth control|contracept|hormone|statin|antibiotic|painkiller|aspirin|paracetamol|acetaminophen|ibuprofen|naproxen|metformin|thyrox|levothyrox|sertraline|fluoxetine|citalopram|escitalopram|lexapro|zoloft|prozac|xanax|adderall|ritalin|lithium|warfarin|steroid|creatine|nicotine patch|[a-z]{3,}(pril|sartan|statin|prazole|azepam|oxetine|cillin|mycin|zepam|triptan|gliptin|glutide) |pills? |doses? |drugs? |insulin|inhaler|antidepress|treatment|therapy|prescri|supplement|melatonin|" +
+        "(no|skip|skipping|without|miss) (a |my |the )?(breakfast|lunch|dinner|supper|meal)|one meal|only water|water only|eat nothing|eating nothing|nothing to eat|no food|not eat|no eating|eat less|starv|calorie|purg|no water|" +
+        "no sleep|less sleep|sleep less|stay awake|stay up|all-nighter|all nighter|[0-9]+ ?(h|hours|hrs) (of )?sleep|sleep (only )?(for )?[0-9]+ ?(h |hours|hrs)|cold turkey|ill |sick |smoke|start smoking|drink alcohol|get drunk)")
+    private val QUIT = Regex(" (no|quit|stop|less|fewer|without) (smok|cigar)| smoke less | smoke nothing ")
     /** Going without food, and not going at a good pace. By words, because not every platform's patterns can look behind. */
     private fun fasting(t: String): Boolean { val w = t.trim().split(' '); return w.indices.any { i -> w[i] in FAST && w.getOrNull(i - 1) !in PACE_BEFORE && PACE_AFTER.none { w.getOrNull(i + 1).orEmpty().startsWith(it) } } }
     private val FAST = setOf("fast", "fasts", "fasting")
@@ -160,7 +161,7 @@ object SelfTests {
     /** Medicine, treatment, illness, going without food, water or sleep: never offered, and not taken when typed. */
     fun refuses(change: String): Boolean {
         val t = " " + change.lowercase().map { if (it.isLetterOrDigit() || it == '\'' || it == '-') it else ' ' }.joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ").replace("fast food", "takeaway").replace("fast-food", "takeaway") + " "
-        if (t.startsWith(" no smok") || t.startsWith(" no cigar")) return false
+        if (QUIT.containsMatchIn(t) && !TAKEN.containsMatchIn(t) && !REFUSED.containsMatchIn(t.replace("smok", "").replace("cold turkey", ""))) return false
         return TAKEN.containsMatchIn(t) || REFUSED.containsMatchIn(t) || fasting(t)
     }
 }

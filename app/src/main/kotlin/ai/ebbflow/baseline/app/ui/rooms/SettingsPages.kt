@@ -86,7 +86,7 @@ fun SourcesPage(s: Scene, act: Acts) {
             kinds.forEachIndexed { i, k -> Order(Say.kind(k), s.devices.filter { s.kindOf(it) == k }.joinToString("  ") { s.nameOf(it) + if (it == rules.main) " (main)" else "" }.ifEmpty { null }, i > 0, i < kinds.lastIndex, { up -> act.rules(rules.copy(order = swap(rules.order, k, kinds[if (up) i - 1 else i + 1]))) }) }
             s.devices.groupBy(s.kindOf).values.filter { it.size > 1 }.forEach { same -> Mid("Main ${Say.kind(s.kindOf(same[0])).lowercase()}", Type.label, Modifier.padding(top = 12.dp)); Words(same.map(s.nameOf), same.indexOf(rules.main), { act.rules(rules.copy(main = same[it])) }) }
             Switch(rules.workoutLeads, "Workout watch leads", { act.rules(rules.copy(workoutLeads = it)) }, tip = "During a workout, the watch it was started on comes first.")
-            val many = remember(a) { a.resolved.filter { (k, d) -> k in a.selected && d.values.flatMap { r -> r.parts.map { it.device } + r.others.map { it.device } }.distinct().size > 1 }.keys.sortedBy { a.labelOf(it) } }
+            val many = remember(a) { a.resolved.filter { (k, d) -> k in a.selected && d.values.flatMap { r -> r.parts.map { it.device } + r.others.map { it.device } }.distinct().size > 1 || (!rules.isDefaultFor(k) && k in a.selected) }.keys.plus(rules.measures.keys.filter { !rules.isDefaultFor(it) && Resolver.settles(it) && it !in a.resolved }).sortedBy { a.labelOf(it) } }
             if (many.isNotEmpty()) { Part("By measure"); many.forEach { k -> Line(a.labelOf(k), { act.go(Place.Rule(k)) }, value = if (rules.isDefaultFor(k)) "Same order" else "Your own") } }
             if (rules != SourceRules()) Word("Put all back", { act.rules(SourceRules()) }, Modifier.padding(top = 10.dp).flush(), strong = false)
         }
@@ -105,7 +105,7 @@ private fun Order(name: String, hint: String?, up: Boolean, down: Boolean, move:
 @Composable
 fun RulePage(s: Scene, act: Acts, key: String) {
     val a = s.a ?: return; val group = Resolver.groupKey(key); val old = a.rules.measure(key)
-    val devices = remember(a) { a.resolved[key].orEmpty().values.flatMap { r -> r.parts.map { it.device } + r.others.map { it.device } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
+    val devices = remember(a) { a.resolved[key].orEmpty().values.flatMap { r -> r.parts.map { it.device } + r.others.map { it.device } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.let { l -> l + old.leftOut.filter { it !in l } } }
     var first by remember { mutableStateOf(old.first.filter { it in devices } + devices.filter { it !in old.first }.sortedBy { a.rules.order.indexOf(s.kindOf(it)) }) }
     var out by remember { mutableStateOf(old.leftOut) }; var overlap by remember { mutableStateOf(old.overlap) }; var touched by remember { mutableStateOf(false) }
     val rule = a.rules.copy(measures = a.rules.measures + (group to old.copy(first = first, overlap = overlap, leftOut = out)))

@@ -170,7 +170,7 @@ class GraphBuilder(
         }
         if (phone(a) && phone(b)) return true
         // Two counts from one app (minutes and sessions of the same listening) move together by construction.
-        val app = { k: String -> k.substringBefore('.').takeIf { it in PRODUCERS || Signals.isDeclared(k) } }
+        val app = { k: String -> k.substringBefore('.').takeIf { it in PRODUCERS || (Signals.isDeclared(k) && !k.startsWith(Habits.PREFIX)) } }
         if (app(a) != null && app(a) == app(b)) return true
         return false
     }

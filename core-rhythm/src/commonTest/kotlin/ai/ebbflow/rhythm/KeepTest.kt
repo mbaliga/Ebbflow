@@ -153,7 +153,7 @@ class KeepTest {
     @Test fun aPhoneThatWasNotReadSinceNineSaysNothingOfTheAfternoon() {
         fun walk(back: Int, hour: Int, n: Double) = Observation.of("steps", today.minusDays(back).atMs(hour, 10, zone), n, "count", Resolution.SAMPLE, hc, zone.id)
         val store = MemoryStore(); fun at(h: Int) = Ledger(store, "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(h, 5, zone)) })
-        at(9).apply { add((1..60).flatMap { d -> listOf(walk(d, 8, 1000.0 + d % 7 * 10), walk(d, 12, 4000.0 + d % 5 * 20)) } + walk(0, 8, 1028.0)); readUntil(hc, today.atMs(9, 0, zone), body = true); settleChanged() }
+        at(9).apply { add((1..60).flatMap { d -> listOf(walk(d, 8, 1000.0 + d % 7 * 10), walk(d, 12, 4000.0 + d % 5 * 20)) } + walk(0, 8, 1028.0) + walk(0, 19, 20.0)); readUntil(hc, today.atMs(9, 0, zone), body = true); settleChanged() }
         listOf(9, 13, 20).forEach { h -> assertFalse(at(h).analyse().views.today().headline.contains("Few"), "at $h") }
         at(20).readUntil(hc, today.atMs(20, 0, zone), body = true); assertTrue(at(20).analyse().views.today().headline.contains("Few"))
     }
@@ -190,5 +190,13 @@ class KeepTest {
     @Test fun nothingSensitiveStandsOutside() {
         val l = ledger(); l.change { it.copy(open = setOf("mood")) }; l.add((0..60).map { Observation.of("mood", today.minusDays(it).atMs(9, 0, zone), if (it == 0) 1.0 else 4.0 + it % 2, "of 5", Resolution.SESSION, Mine.ME, zone.id) } + (0..60).map(::steps)); l.settleChanged()
         val t = l.analyse().views.today(); assertTrue(t.headline.contains("Mood"), t.headline); assertFalse(t.outside.contains("Mood", true), t.outside)
+    }
+
+    @Test fun aWatchThatIsOffSaysNothingOfTheAfternoon() {
+        fun beat(back: Int, hour: Int) = Observation.of("hr", today.minusDays(back).atMs(hour, 10, zone), (if (hour < 11) 60.0 else 80.0) + back % 3, "bpm", Resolution.SAMPLE, hc, zone.id, app = "a", device = "Pixel Watch", deviceKind = DeviceKind.WATCH)
+        fun walk(back: Int, hour: Int, n: Double) = Observation.of("steps", today.minusDays(back).atMs(hour, 10, zone), n + back % 4 * 10, "count", Resolution.SAMPLE, hc, zone.id, app = "a", device = "Pixel Watch", deviceKind = DeviceKind.WATCH)
+        val l = ledger(hour = 17); l.add((2..60).flatMap { d -> (0..22).map { beat(d, it) } + walk(d, 8, 2000.0) + walk(d, 14, 5000.0) } + (0..10).map { beat(1, it) } + walk(1, 8, 7000.0) + (0..9).map { beat(0, it) } + walk(0, 8, 2010.0)); l.readUntil(hc, today.atMs(17, 0, zone), body = true); l.settleChanged()
+        val v = l.analyse().views; val t = v.today(); assertFalse(t.headline.contains("below") || t.headline.contains("Few"), t.headline)
+        val y = v.today(today.minusDays(1)); assertFalse(y.headline.contains("Heart"), y.headline)
     }
 }

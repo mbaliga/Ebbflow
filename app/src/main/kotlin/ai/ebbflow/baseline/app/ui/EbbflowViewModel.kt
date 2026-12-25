@@ -62,7 +62,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     private var opened = false
     // Above init, which already uses it.
     /** A full phone must not close the app: what is there can still be read and exported. */
-    private val full = CoroutineExceptionHandler { _, e -> if (generateSequence(e) { it.cause }.any { it is SQLiteFullException || it is java.io.IOException }) say("This phone is full. Not saved.") else throw e }
+    private val full = CoroutineExceptionHandler { _, e -> if (isFull(e) || generateSequence(e) { it.cause }.any { it is java.io.IOException }) say("This phone is full. Not saved.") else throw e }
 
     init { run { repo.redraw(); opened = true; repo.sync() } }
 
@@ -80,6 +80,8 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     fun catchUp() = run { if (opened) repo.catchUp(); turn.value++ }
     fun sync() = run { repo.sync(); turn.value++ }
     fun samples(on: Boolean) = run { told.value = null; if (on) repo.enterSample() else { repo.leaveSample(); repo.sync() }; home() }
+
+    fun leaveSamplesFor(then: () -> Unit) = run { told.value = null; repo.leaveSample(); then(); repo.sync() }
 
     fun change(say: String?, by: (Mine) -> Mine) = run { val was = repo.change(by); if (say != null) say(say) { repo.change { was } } }
     fun log(h: Habit, day: LocalDate, value: Double?) = run {
@@ -133,10 +135,12 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun look() = run {
         val (uri, pass) = picked ?: return@run; incoming.value = Incoming.Working
+        val was = picked
         runCatching { repo.check({ open(uri) }, pass) }.onSuccess { s ->
+            if (picked !== was) return@run // They went back, or chose another file.
             val zone = TimeZone.currentSystemDefault(); fun day(ms: Long) = localTime(ms, zone).date
             incoming.value = Incoming.Found(s.readings, s.firstMs?.let { f -> s.lastMs?.let { l -> Say.days(day(f), day(l), day(System.currentTimeMillis())) } } ?: "", s.baselines)
-        }.onFailure(::trouble)
+        }.onFailure { if (picked === was) trouble(it) }
     }
 
     fun restoreGo() = run {
@@ -144,9 +148,11 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { repo.restore({ open(uri) }, pass) }.onSuccess { r -> restoreCancel(); home(); say(if (r.leftOut.isEmpty()) "Restored" else "Restored without ${r.leftOut.keys.joinToString(", ") { Signals.kindOf(it).label.lowercase() }}, off here"); repo.sync() }.onFailure(::trouble)
     }
 
+    private fun isFull(e: Throwable) = generateSequence(e) { it.cause }.any { it is SQLiteFullException || it.message.orEmpty().contains("ENOSPC") }
+
     private fun trouble(e: Throwable) {
         incoming.value = when (e) { is RhythmRepository.Locked -> Incoming.Locked(false); is Age.WrongPassphrase -> Incoming.Locked(true); else -> null }
-        if (incoming.value == null) { picked = null; say(if (e is NotARecord || e is Age.Damaged) e.message ?: "Couldn't read it" else "Couldn't read it") }
+        if (incoming.value == null) { picked = null; say(if (e is NotARecord || e is Age.Damaged) e.message ?: "Couldn't read it" else if (isFull(e)) "This phone is full. Not restored." else "Couldn't read it") }
     }
 
     fun deleteAll() = run { told.value = null; repo.deleteEverything(); turn.value++; home() }
