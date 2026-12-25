@@ -156,6 +156,11 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
         change("DELETE FROM labels WHERE key = ?", (was - left)) { setString(1, it) }
         was - left
     }
+    override fun withdrawnSources() = takenOut().keys.toList()
+    /** An older file can end in the middle of a stretch: a count that is less than what is here already takes nothing back. */
+    fun grown(rows: List<Observation>): List<Observation> { val last = latestAt(rows.first().src) ?: return rows; val until = rows.maxOf { it.atMs }; if (until >= last) return rows
+        val end = rows.filter { it.untilMs != null && it.atMs >= until - 3_600_000 }; val here = end.chunked(500).flatMap { l -> all("SELECT id, value FROM obs WHERE id IN (${marks(l.size)})", *l.map { it.id }.toTypedArray()) { getString(1) to getDouble(2) } }.toMap()
+        return rows.filter { r -> here[r.id].let { it == null || r.value >= it } } }
     /** The names of devices that have no reading here any more go. Which ones. */
     fun unlabel(): Set<String> { val here = refs("").map { it.deviceId }.toSet(); return labels().keys.filterTo(HashSet()) { it.startsWith("device:") && it !in here }.also { gone -> change("DELETE FROM labels WHERE key = ?", gone) { setString(1, it) } } }
     /** Which of [keys] have readings here: those that count, or any that a source brought, taken out or not. */

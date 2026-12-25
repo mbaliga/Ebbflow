@@ -7,7 +7,6 @@ import ai.ebbflow.rhythm.DayNames
 import ai.ebbflow.rhythm.DeviceKind
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
-import ai.ebbflow.rhythm.EbbflowState
 import ai.ebbflow.rhythm.Habits
 import ai.ebbflow.rhythm.Ledger
 import ai.ebbflow.rhythm.LinkWord
@@ -214,15 +213,10 @@ class Core(
         if (key !in Signals.SENSITIVE) return
         back = null
         if (on == key in ledger.mine.open) return
-        if (on) { ledger.change { it.opened(key).copy(open = it.open + key) }; return }
+        if (on) { ledger.change { it.copy(open = it.open + key) }; return }
         // Off: hidden and out of every number and every open file. What is here stays, and is back when it is on again.
-        ledger.change { it.closed(key).copy(open = it.open - key) }; File(cache, "out").deleteRecursively()
+        ledger.change { it.copy(open = it.open - key) }; File(cache, "out").deleteRecursively()
     }
-    /** The days a signal is off are no days without: its habits' stretch ends when it goes off, and goes on from the day it is on again. */
-    private fun Mine.closed(key: String, on: LocalDate = ledger.today(), only: (Habit) -> Boolean = { true }): Mine { val day = on.toString()
-        return copy(habits = habits.map { h -> if (h.key != key || !h.active || h.since >= day || !only(h)) h else h.copy(since = day, earlier = h.earlier + "${h.since}/$day") }) }
-    private fun Mine.opened(key: String): Mine { val today = ledger.today().toString()
-        return copy(habits = habits.map { h -> if (h.key != key || !h.active || h.since >= today) h else h.copy(since = today) }) }
     /** Devices that are gone are in no name and no rule. */
     private fun unnamed(gone: Set<String>) { if (gone.isNotEmpty()) { ledger.change { it.copy(names = it.names - gone) }; ledger.rules = ledger.rules.let { r -> r.only(r.named() - gone) { false } } } }
     /** What is kept of a sensitive signal that is off goes for good, with the habits, tests and words about it. */
@@ -283,7 +277,7 @@ class Core(
         // One that was stopped goes on where it was, instead of a second one beside it.
         fun kept() = a.maybe("id")?.let { id -> ledger.mine.habits.firstOrNull { it.id == id } } ?: ledger.mine.habits.firstOrNull { (!it.active || ledger.mine.off(it.key)) && (it.key == a.maybe("key") ||
             // By its name only what counts the same way: a word typed in never turns a sensitive signal on.
-            (a.maybe("key") == null && it.key.startsWith(Habits.PREFIX) && (a.maybe("how") ?: it.how.name).equals(it.how.name, ignoreCase = true) && (ledger.mine.names[it.key] ?: it.label).equals(label, ignoreCase = true))) }
+            (a.maybe("key") == null && it.key.startsWith(Habits.PREFIX) && (a.maybe("how") ?: it.how.name).equals(it.how.name, ignoreCase = true) && ledger.mine.called(it).equals(label, ignoreCase = true))) }
         var old = kept()
         val how = a.maybe("how")?.let { HabitHow.valueOf(it.uppercase()) } ?: old?.how ?: HabitHow.DONE
         val key = old?.key ?: a.maybe("key") ?: Habits.keyFor(label, ledger.mine.run { habits.map { it.key }.toSet() + merged.keys + merged.values })
@@ -292,7 +286,7 @@ class Core(
         // Started again: the days it was stopped were not missed, and those before it still count.
         val was = old?.let { o -> if (o.active) o else ledger.mine.adding(o.copy(since = ledger.today().toString())).habits.first { it.id == o.id } } ?: Habit(id, key, label, how, since = ledger.today().toString())
         val h = was.copy(label = label, how = how, step = a.number("step") ?: was.step, daysAWeek = a.number("daysAWeek")?.toInt()?.takeIf { it in 1..7 })
-        mine { m -> m.copy(names = m.names - key, habits = m.habits.filter { it.id != id }.let { l -> val at = m.habits.indexOfFirst { it.id == id }; if (at < 0) l + h else l.toMutableList().apply { add(at, h) } }) }
+        mine { m -> m.copy(names = if (how == HabitHow.AUTOMATIC) m.names else m.names - key, habits = m.habits.filter { it.id != id }.let { l -> val at = m.habits.indexOfFirst { it.id == id }; if (at < 0) l + h else l.toMutableList().apply { add(at, h) } }) }
         if (ledger.chosen != null) ledger.select(key, true)
         return changed()
     }
@@ -419,7 +413,7 @@ class Core(
                 val names = read.readings.mapNotNull { o -> o.device?.let { SourceRef.of(o).deviceId to it } }.toMap()
                 // Bringing a file in again is a yes to what is in it, and not to all that was ever taken out.
                 val src = read.readings.first().src; val again = src in own.takenOut()
-                own.together { if (again) own.resume(read.readings.map { it.id }); ledger.addNewest(read.readings, names); ledger.readUntil(src, read.readings.maxOf { it.untilMs ?: it.atMs }, body = true) }
+                own.together { if (again) own.resume(read.readings.map { it.id }); ledger.addNewest(own.grown(read.readings), names); ledger.readUntil(src, read.readings.maxOf { it.untilMs ?: it.atMs }, body = true) }
                 if (again) ledger.settleAll() else ledger.settleChanged()
                 span = read.readings.minOf { it.atMs }..read.readings.maxOf { it.atMs }
             }
@@ -434,18 +428,11 @@ class Core(
 
     /** Reads an export or an opened backup through once, and then keeps it. Of sensitive signals that are off here, what the person typed is kept and hidden. What a source said is left out: of which. */
     private fun restore(file: () -> InputStream): Pair<RepoImport.Summary, Set<String>> {
-        val told = HashSet<String>(); val apart = HashSet<String>(); var there = Mine(); val here = ledger.mine.habits.map { it.id }.toSet()
+        val told = HashSet<String>(); val apart = HashSet<String>(); 
         file().use { RepoImport().read(it.asByteSource(), object : RepoImport.Keeper {
-            override fun state(s: EbbflowState) { there = s.mine ?: there }
             override fun readings(rows: List<Observation>) { rows.mapTo(told) { it.src }; rows.filter { it.key in Signals.SENSITIVE && it.src != Mine.ME && it.isActive }.mapTo(apart) { it.key } } }) }
         try { return own.together {
             val sum = file().use { ledger.restore(it.asByteSource(), own.takenOut().keys - own.counts().keys + listOfNotNull(own.text(NO_STEPS)?.let { STEPS_SRC })) }
-            // Off on one side only: the days nobody could write it down are no days without. A file knows nothing after its last reading.
-            val until = minOf(ledger.today(), sum.lastMs?.let { dayAt(it, zone()).plusDays(1) } ?: ledger.today())
-            Signals.SENSITIVE.forEach { k -> val m = ledger.mine
-                if (m.off(k) && !there.off(k)) ledger.change { x -> x.closed(k, until) { it.id !in here } }
-                if (there.off(k)) { val since = there.habits.filter { it.key == k && it.active }.map { it.since + "/" }
-                    ledger.change { x -> x.copy(habits = x.habits.map { h -> if (h.key != k) h else if (h.id !in here) (if (m.off(k) || !h.active) h else h.copy(since = maxOf(h.since, ledger.today().toString()))) else h.copy(earlier = h.earlier.filterNot { e -> since.any(e::startsWith) }) }) } } }
             Habits.declare(ledger.mine)
             sum.copy(stopped = (own.takenOut().keys - own.counts().keys).filterTo(HashSet()) { it in told }) to apart.filterTo(HashSet()) { ledger.mine.off(it) }
         }.also { again() } } catch (e: IllegalArgumentException) { again(); throw CannotRead("damaged") }
@@ -471,6 +458,8 @@ class Core(
     companion object {
         private const val SAMPLE = "touch.sample"; private const val UNWIPED = "touch.unwiped"; private const val BACKED = "touch.backed"; private const val OPENED = "touch.opened"; private const val MADE = "touch.made"
         private const val TOLD = "touch.steps.told"; internal const val NO_STEPS = "touch.steps.out"
+        /** What a habit is called. A found one has a name of its own beside the signal's: it is one walk, and not all steps. */
+        internal fun Mine.called(h: Habit) = names[h.key].takeIf { h.how != HabitHow.AUTOMATIC } ?: h.label
         /** One answer a day, and not an amount. */
         internal fun Mine.single(key: String) = habits.any { it.key == key && it.active && it.how != HabitHow.AUTOMATIC && Habits.single(it) }
         /** What can be taken back from the row of [key]: a tick takes no amounts along. */

@@ -174,10 +174,10 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
 
     /** A year of one signal, a column a week, Monday on top. */
     fun year(asked: String?): JsonElement = buildJsonObject {
-        val keys = (views.main() + habits.filter { it.active && it.key in a.selected && it.key !in mine.hidden && it.key in a.days.keys }.map { it.key }).distinct().filterNot(::app); val key = asked?.takeIf { it in keys } ?: keys.firstOrNull { a.days.days(it).isNotEmpty() } ?: return JsonObject(emptyMap())
+        val main = views.main().filterNot(::app); val keys = (main + habits.filter { it.active && it.key in a.selected && it.key !in mine.hidden && it.key in a.days.keys }.map { it.key }).distinct().filterNot(::app); val key = asked?.takeIf { it in keys } ?: keys.firstOrNull { a.days.days(it).isNotEmpty() } ?: return JsonObject(emptyMap())
         val first = today.minusDays((today.toEpochDays() + 3).mod(7)).minusWeeks(52); val days = a.days.days(key)
         val held = days.subMap(first, today.plusDays(1))
-        put("key", key); put("label", label(key)); put("keys", buildJsonArray { (keys.take(6) + key).distinct().forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
+        put("key", key); put("label", label(key)); put("keys", buildJsonArray { (main.take(6) + keys.filter { it !in main } + key).distinct().forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
         put("days", Show.numbers((0..370).map { i -> first.plusDays(i).let { if (it > today) null else days[it] } })); put("first", first.toString())
         val v = held.values.sorted(); if (v.isNotEmpty()) { put("low", v[(v.size * 0.05).toInt()]); put("high", v[((v.size - 1) * 0.95).toInt()]); put("lowText", say(key, v.first())); put("highText", say(key, v.last())); put("middle", say(key, ai.ebbflow.rhythm.Stats.median(v))) }
         put("months", buildJsonArray { (0..52).forEach { w -> val d = first.plusDays(w * 7L + 6); if (d.dayOfMonth <= 7) add(JsonArray(listOf(JsonPrimitive(w), JsonPrimitive(DayNames.month(d.monthNumber))))) } })
@@ -197,7 +197,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
         val days = daysOf(h); val v = days[day]; val one = with(Core) { mine.own(h.key) }
         val logged = ledger.store.ofSource(Mine.ME, day.toEpochDay(), day.toEpochDay()).filter { it.key in one && it.isActive }.maxByOrNull { it.atMs }
         return buildJsonObject {
-            put("id", h.id); put("key", h.key); put("label", mine.names[h.key] ?: h.label); put("how", h.how.name.lowercase()); put("step", h.step); h.daysAWeek?.let { put("daysAWeek", it) }
+            put("id", h.id); put("key", h.key); put("label", with(Core) { mine.called(h) }); put("how", h.how.name.lowercase()); put("step", h.step); h.daysAWeek?.let { put("daysAWeek", it) }
             put("value", v ?: 0.0); put("known", v != null); put("text", if (v == null || h.how == HabitHow.AUTOMATIC) "" else if (h.how == HabitHow.SCALE) Habits.scale(h.key).getOrNull(Math.round(v).toInt() - Habits.lowest(h.key)) ?: "" else say(h.key, v)); put("stepText", say(h.key, h.step))
             if (h.how == HabitHow.SCALE) { put("scale", JsonArray(Habits.scale(h.key).map(::JsonPrimitive))); put("lowest", Habits.lowest(h.key)) }
             logged?.let { put("last", it.id) }
@@ -226,7 +226,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
         put("found", buildJsonArray { all.found.filter { f -> habits.none { it.active && it.key == f.key && it.how != HabitHow.AUTOMATIC } }.forEach { f -> addJsonObject { put("id", f.id); put("label", f.label); put("days", Say.weekdays(f.days)); put("seen", f.seen); put("of", f.of) } } })
         put("tests", buildJsonArray { all.tests.forEach { add(test(it)) } })
         put("ready", buildJsonArray { Habits.IDEAS.filter { r -> habits.none { it.active && it.key == r.key } }.forEach { i -> addJsonObject { put("key", i.key); put("label", i.label); put("how", i.how.name.lowercase()); put("step", i.step); put("sensitive", i.key in Signals.SENSITIVE) } } })
-        put("ended", buildJsonArray { habits.filter { h -> !h.active && mine.habits.none { it.active && it.key == h.key } }.forEach { addJsonObject { put("id", it.id); put("label", mine.names[it.key] ?: it.label) } } })
+        put("ended", buildJsonArray { habits.filter { h -> !h.active && mine.habits.none { it.active && it.key == h.key && (h.how != HabitHow.AUTOMATIC || it.id == h.id) } }.forEach { addJsonObject { put("id", it.id); put("label", with(Core) { mine.called(it) }) } } })
     }
 
     // Tests: one change, on days picked at random.
@@ -252,7 +252,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     // Links and the graph.
 
     /** The links that are still open: not explained by something else, and not set aside by the person. */
-    private fun found(): List<LinkView> = a.linkViews.filter { it.explainedBy == null && it.say == null && shown(it.a) && shown(it.b) && it.a !in mine.hidden && it.b !in mine.hidden }
+    private fun found(): List<LinkView> = a.linkViews.filter { it.explainedBy == null && !it.aside && shown(it.a) && shown(it.b) && it.a !in mine.hidden && it.b !in mine.hidden }
 
     private fun link(l: LinkView) = buildJsonObject {
         put("a", l.a); put("b", l.b); put("lag", l.lag); put("title", l.title); put("word", l.word); put("step", l.climbs.count { it.passed } - 1); put("aloud", l.aloud); l.effect?.let { put("effect", it) }; l.per?.let { put("per", it) }; l.explainedBy?.let { put("explained", it) }
@@ -260,7 +260,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
 
     fun links(): JsonObject = buildJsonObject {
         put("links", buildJsonArray { found().forEach { add(link(it)) } })
-        put("explained", buildJsonArray { a.linkViews.filter { it.explainedBy != null && it.say == null && shown(it.a) && shown(it.b) }.take(4).forEach { add(link(it)) } })
+        put("explained", buildJsonArray { a.linkViews.filter { it.explainedBy != null && !it.aside && shown(it.a) && shown(it.b) }.take(4).forEach { add(link(it)) } })
         put("aside", buildJsonArray { mine.words.filter { it.say != LinkWord.Say.REASON && shown(it.a) && shown(it.b) && it.a in a.days.keys && it.b in a.days.keys }.forEach { w -> addJsonObject { put("a", w.a); put("b", w.b); put("aLabel", label(w.a)); put("bLabel", label(w.b)); put("say", w.say.name.lowercase()) } } })
         put("days", a.days.keys.maxOfOrNull { a.days.days(it).size } ?: 0); put("needs", 28)
     }
@@ -338,9 +338,12 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
             put("measures", buildJsonArray { a.sources.edges.filter { it.from == d && it.to.startsWith("decider:") }.sortedByDescending { it.led ?: 0.0 }.forEach { e -> addJsonObject { val k = e.to.removePrefix("decider:"); put("key", k); put("label", label(k)); put("led", e.led ?: 0.0) } } })
         } } })
         // Signals that more than one device records: the ones a rule changes.
-        put("shared", buildJsonArray { ordered(own.flatMap { d -> a.sources.edges.filter { it.from == d.id && it.to.startsWith("decider:") }.map { it.to.removePrefix("decider:") } }.groupingBy { it }.eachCount().filter { it.value > 1 }.keys).distinctBy(Resolver::groupKey).forEach { k -> addJsonObject {
+        // And those with a rule of their own: what was left out by it can be used again.
+        fun outBy(k: String) = a.rules.measure(k).leftOut.filter { it in kinds }
+        val many = own.flatMap { d -> a.sources.edges.filter { it.from == d.id && it.to.startsWith("decider:") }.map { it.to.removePrefix("decider:") } }.groupingBy { it }.eachCount().filter { it.value > 1 }.keys
+        put("shared", buildJsonArray { ordered(many + a.rules.measures.keys.filter { outBy(it).isNotEmpty() }).distinctBy(Resolver::groupKey).forEach { k -> addJsonObject {
             put("key", Resolver.groupKey(k)); put("label", label(Resolver.groupKey(k))); put("level", Signals.kindOf(k).rollup != DailyRollup.SUM && Resolver.ruleOf(k).let { it == ai.ebbflow.rhythm.Rule.ONE_SENSOR || it == ai.ebbflow.rhythm.Rule.WHOLE_DAY })
-            put("devices", buildJsonArray { a.sources.behind(k).forEach { add(JsonPrimitive(it.from)) } })
+            put("devices", buildJsonArray { (a.sources.behind(k).map { it.from } + outBy(k)).distinct().forEach { add(JsonPrimitive(it)) } })
         } } })
         put("files", buildJsonArray { a.counts.filterKeys { it != Mine.ME }.entries.sortedByDescending { it.value }.forEach { (src, n) -> addJsonObject { put("src", src); put("n", n) } } })
         put("out", buildJsonArray { (store.takenOut().let { if (store.text(Core.NO_STEPS) == null || Core.STEPS_SRC in it) it else it + (Core.STEPS_SRC to 0L) }).forEach { (src, n) -> addJsonObject { put("src", src); put("n", n) } } })

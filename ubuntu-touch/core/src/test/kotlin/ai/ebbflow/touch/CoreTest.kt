@@ -267,7 +267,7 @@ class CoreTest {
         for (off in listOf(true, false)) { val file = made(off); core().use { b -> at(5); b.ask("habit", """{"label":"Tea"}"""); if (off) b.ask("habit", """{"label":"Smoking","key":"smoking.count","how":"amount"}""")
             for (i in 5 downTo 0) { at(i); b.ask("log", """{"key":"habit.tea"}""") }; b.ask("bring", """{"file":"$file","pass":"correct horse battery"}"""); if (!off) b.ask("select", """{"key":"smoking.count","on":true}""")
             val h = b.ask("habits").list("habits").single { it["label"].text == "Smoking" }; val g = h.list("grid"); val t = h["todayAt"].jsonPrimitive.int
-            assertEquals("9.0", g[t - 35].text); assertEquals("off there or unread here", "null", g[t - 15].toString()); assertEquals("off at the time or not: $off", if (off) "null" else "0.0", g[t - 25].toString()) } }
+            assertEquals("9.0", g[t - 35].text); assertEquals("off there or unread here", "null", g[t - 15].toString()); assertEquals("known up to the last thing written: $off", "null", g[t - 25].toString()) } }
         now = was }
 
     @Test fun `a found habit beside a typed one replaces nothing, and a habit that goes leaves tests of something else`() { val home = folder.newFolder(); core(home).use { c ->
@@ -300,6 +300,24 @@ class CoreTest {
         val on = c.ask("habits").list("habits").single { it["label"].text == "Running" }; assertEquals(listOf(run["of28"].text, run["seen28"].text), listOf(on["of28"].text, on["seen28"].text)); assertTrue(on["of28"].text != on["seen28"].text)
         c.ask("habit.end", """{"id":"h-headache"}"""); c.ask("habit", """{"label":"Headache","how":"scale"}"""); val x = c.ask("habits"); assertEquals("habit.headache-2", x.list("habits").single { it["label"].text == "Headache" }["key"].text); assertEquals("h-headache", x.list("ended").single()["id"].text)
         now = was }
+
+    @Test fun `a device left out for one signal can be used again, until its file is taken out`() = core().use { c -> c.ask("bring", """{"file":"${table().path}"}""")
+        fun steps() = c.ask("sources").list("shared").firstOrNull { it["key"].text == "steps" }
+        val w = c.ask("sources").list("devices").first { it["name"].text == "Watch A" }["id"].text; val both = steps()!!.list("devices").map { it.text }.toSet(); assertEquals(2, both.size)
+        val rules = c.ask("sources")["rules"].jsonObject; c.ask("rules", """{"rules":${JsonObject(rules + ("measures" to Json.parseToJsonElement("""{"steps":{"first":[],"overlap":"lead","left_out":["$w"]}}""")))}}""")
+        assertEquals(both, steps()!!.list("devices").map { it.text }.toSet()); c.ask("remove", """{"src":"import:table"}"""); assertEquals(null, steps())
+    }
+
+    @Test fun `a link with another reason stays in sight, and one that can't be is set aside`() = core().use { c -> c.ask("sample", """{"on":true}"""); fun ids(k: String): List<Pair<String, String>> = c.ask("links").list(k).map { it["a"].text to it["b"].text }
+        val (a, b) = ids("links").first(); c.ask("word", """{"a":"$a","b":"$b","say":"reason","reason":"training"}"""); assertTrue(a to b in ids("links") + ids("explained"))
+        c.ask("word", """{"a":"$a","b":"$b","say":"no"}"""); assertFalse(a to b in ids("links") + ids("explained")); assertTrue(a to b in ids("aside"))
+        assertTrue("habits have a year too", "habit.evening-walk" in c.ask("year").list("keys").map { it["id"].text })
+    }
+
+    @Test fun `a file that ends in the middle of a walk takes nothing back`() = core().use { c -> fun file(n: String, v: Int, more: Boolean) = csv(n, listOfNotNull("steps,${day(1)}T07:30,${day(1)}T08:00,$v,W,watch", "steps,${day(1)}T18:00,${day(1)}T18:30,900,W,watch".takeIf { more }))
+        c.ask("bring", """{"file":"${file("late.csv", 3000, true)}"}"""); fun n() = c.ask("day", """{"day":"${day(1)}"}""").list("signals").first { it["key"].text == "steps" }["value"].jsonPrimitive.double
+        c.ask("bring", """{"file":"${file("early.csv", 1000, false)}"}"""); assertEquals(3900.0, n(), 1.0); c.ask("bring", """{"file":"${file("grown.csv", 3200, true)}"}"""); assertEquals(4100.0, n(), 1.0)
+    }
 
     @Test fun `two habits that are one are ticked, added to and taken back from either`() = core().use { c -> fun row(l: String) = c.ask("habits").list("habits").single { it["label"].text == l }
         listOf("Tea", "Green tea").forEach { c.ask("habit", """{"label":"$it"}""") }; c.ask("join", """{"key":"habit.green-tea","to":"habit.tea"}"""); c.ask("log", """{"key":"habit.green-tea"}""")
