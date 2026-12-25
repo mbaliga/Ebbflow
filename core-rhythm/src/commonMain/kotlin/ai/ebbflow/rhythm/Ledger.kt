@@ -244,11 +244,12 @@ class Ledger(
     private fun table(totals: List<RecordStore.DayTotal>, sources: List<RecordStore.KeySource>): DayTable {
         val m = mine; Habits.declare(m)
         val covered = store.coverage().mapValues { (_, d) -> d.map(::dayOf) }
-        // The person was there to write a habit down on every day from the first they kept it to the last day they wrote anything at all.
-        // After that nobody was there: someone who stops writing has not stopped drinking.
-        val wrote = (listOfNotNull(store.latestAt(Mine.ME)?.let { localDay(it, zone()).plusDays(1) }) + m.habits.flatMap { listOfNotNull(it.since, it.ended) }.map(LocalDate::parse)).maxOrNull()?.let { minOf(it, today()) } ?: today()
-        fun own(key: String) = m.habits.filter { it.key == key }.flatMap { h -> (LocalDate.parse(h.since).toEpochDay() until (h.ended?.let { LocalDate.parse(it).toEpochDay() } ?: today().toEpochDay())).map(::dayOf) + h.earlier.flatMap { e -> val (from, until) = e.split('/').map(LocalDate::parse); (from.toEpochDay() until until.toEpochDay()).map(::dayOf) } }.filter { it < wrote }
         val srcs = sources.groupBy({ it.key }, { it.src })
+        // The person was there to write a habit down on the days between two they wrote anything at all, or changed a habit. More than
+        // a week without a word, and nobody was there: someone who stops writing has not stopped drinking.
+        val there = (totals.filter { srcs[it.key]?.all { s -> s == Mine.ME } == true }.map { it.day } + m.habits.flatMap { listOfNotNull(it.since, it.ended) + it.earlier.flatMap { e -> e.split('/') } }.map { LocalDate.parse(it).toEpochDay() }).distinct().sorted()
+        fun was(day: LocalDate): Boolean { val d = day.toEpochDay(); val at = there.binarySearch(d); if (at >= 0) return true; val next = -at - 1; return next in 1 until there.size && there[next] - there[next - 1] <= MAX_SILENCE }
+        fun own(key: String) = m.habits.filter { it.key == key }.flatMap { h -> (LocalDate.parse(h.since).toEpochDay() until (h.ended?.let { LocalDate.parse(it).toEpochDay() } ?: today().toEpochDay())).map(::dayOf) + h.earlier.flatMap { e -> val (from, until) = e.split('/').map(LocalDate::parse); (from.toEpochDay() until until.toEpochDay()).map(::dayOf) } }.filter(::was)
         val plain = totals.filterNot { m.off(it.key) }.groupBy { it.key }.mapValues { (key, rows) ->
             val rollup = Signals.kindOf(key).rollup
             DayTable.withZeros(key, rows.associate { r -> dayOf(r.day) to when (rollup) { DailyRollup.SUM -> r.sum; DailyRollup.MEAN -> r.mean; DailyRollup.LAST -> r.last } },
@@ -258,8 +259,19 @@ class Ledger(
         val today = today()
         val span = store.span()
         val light = m.latitude?.takeIf { span != null }?.let { mapOf(Signals.DAY_LENGTH.key to Daylight.table(it, dayOf(span!!.first), today)) }.orEmpty()
-        val table = DayTable.of(body, DayTable(merged(plain, m) + light, totals.associate { it.key to it.unit }), body.mapNotNullTo(HashSet()) { r -> r.day.takeIf { it != today } })
+        val table = DayTable.of(body, DayTable(merged(plain, m) + light, totals.associate { it.key to it.unit }), worked(body, today))
         return listOf("exercise.minutes").fold(table) { t, k -> store.text(BLIND + k)?.toLongOrNull()?.let { t.withoutZeros(k, dayOf(it)) } ?: t }
+    }
+
+    /**
+     * The days on which a workout would have been told. A watch tells them by itself, so its days are the days it was worn: with
+     * the watch in a drawer and only the phone counting steps, nobody knows. Started by hand on a phone, any day will do.
+     */
+    private fun worked(body: List<Resolved>, today: LocalDate): Set<LocalDate> {
+        val tellers = body.filter { it.key == "exercise.minutes" && it.value > 0 }.mapNotNull { r -> r.parts.maxByOrNull { it.minutes } }
+        val worn = tellers.filter { it.kind != DeviceKind.PHONE && it.kind != DeviceKind.UNKNOWN }.mapTo(HashSet()) { it.device }
+        val any = tellers.isEmpty() || tellers.count { it.device !in worn } * 2 >= tellers.size
+        return body.mapNotNullTo(HashSet()) { r -> r.day.takeIf { it != today && (any || r.parts.any { p -> p.device in worn } || r.others.any { o -> o.device in worn }) } }
     }
 
     /** Signals the person joined are one: the one that stays wins where both have a day. */
@@ -459,6 +471,8 @@ class Ledger(
         private const val DIRTY = "unsettled"
         private const val UNSELECTED = "unselected"
         const val MINE = "mine"
+        /** Days without a word after which the person was not there. */
+        private const val MAX_SILENCE = 8L
         private const val ALGO = "settled.algo"
         private val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
@@ -499,6 +513,12 @@ class Analysis(
         val own = hours[key].orEmpty().filter { it.res != Resolution.DAY && Series.localDate(it) == day }.groupBy { Series.localHour(it) }
         val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
         return List(24) { h -> own[h]?.let { r -> if (sum) r.sumOf { it.value } else r.map { it.value }.average() } }
+    }
+    /** [day] is told by another device than nearly all of [others], and how the two differ is not known yet: a new watch in its first days, or a phone filling in. */
+    internal fun otherDevice(key: String, day: LocalDate, others: List<LocalDate>): Boolean {
+        val told = resolved[key] ?: return false; val lead = told[day]?.leadDevice ?: return false
+        if (!SourceShifts.watched(key) || days.shifts[key].orEmpty().any { it.to == lead && it.offset != null && it.date <= day }) return false
+        return others.count { told[it]?.leadDevice == lead } < minOf(3, others.size)
     }
     /** From this day on the hours are at hand; of days before it only what the whole day came to. */
     internal val hoursFrom: LocalDate get() = today.minusWeeks(Perspective.WEEKS)

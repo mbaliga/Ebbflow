@@ -52,8 +52,8 @@ class KeepTest {
 
     @Test fun aHabitThatEndedIsOverAndCanBeginAgain() {
         val water = Habit("h-water", "habit.read", "Read", HabitHow.DONE, since = "2026-11-01"); val l = ledger(); l.change { it.adding(water) }
-        for (d in listOf(40, 38, 36)) l.log(water, today.minusDays(d)); l.change { m -> m.copy(habits = m.habits.map { it.copy(ended = "2026-12-01") }) }
-        assertEquals(LocalDate(2026, 11, 30), l.analyse().days.days("habit.read").keys.max(), "no zeros after its last day")
+        for (d in listOf(40, 38, 36)) l.log(water, today.minusDays(d)); l.change { m -> m.copy(habits = m.habits.map { it.copy(ended = "2026-11-25") }) }
+        assertEquals(LocalDate(2026, 11, 24), l.analyse().days.days("habit.read").keys.max(), "no zeros after its last day")
         l.change { it.adding(water.copy(since = "2026-12-20")) }; assertEquals(1, l.mine.habits.size); assertTrue(l.mine.habits[0].active); assertEquals("2026-12-20", l.mine.habits[0].since); assertEquals(3, l.analyse().days.days("habit.read").count { it.value > 0 })
     }
 
@@ -75,6 +75,37 @@ class KeepTest {
         fun walk(back: Int, dev: String, kind: DeviceKind, by: Double) = (8..20).map { h -> Observation.of("steps", today.minusDays(back).atMs(h, 0, zone), (400 + (back * 7 + h) % 60) * by, "count", Resolution.SAMPLE, hc, zone.id, untilMs = today.minusDays(back).atMs(h + 1, 0, zone), device = dev, app = "a", deviceKind = kind) }
         val a = ledger(hour = 14).apply { add((0..60).flatMap { walk(it, "P", DeviceKind.PHONE, 1.0).filter { o -> it > 0 || o.atMs < today.atMs(14, 0, zone) } } + (0..12).flatMap { walk(it, "W", DeviceKind.WATCH, 1.5).filter { o -> it > 0 || o.atMs < today.atMs(14, 0, zone) } }); settleChanged() }.analyse()
         assertEquals(1.5, a.days.shifts["steps"]!!.single().offset!!, 0.05); assertFalse(a.views.today().headline.contains("steps"), a.views.today().headline)
+    }
+
+    @Test fun aPauseInWritingIsNotAStop() {
+        val l = ledger(); val h = Habit("h-caffeine", "caffeine.mg", "Coffee", HabitHow.AMOUNT, since = today.minusDays(56).toString()); l.change { it.adding(h) }
+        for (d in 22..56) l.log(h, today.minusDays(d), 160.0); l.log(h, today, 160.0)
+        val a = l.analyse(); assertTrue(a.days.days("caffeine.mg").none { it.value == 0.0 }); assertTrue(a.views.changes(listOf("caffeine.mg")).isEmpty())
+    }
+
+    @Test fun aWatchInADrawerIsNoEndOfWorkouts() {
+        fun of(key: String, back: Int, hour: Int, v: Double, unit: String, min: Int, dev: String, kind: DeviceKind) = Observation.of(key, today.minusDays(back).atMs(hour, 0, zone), v, unit, if (key == "steps") Resolution.SAMPLE else Resolution.SESSION, hc, zone.id, untilMs = today.minusDays(back).atMs(hour, 0, zone) + min * 60_000L, device = dev, app = "a", deviceKind = kind)
+        val l = ledger(hour = 22); l.add((0..70).flatMap { d -> listOf(of("steps", d, 10, 3000.0, "count", 40, "P", DeviceKind.PHONE)) } + (22..70).flatMap { d -> listOf(of("steps", d, 9, 2000.0, "count", 30, "W", DeviceKind.WATCH)) + if (d % 7 in 0..3) listOf(of("exercise.minutes", d, 18, 45.0, "min", 45, "W", DeviceKind.WATCH)) else emptyList() }); l.settleChanged()
+        val a = l.analyse(); val days = a.days.days("exercise.minutes"); assertEquals(0.0, days[today.minusDays(25)] ?: days[today.minusDays(26)] ?: days[today.minusDays(27)]); assertTrue(days.lastKey() < today.minusDays(21), "${days.lastKey()}")
+        assertTrue(a.views.changes(listOf("exercise.minutes")).isEmpty()); assertFalse(a.views.today(today.minusDays(2)).headline.contains("workout"))
+    }
+
+    @Test fun aNewWatchSaysNothingOfABodyInItsFirstDays() {
+        val r = kotlin.random.Random(4); fun of(key: String, back: Int, v: Double, unit: String, dev: String) = Observation.of(key, today.minusDays(back).atMs(3, 0, zone), v + r.nextDouble(), unit, Resolution.SESSION, hc, zone.id, untilMs = today.minusDays(back).atMs(3, 30, zone), device = dev, app = "a", deviceKind = DeviceKind.WATCH)
+        for (new in listOf(2, 9)) { val l = ledger(); l.add((0..80).flatMap { d -> val on = d > new; listOf(of("spo2", d, if (on) 96.5 else 94.5, "%", if (on) "Old" else "New"), of("breath.rate", d, if (on) 14.0 else 15.6, "per min", if (on) "Old" else "New"), of("hr.resting", d, if (on) 58.0 else 62.0, "bpm", if (on) "Old" else "New")) }); l.settleChanged()
+            val v = l.analyse().views; assertFalse(v.today().headline.contains("sual ") && v.today().rows.any { it.place != Place.USUAL && it.place != Place.UNKNOWN }, v.today().headline); assertTrue(v.changes(listOf("spo2", "breath.rate", "hr.resting")).isEmpty()) }
+    }
+
+    @Test fun aFewStepsBeforeEightAreNotMany() {
+        fun walk(back: Int, hour: Int, n: Double) = Observation.of("steps", today.minusDays(back).atMs(hour, 5, zone), n, "count", Resolution.SAMPLE, hc, zone.id, untilMs = today.minusDays(back).atMs(hour, 9, zone))
+        val l = Ledger(MemoryStore(), "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(6, 50, zone)) }); l.add((1..60).flatMap { d -> listOf(walk(d, 9, 3000.0 + d % 7 * 50), walk(d, 18, 3000.0)) } + walk(0, 6, 19.0)); l.settleChanged()
+        assertFalse(l.analyse().views.today().headline.contains("Many"), l.analyse().views.today().headline)
+    }
+
+    @Test fun aFirstWatchCountsWhatThePhoneLeftOnTheDeskMissed() {
+        fun of(back: Int, hour: Int, dev: String, kind: DeviceKind) = Observation.of("steps", today.minusDays(back).atMs(hour, 0, zone), 500.0 + (back * 13 + hour) % 40, "count", Resolution.SAMPLE, hc, zone.id, untilMs = today.minusDays(back).atMs(hour + 1, 0, zone), device = dev, app = "a", deviceKind = kind)
+        val l = ledger(hour = 22); l.add((0..70).flatMap { d -> listOf(9, 10, 17, 18, 19).map { of(d, it, "P", DeviceKind.PHONE) } } + (0..14).flatMap { d -> (9..19).map { of(d, it, "W", DeviceKind.WATCH) } }); l.settleChanged()
+        val a = l.analyse(); assertEquals(11 / 5.0, a.days.shifts["steps"]!!.single().offset!!, 0.1); assertTrue(a.views.changes(listOf("steps")).isEmpty()); assertFalse(a.views.today().headline.contains("steps"), a.views.today().headline)
     }
 
     @Test fun forgettingToWriteIsNoLink() {

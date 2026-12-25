@@ -65,6 +65,7 @@ class Mw75Controller(
                 fail("MW75 not found — pair it in Bluetooth settings first")
                 return
             }
+            if (!running) return // Stop was pressed meanwhile.
             val name = device.name ?: "MW75"
             StreamHub.update { it.copy(deviceName = name) }
 
@@ -77,11 +78,13 @@ class Mw75Controller(
                 return
             }
             StreamHub.update { it.copy(batteryPercent = result.batteryPercent) }
+            if (!running) return
 
             // --- 3. Settle, then RFCOMM ---
             delay(Mw75Constants.RFCOMM_SETTLE_DELAY_MS)
             StreamHub.update { it.copy(phase = StreamPhase.CONNECTING_RFCOMM, message = "Opening RFCOMM…") }
             val rf = Mw75RfcommConnection(device).also { rfcomm = it }
+            if (!running) return
             val connected = withContext(Dispatchers.IO) { rf.connect() }
             if (!connected) {
                 fail("RFCOMM connection failed")
@@ -89,6 +92,7 @@ class Mw75Controller(
             }
 
             // --- 4. Stream ---
+            if (!running) return
             StreamHub.update { it.copy(phase = StreamPhase.STREAMING, message = null) }
             withContext(Dispatchers.IO) {
                 rf.readLoop { chunk ->

@@ -170,7 +170,7 @@ fun Evening(s: Scene, act: Acts, day: Long?, onDone: () -> Unit) {
             }
         }
         val running = a.mine.shownTests().filter { t -> t.stopped == null && t.on(date) != null && (date.toEpochDay() - t.first.toEpochDay()).toInt() !in t.did }
-        running.forEach { t -> val n = (date.toEpochDay() - t.first.toEpochDay()).toInt(); Part(t.change); Words(listOf("Did", "Didn't"), -1, { i -> act.change(if (i == 0) "Did it" else "Didn't") { m -> m.copy(tests = m.tests.map { if (it.id == t.id) it.copy(did = it.did + (n to (i == 0))) else it }) } }) }
+        running.forEach { t -> val n = (date.toEpochDay() - t.first.toEpochDay()).toInt(); Part(t.change); Words(answers(t.on(date) == true), -1, { i -> act.change(answers(t.on(date) == true)[i]) { m -> m.copy(tests = m.tests.map { if (it.id == t.id) it.copy(did = it.did + (n to (i == 0))) else it }) } }) }
         if (rows.isEmpty() && running.isEmpty()) T("All done", Type.value, Modifier.padding(top = 24.dp))
     }
 }

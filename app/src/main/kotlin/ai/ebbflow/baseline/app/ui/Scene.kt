@@ -44,6 +44,7 @@ enum class Room(val label: String) { TODAY("Today"), TIME("Time"), HABITS("Habit
 /** A source of readings, as Settings lists it. */
 data class SourceRow(val id: String, val label: String, val state: State, val count: Long = 0, /** At most five words. */ val hint: String? = null) {
     enum class State { ON, /** It can be allowed. */ OFF, /** Withdrawn by the person. */ STOPPED, MISSING }
+    companion object { const val UPDATE = "Needs an update" }
 }
 
 data class BackupRow(val on: Boolean = false, val folder: String? = null, val last: String? = null, val problem: String? = null, val busy: Boolean = false)

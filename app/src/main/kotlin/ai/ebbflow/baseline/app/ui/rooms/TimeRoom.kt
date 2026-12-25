@@ -165,7 +165,7 @@ fun DaysPage(s: Scene, act: Acts, at: Place.Days) {
     // It ends today unless the person says that it goes on.
     var on by rememberSaveable { mutableStateOf(old != null && old.until == null) }; val open = on && until == now
     fun save(m: Mine): Mine {
-        val label = own?.trim().orEmpty(); val id = if (label.isNotEmpty()) kinds.firstOrNull { it.label.equals(label, true) }?.id ?: ("own-" + label.lowercase().filter { it.isLetterOrDigit() }.take(20)) else kind!!
+        val label = own?.trim().orEmpty(); val id = if (label.isNotEmpty()) kinds.firstOrNull { it.label.equals(label, true) }?.id ?: ("own-" + label.lowercase().filter { it.isLetterOrDigit() }.take(20)).let { base -> generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { x -> kinds.none { it.id == x } } } else kind!!
         val made = if (label.isNotEmpty() && kinds.none { it.id == id }) m.kinds + DayKind(id, label) else m.kinds
         val base = "m$from-$id"; val fresh = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { x -> m.marks.none { it.id == x } }
         return m.copy(kinds = made, marks = m.marks.filterNot { it.id == old?.id } + DayMark(old?.id ?: fresh, id, dayOf(from).toString(), if (open) null else dayOf(until).toString(), note.trim().ifEmpty { null }))

@@ -67,6 +67,9 @@ fun LinkPage(s: Scene, act: Acts, at: Place.Link) {
     }
 }
 
+/** What to press on a day of a test. On a day as usual "Did" would read as "did as told", so the change is named. */
+internal fun answers(with: Boolean) = if (with) listOf("Did it", "Didn't") else listOf("Did it anyway", "As usual")
+
 @Composable
 fun TestPage(s: Scene, act: Acts, id: String) {
     val a = s.a ?: return; val t = a.testViews.firstOrNull { it.id == id } ?: return act.back(); val c = hyle()
@@ -79,7 +82,7 @@ fun TestPage(s: Scene, act: Acts, id: String) {
         val silent = a.tests.first { it.test.id == id }.silent; if (silent) t.kept?.let { T(it, Type.body, Modifier.padding(top = 6.dp)) }
         if (t.verdict == Verdict.RUNNING && t.today != null) {
             T(if (t.today!!) "Today: do it" else "Today: as usual", Type.value, Modifier.padding(top = 18.dp))
-            Words(listOf("Did", "Didn't"), t.did[t.dayNumber]?.let { if (it) 0 else 1 } ?: -1, { i -> act.change(null, set { x -> x.copy(did = x.did + (t.dayNumber to (i == 0))) }) })
+            Words(answers(t.today!!), t.did[t.dayNumber]?.let { if (it) 0 else 1 } ?: -1, { i -> act.change(null, set { x -> x.copy(did = x.did + (t.dayNumber to (i == 0))) }) })
         }
         Part("Days", tip = "Full cells: with the change. Drawn at random before the start.")
         Plan(t.plan, t.dayNumber)

@@ -67,6 +67,8 @@ data class Resolved(
         @SerialName("shared_min") val sharedMin: Double, val theirs: Double, val ours: Double,
         /** The same readings again: the same device, or a copy, through another app. It proves nothing. */
         val copy: Boolean = false,
+        /** What it made of the whole day by itself, for amounts. */
+        val whole: Double? = null,
     )
 
     @Serializable
@@ -183,7 +185,7 @@ class Resolver(private val order: SourceOrder) {
             val shared = Spans.meet(on, Spans.union(notMine.map { it.piece.span }))
             if (shared.isEmpty()) return@mapNotNull null
             val same = ref in copies || notMine.filter { c -> shared.any { it.overlaps(c.piece.span) } }.all { it.piece.ref.deviceId == ref.deviceId }
-            Resolved.Other(ref.deviceId, ref.app, ref.kind, minutes(shared), inside(mine, shared), inside(notMine.map { it.piece }, shared), same)
+            Resolved.Other(ref.deviceId, ref.app, ref.kind, minutes(shared), inside(mine, shared), inside(notMine.map { it.piece }, shared), same, whole = mine.sumOf { it.value })
         }
         // Each counted about as much, yet hardly ever at the same time: the walks are the same and a clock is off.
         val totals = laid.filterKeys { it !in copies }.entries.groupBy({ it.key.deviceId }, { e -> e.value.filter { day.has(it) } })
@@ -447,7 +449,7 @@ class Resolver(private val order: SourceOrder) {
 
     companion object {
         /** Written into every settled value. A new rule gets a new number, and the days are worked out again. */
-        const val ALGO = "resolve/3"
+        const val ALGO = "resolve/4"
         const val SRC = "ebbflow:resolve"
         private const val MINUTE = 60_000.0
         private const val HOUR_MS = 3_600_000L
