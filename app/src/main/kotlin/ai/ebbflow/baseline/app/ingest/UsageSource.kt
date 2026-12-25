@@ -45,7 +45,7 @@ class UsageSource(private val context: Context) {
         /** False when Android would not answer (the phone is still locked after a restart): try again, do not call it a day without use. */
         val read: Boolean = true,
         /** True when Android's log knew the theme, so looks are not needed for it. */
-        val themeKnown: Boolean = false,
+        val themeFrom: Long? = null,
     )
 
     fun read(since: Instant, now: Instant = Instant.now()): Result {
@@ -90,7 +90,7 @@ class UsageSource(private val context: Context) {
             out += obs(Signals.APP_SESSIONS.key, hour, hour + HOUR_MS, n.toDouble(), "count", Resolution.SAMPLE, zone)
         }
         out += PhoneStates.screen(screen, from, to, zone.id) + PhoneStates.theme(screen, from, to, zone.id)
-        return Result(out, labels, themeKnown = screen.any { it.type == ScreenEvent.Type.THEME && it.atMs < to })
+        return Result(out, labels, themeFrom = screen.filter { it.type == ScreenEvent.Type.THEME && it.atMs < to }.minOfOrNull { it.atMs })
     }
 
     /**

@@ -51,6 +51,7 @@ fun LinkPage(s: Scene, act: Acts, at: Place.Link) {
         Part("Taken out", tip = "Each of these could have made the link. It was measured with them removed."); T(l.accounted.joinToString("  "), Type.label)
         Part("You know better")
         when (l.say) {
+            LinkWord.Say.FORGET -> Line("You put it away", { word(null, told = "Back in") }, value = "Undo", go = false)
             LinkWord.Say.NO -> Line("You said it can't be", { word(null, told = "Back in") }, value = "Undo", go = false)
             else -> {
                 l.reason?.let { Line("Your reason: $it", { word(null, told = "Reason removed") }, value = "Remove", go = false) }

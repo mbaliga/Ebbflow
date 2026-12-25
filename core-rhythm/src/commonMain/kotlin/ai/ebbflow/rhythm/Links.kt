@@ -88,7 +88,7 @@ class LinkStudy(private val table: DayTable, private val mine: Mine, private val
     /** The other likely reasons there is data for: the day before, kinds of day, and what the person named. */
     private fun reasons(rows: List<Row>, e: GraphEdge): List<Pair<String, DoubleArray>> = buildList {
         add(DAY_BEFORE to Stats.ranks(rows.map { it.before }).toDoubleArray())
-        val own = mine.words.filter { it.say == LinkWord.Say.REASON && it.about(e.a, e.b) }.mapNotNull { it.reason }
+        val own = mine.words.filter { it.say == LinkWord.Say.REASON && it.about(e.a, e.b) }.mapNotNull { it.reason }.filterNot(mine::off)
         val marked = rows.flatMap { kindsOn(it.day) }.groupingBy { it }.eachCount().filterValues { it >= 3 && it <= rows.size - 3 }.keys
         for (k in marked) {
             // A workout is not an outside reason for the minutes of that same workout.
@@ -231,6 +231,9 @@ data class LinkView(
     val test: String? = null, val tested: Boolean = false,
     val aloud: String,
 ) {
+    /** The person put it away. One with a reason of theirs still counts. */
+    val aside: Boolean get() = say == LinkWord.Say.NO || say == LinkWord.Say.FORGET
+
     companion object {
         fun of(f: LinkFinding, a: Analysis, tests: List<TestResult>): LinkView {
             val x = a.labelOf(f.a); val y = a.labelOf(f.b)
@@ -245,7 +248,7 @@ data class LinkView(
             return LinkView(f.a, f.b, f.lag, step, if (f.lag == 0) "$x · $y" else "$x > $y", per, effect, range, f.size, Say.step(step),
                 Step.entries.filter { it != Step.E4 }.map { s -> Climb(s, Say.step(s), if (s == Step.E5) caused else s <= f.step, Say.stepInfo(s)) },
                 f.accounted.map { Say.reason(it, a::labelOf) }, f.explainedBy?.let { Say.reason(it, a::labelOf) }, f.n,
-                runCatching { Say.days(LocalDate.parse(f.from), LocalDate.parse(f.until), now) }.getOrDefault(""), word?.say, word?.reason?.let { Say.reason(it, a::labelOf) },
+                runCatching { Say.days(LocalDate.parse(f.from), LocalDate.parse(f.until), now) }.getOrDefault(""), word?.say, word?.reason?.takeUnless(a.mine::off)?.let { Say.reason(it, a::labelOf) },
                 test?.test?.id, test?.verdict != null && test.verdict != Verdict.RUNNING,
                 listOfNotNull("$x and ${Say.inline(y)}", Say.step(step), effect?.let { "$per, $it" }, "${f.n} days").joinToString(", "))
         }

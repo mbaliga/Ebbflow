@@ -245,12 +245,14 @@ object Evenings {
         val from = day.atMs(NIGHT_ENDS, 0, zone); val end = day.plusDays(1).atMs(NIGHT_ENDS, 0, zone); val late = day.atMs(LATE_FROM, 0, zone)
         val used = Spans.union(on).mapNotNull { s -> val a = maxOf(s.start, from); val b = minOf(s.end, end); if (b > a) Span(a, b) else null }
         if (used.isEmpty()) return emptyList()
-        val midnight = day.startMs(zone); val at = day.atMs(23, 0, zone)
+        // As the clock on the wall says it, also on the day it is moved. After midnight it goes on past 24.
+        fun clock(ms: Long) = localTime(ms, zone).let { t -> (t.date.toEpochDay() - day.toEpochDay()) * 1440.0 + t.hour * 60 + t.minute + t.second / 60.0 }
+        val at = day.atMs(23, 0, zone)
         fun row(kind: SignalKind, v: Double) = Observation.of(kind.key, at, v, kind.unit, Resolution.DAY, PhoneStates.SRC, zone.id, algo = PhoneStates.ALGO, app = PhoneStates.OWN, deviceKind = DeviceKind.PHONE)
         return listOf(
             row(Signals.SCREEN_LATE, used.sumOf { maxOf(0L, it.end - maxOf(it.start, late)) } / 60_000.0),
-            row(Signals.PHONE_FIRST, (used.first().start - midnight) / 60_000.0),
-            row(Signals.PHONE_LAST, (used.last().end - midnight) / 60_000.0),
+            row(Signals.PHONE_FIRST, clock(used.first().start)),
+            row(Signals.PHONE_LAST, clock(used.last().end)),
         )
     }
 }

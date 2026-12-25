@@ -20,7 +20,10 @@ class Ledger(
     private val clock: () -> Instant = { Clock.System.now() },
 ) {
     private val engine = RhythmEngine(appVersion)
-    private val dirty = HashSet<LocalDate>()
+    /** Days whose readings changed since they were settled. Written down before the readings are: an app that is closed halfway goes on from here. */
+    private val dirty: HashSet<LocalDate> by lazy { store.text(DIRTY).orEmpty().split(' ').filter { it.isNotEmpty() }.mapTo(HashSet()) { dayOf(it.toLong()) } }
+    private fun changing(rows: List<Observation>) { if (dirty.addAll(rows.filter { Resolver.isBody(it.key) }.map { Series.localDate(it) })) store.putText(DIRTY, dirty.joinToString(" ") { "${it.toEpochDay()}" }) }
+    private fun settledAll() { dirty.clear(); store.putText(DIRTY, null) }
 
     /** What was read at once when the record was opened. Dropped after the first look, because readings change. */
     private var opening: RecordStore.Opening? = null
@@ -35,7 +38,7 @@ class Ledger(
     private fun now() = clock().toEpochMilliseconds()
 
     /** After the store was emptied ([RecordStore.clear]): nothing is remembered here either. */
-    fun forget() { settled.clear(); dirty.clear() }
+    fun forget() { settled.clear(); settledAll() }
 
     // Bringing readings in.
 
@@ -48,7 +51,7 @@ class Ledger(
     /** Adds readings that never change once written. */
     fun add(all: List<Observation>, labels: Map<String, String> = emptyMap()) {
         val rows = allowed(all)
-        if (rows.isNotEmpty()) { store.insert(rows); rows.forEach { if (Resolver.isBody(it.key)) dirty += Series.localDate(it) } }
+        if (rows.isNotEmpty()) { changing(rows); store.insert(rows) }
         if (labels.isNotEmpty()) store.putLabels(labels)
     }
 
@@ -57,7 +60,7 @@ class Ledger(
         val rows = allowed(all)
         val gone = store.withdrawnAmong(rows.map { it.id }).toHashSet()
         val fresh = rows.filter { it.id !in gone }
-        if (fresh.isNotEmpty()) { store.replace(fresh); fresh.forEach { if (Resolver.isBody(it.key)) dirty += Series.localDate(it) } }
+        if (fresh.isNotEmpty()) { changing(fresh); store.replace(fresh) }
         if (labels.isNotEmpty()) store.putLabels(labels)
     }
 
@@ -71,13 +74,11 @@ class Ledger(
         // A signal that is off was not asked for, so its silence says nothing about what is already here.
         val stored = store.ofSource(src, localDay(from, z).toEpochDay() - 1, localDay(until, z).toEpochDay() + 1).filter { owns(it.key) && !m.off(it.key) && it.atMs in from until until }
         val plan = Reconcile.plan(stored, own)
-        store.replace(plan.write)
         // What came out of a backup was never read from this phone's source, so its not being there says nothing.
         val held = store.text(HELD + src)?.toLongOrNull() ?: Long.MIN_VALUE; val at = stored.associate { it.id to it.atMs }
         val lost = plan.withdraw.filter { at.getValue(it) >= held }
-        store.withdraw(lost, now(), Reconcile.BY_SOURCE)
-        val gone = lost.toHashSet()
-        (plan.write + stored.filter { it.id in gone }).forEach { dirty += Series.localDate(it) }
+        val gone = lost.toHashSet(); changing(plan.write + stored.filter { it.id in gone })
+        store.replace(plan.write); store.withdraw(lost, now(), Reconcile.BY_SOURCE)
     }
 
     /** [src] was recording on these days, so a habit with nothing on one of them did not happen. */
@@ -103,12 +104,12 @@ class Ledger(
     fun settleChanged() {
         if (store.text(ALGO) != Resolver.ALGO) return settleAll()
         val days = dirty.flatMapTo(HashSet()) { listOf(it, it.plusDays(1)) }
-        keep(settle(days, rules)); dirty.clear()
+        keep(settle(days, rules)); if (dirty.isNotEmpty()) settledAll()
     }
 
     fun settleAll() {
         val days = store.bodyDays().map(::dayOf).flatMapTo(HashSet()) { listOf(it, it.plusDays(1)) } + settled.values.flatMap { it.keys }
-        keep(settle(days, rules)); dirty.clear()
+        keep(settle(days, rules)); settledAll()
         store.putText(ALGO, Resolver.ALGO)
     }
 
@@ -286,6 +287,7 @@ class Ledger(
                 plainSources.filterNot { it.key.startsWith(Signals.APP_MINUTES_PREFIX) || mine.off(it.key) }.map { Triple(it.key, it.src, it.days) }),
             rules = rules, mine = mine, labels = store.labels(), available = available, selected = selected, baselines = baselines,
             soFar = selected.filter { k -> Signals.kindOf(k).rollup != DailyRollup.LAST && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour, Signals.kindOf(k).rollup == DailyRollup.SUM) },
+            soon = selected.filter { k -> Signals.kindOf(k).rollup == DailyRollup.SUM && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour + 1, true) },
             hours = byKey,
             hits = Habits.hits(mine) { k -> hours(k, today.minusWeeks(HabitsView.STEADY_WEEKS + 1), today) },
             kept = plainSources.filter { mine.off(it.key) }.groupBy { it.key }.mapValues { (_, s) -> s.maxOf { it.days } },
@@ -354,7 +356,8 @@ class Ledger(
                     if (src in stopped) return@forEach
                     val back = store.withdrawnAmong(own.filter { it.isActive }.map { it.id }).toHashSet(); if (back.isNotEmpty()) { val d = own.map { Series.localDate(it).toEpochDay() }; store.replace(store.ofSource(src, d.min(), d.max()).filter { it.id in back && it.retractedBy == Reconcile.BY_SOURCE }.map { it.copy(retractedAtMs = null, retractedBy = null) }) } }
                 val (yes, no) = rows.partition { it.src == Mine.ME || !m.off(it.key) }
-                no.forEach { out[it.key] = (out[it.key] ?: 0) + 1 }
+                // The person's own words about something that is off here are kept, and not shown: that is told too.
+                (no + rows.filter { it.src == Mine.ME && it.isActive && m.off(it.key) }).forEach { out[it.key] = (out[it.key] ?: 0) + 1 }
                 store.insert(yes.map { o -> when {
                     o.src == Mine.ME || (o.retractedBy == Reconcile.BY_SOURCE) -> o
                     o.src in stopped -> if (o.isActive) o.copy(retractedAtMs = now(), retractedBy = Reconcile.BY_PERSON) else o
@@ -402,6 +405,7 @@ class Ledger(
         /** Names of the ledger's texts in the store. */
         const val RULES = "rules"
         const val SELECTED = "selected"
+        private const val DIRTY = "unsettled"
         private const val UNSELECTED = "unselected"
         const val MINE = "mine"
         private const val ALGO = "settled.algo"
@@ -427,6 +431,8 @@ class Analysis(
     val baselines: List<BaselineFile>,
     /** Each recent day up to the hour it is now: counts so far, levels over the same hours. A day without a reading by then is missing. */
     val soFar: Map<String, Map<LocalDate, Double>> = emptyMap(),
+    /** Counts up to the end of the hour it is now: what is only low because this hour is still going is not low. */
+    val soon: Map<String, Map<LocalDate, Double>> = emptyMap(),
     private val hours: Map<String, List<Observation>> = emptyMap(),
     /** Sensitive signals that are off and still have readings on this phone: on how many days. */
     val kept: Map<String, Int> = emptyMap(),

@@ -145,7 +145,7 @@ object Nights {
 
     fun valueOf(key: String, s: Sleep): Double? = when (key) {
         "sleep.minutes" -> s.asleepMin
-        "sleep.midpoint" -> ((s.span.start + s.span.end) / 2 - s.wakeDay.startMs(Zones.of(s.zone))) / MINUTE
+        "sleep.midpoint" -> localTime((s.span.start + s.span.end) / 2, Zones.of(s.zone)).let { t -> (t.date.toEpochDay() - s.wakeDay.toEpochDay()) * 1440.0 + t.hour * 60 + t.minute + t.second / 60.0 }
         "sleep.deep.minutes" -> s.deepMin.takeIf { s.hasStages }
         "sleep.rem.minutes" -> s.remMin.takeIf { s.hasStages }
         "sleep.awake.minutes" -> s.awakeMin.takeIf { s.hasAwake }

@@ -66,7 +66,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
             }
             val weekend = keys.filter { k -> weekendMoves(a.days.comparable(k).tailMap(a.today.minusDays(89))) }
             if (weekend.isNotEmpty()) { nodes[WEEKEND] = LifeNode(WEEKEND, Thing.CONTEXT, "Weekend", Category.CONTEXT); weekend.forEach { edges += LifeEdge(WEEKEND, it, Relation.TRUE_ON) } }
-            for (t in a.mine.tests) if (t.result in nodes) {
+            for (t in a.mine.shownTests()) if (t.result in nodes) {
                 val id = "test:${t.id}"; nodes[id] = LifeNode(id, Thing.TEST, t.change, Category.CONTEXT); born[id] = t.first
                 edges += LifeEdge(id, t.result, Relation.MEASURES); if (t.from in nodes) edges += LifeEdge(id, t.from!!, Relation.CHANGES)
             }

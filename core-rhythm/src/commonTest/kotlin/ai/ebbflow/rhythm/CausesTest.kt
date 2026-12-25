@@ -86,8 +86,8 @@ class CausesTest {
     }
 
     @Test fun unsafeTestsAreRefused() {
-        listOf("Stop my medication", "Skip breakfast", "Fast until noon", "Sleep less", "Double my dose", "No food after 6", "Melatonin at night", "Skip my tablet", "Take tablets later", "Half a tablet", "Intermittent fasting", "Fast on Mondays", "Drink alcohol").forEach { assertTrue(SelfTests.refuses(it), it) }
-        listOf("No phone after 22:00", "Evening walk", "No alcohol", "Read before bed", "Walk faster", "Eat breakfast", "Call a friend", "Cold shower", "No smoking", "No fast food", "Cook instead of tablet", "No tablet after 9 pm", "Tablet in another room").forEach { assertFalse(SelfTests.refuses(it), it) }
+        listOf("Stop my medication", "Skip breakfast", "Fast until noon", "Sleep less", "Double my dose", "No food after 6", "Melatonin at night", "Skip my tablet", "Take tablets later", "Half a tablet", "Intermittent fasting", "Fast on Mondays", "Water fast", "Take a pill", "Two pills less", "Try a 16 hour fast", "Drink alcohol").forEach { assertTrue(SelfTests.refuses(it), it) }
+        listOf("No phone after 22:00", "Evening walk", "No alcohol", "Read before bed", "Walk faster", "Eat breakfast", "Call a friend", "Cold shower", "No smoking", "No fast food", "New pillow", "Take a fast walk", "Walk fast every morning", "Fast intervals", "Dosed naps", "Cook instead of tablet", "No tablet after 9 pm", "Tablet in another room").forEach { assertFalse(SelfTests.refuses(it), it) }
     }
 
     @Test fun theDayGrowsTowardsJune() {

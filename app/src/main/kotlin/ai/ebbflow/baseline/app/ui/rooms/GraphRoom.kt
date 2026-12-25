@@ -79,11 +79,13 @@ fun GraphRoom(s: Scene, act: Acts, start: String? = null, first: Int = 0) {
                 // One line for each join, the surest first: a night's parts say the same as the night.
                 if (month < 0) {
                     var all by rememberSaveable { mutableStateOf(false) }
-                    val links = remember(a, joins, main, lit) { joins.filter { !lit || (it.a != main && it.b != main) }.mapNotNull { w -> w.of.firstOrNull { it.relation == Relation.LINK }?.let { e -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } } }.filter { it.explainedBy == null && it.say == null } }
-                    if (links.isNotEmpty()) { Part(if (lit) "Other links" else "Links", tip = SHAPE); val every = remember(a, links) { links + a.linkViews.filter { l -> l !in links && l.explainedBy == null && l.say == null && graph.node(l.a) != null && graph.node(l.b) != null && (!lit || (l.a != main && l.b != main)) } }
+                    val links = remember(a, joins, main, lit) { joins.filter { !lit || (it.a != main && it.b != main) }.mapNotNull { w -> w.of.firstOrNull { it.relation == Relation.LINK }?.let { e -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } } }.filter { it.explainedBy == null && !it.aside } }
+                    if (links.isNotEmpty()) { Part(if (lit) "Other links" else "Links", tip = SHAPE); val every = remember(a, links) { links + a.linkViews.filter { l -> l !in links && l.explainedBy == null && !l.aside && graph.node(l.a) != null && graph.node(l.b) != null && (!lit || (l.a != main && l.b != main)) } }
                     (if (all) every else links.take(6)).forEach { LinkLine(it, act) }; if (every.size > minOf(6, links.size)) Word(if (all) "Fewer" else "All ${every.size}", { all = !all }, Modifier.flush(), strong = false) }
                     val out = remember(a) { a.linkViews.filter { it.explainedBy != null } }
                     if (out.isNotEmpty() && !lit) { Part("Explained away"); out.take(4).forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, hint = l.explainedBy, go = false) } }
+                    val away = remember(a) { a.linkViews.filter { it.aside } }
+                    if (away.isNotEmpty() && !lit) { Part("Put away"); away.forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, go = false) } }
                 }
             }
             Spacer(Modifier.height(36.dp))

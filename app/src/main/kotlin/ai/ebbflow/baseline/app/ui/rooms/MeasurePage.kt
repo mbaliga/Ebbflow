@@ -44,7 +44,7 @@ fun MeasurePage(s: Scene, act: Acts, key: String, day: Long) {
     Page(m.row.label, act::back) {
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) { T(m.row.text, Type.number); m.row.tag?.let { T(it, Type.label, Modifier.padding(start = 16.dp, bottom = 10.dp)) } }
         Mid(listOfNotNull(Say.near(date, a.today), m.usual?.let { "usually $it" }).joinToString(", "), Type.label)
-        Words(choices.map { a.views.likeness.label(date, it) }, choices.indexOf(like).coerceAtLeast(0), { like = choices[it] }, Modifier.padding(top = 10.dp))
+        Words(choices.map { a.views.likeness.label(date, it) }, choices.indexOfFirst { a.views.likeness.label(date, it) == m.like }, { like = choices[it] }, Modifier.padding(top = 10.dp))
         StripPlot(m.row.strip, Modifier.padding(top = 4.dp).semantics { contentDescription = m.row.aloud }, tall = 44.dp)
 
         if (m.hours.any { it != null } || m.usualHours.any { it != null }) {
@@ -56,7 +56,7 @@ fun MeasurePage(s: Scene, act: Acts, key: String, day: Long) {
         if (by == 0) BoxColumns(y.week, y.lo, y.hi, y.weekAloud, at = m.row.strip.at.takeIf { m.row.strip.at == m.row.value }, atIn = date.dayOfWeek.isoDayNumber - 1) else BoxColumns(y.months, y.lo, y.hi, y.aloud)
 
         if (m.changes.isNotEmpty()) { Part("Changes"); m.changes.take(4).forEach { ChangeLine(it, act, named = false) } }
-        val links = remember(a) { a.linkViews.filter { (it.a == key || it.b == key) && it.explainedBy == null && it.say == null } }
+        val links = remember(a) { a.linkViews.filter { (it.a == key || it.b == key) && it.explainedBy == null && !it.aside } }
         if (links.isNotEmpty()) { var every by remember(key) { mutableStateOf(false) }; Part("Links"); (if (every) links else links.take(5)).forEach { LinkLine(it, act) }; if (links.size > 5) Word(if (every) "Fewer" else "All ${links.size}", { every = !every }, Modifier.flush(), strong = false) }
 
         if (Resolver.settles(key)) {

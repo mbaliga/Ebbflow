@@ -190,12 +190,16 @@ class Views(private val a: Analysis) {
         val shown = whole[day]
         // A morning always looks low next to whole days, a pulse as much as a count: the same hours are compared.
         val part = if (day == now) a.soFar[key] else null; val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
-        val days = if (part != null) before.filter { it in whole }.mapNotNull { d -> (part[d] ?: if (sum) 0.0 else null)?.let { d to it } } else before.mapNotNull { d -> whole[d]?.let { d to it } }
-        val at = if (part != null && shown != null) part[day] ?: if (sum) 0.0 else null else shown
+        fun off(at: Double?, days: List<Pair<LocalDate, Double>>) = if (at == null || days.size < 5) 0.0 else (at - Stats.median(days.map { it.second })) / Stats.robustSpread(days.map { it.second }, maxOf(abs(at) * 0.02, 1e-6))
+        fun beside(part: Map<LocalDate, Double>) = before.filter { it in whole }.mapNotNull { d -> (part[d] ?: if (sum) 0.0 else null)?.let { d to it } }
+        var days = if (part != null) beside(part) else before.mapNotNull { d -> whole[d]?.let { d to it } }
+        var at = if (part != null && shown != null) part[day] ?: if (sum) 0.0 else null else shown
+        // A walk in this very hour counts: next to days that had the whole hour, a count that isn't low now isn't low.
+        if (part != null && sum && shown != null && off(at, days) < 0) { val then = beside(a.soon[key].orEmpty()); if (off(shown, then) > off(at, days)) { days = then; at = shown } }
         val strip = Strip.of(days, at, Signals.kindOf(key).rollup == DailyRollup.SUM)
         val place = if (at == null) Place.UNKNOWN else place(at, days.map { it.second })
         val tag = Say.tag(place, days.size, timing(key), Say.isVital(key))
-        val off = if (at == null || days.size < 5) 0.0 else (at - Stats.median(days.map { it.second })) / Stats.robustSpread(days.map { it.second }, maxOf(abs(at) * 0.02, 1e-6))
+        val off = off(at, days)
         val aloud = listOfNotNull(label, shown?.let { Say.aloud(key, it, unit) } ?: "no reading", tag?.let(Say::inline) ?: "usual".takeIf { place == Place.USUAL },
             if (days.size >= 3) "next to ${days.size} ${Say.inline(likeness.label(day, like))}" else null).joinToString(", ")
         return MeasureRow(key, label, shown, shown?.let { Say.value(key, it, unit) } ?: "–", place, tag, strip, aloud, off)
