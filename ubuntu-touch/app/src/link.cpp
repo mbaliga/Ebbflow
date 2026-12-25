@@ -37,6 +37,8 @@ void Link::start()
     if (QFile::exists(own + "/classes.jsa")) args << "-XX:SharedArchiveFile=" + own + "/classes.jsa";
     if (QFile::exists(own + "/native/libsqlitejdbc.so")) args << "-Dorg.sqlite.lib.path=" + own + "/native" << "-Dorg.sqlite.lib.name=libsqlitejdbc.so";
     args << "-cp" << jars + "/ebbflow-touch.jar" << "ai.ebbflow.touch.MainKt" << data << cache + "/core";
+    // SQLite writes the whole record anew after a delete: in the app's own folder, not in the little there is in memory.
+    QProcessEnvironment around = QProcessEnvironment::systemEnvironment(); around.insert("SQLITE_TMPDIR", cache + "/java"); m_core.setProcessEnvironment(around);
     m_part.clear();
     m_core.start(qEnvironmentVariable("EBBFLOW_JAVA", own + "/jre/bin/java"), args);
 }

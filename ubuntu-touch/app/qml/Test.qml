@@ -21,7 +21,7 @@ Page {
         onPicked: window.change("test.did", { id: page.id, did: id === "y" }) }
     // An evening is known the next morning.
     T { width: parent.width; visible: page.t && page.t.late !== undefined; size: 22; topPadding: Ui.dp(14); text: visible ? (page.t.late ? qsTr("Yesterday: do it") : qsTr("Yesterday: as usual")) : "" }
-    Choice { visible: page.t && page.t.late !== undefined; options: page.answers(page.t && page.t.late === true); value: ""; onPicked: window.change("test.did", { id: page.id, did: id === "y", day: page.t.lateDay }) }
+    Choice { visible: page.t && page.t.late !== undefined; options: page.answers(page.t && page.t.late === true); value: ""; onPicked: window.act("test.did", { id: page.id, did: id === "y", day: page.t.lateDay }, qsTr("Yesterday saved")) }
     Section { text: qsTr("Days"); about: qsTr("Full cells: with the change. Drawn at random before the start.") }
     Fig { width: Math.min(parent.width, Ui.dp(420)); height: width / 14 * Math.ceil((page.t ? page.t.plan.length : 14) / 14); kind: "plan"; figure: page.t ? page.t.plan : ""; extra: page.t ? page.t.at : -1; Accessible.name: page.t ? qsTr("%1 days, half with the change").arg(page.t.plan.length) : "" }
     Section { visible: page.t && page.t.with !== undefined; text: page.t ? page.t.result : "" }

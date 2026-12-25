@@ -169,6 +169,49 @@ class CoreTest {
         c.ask("select", """{"key":"mood","on":true}"""); assertFalse("back, with its answer", "late" in view()); now = Instant.parse("2026-12-23T11:30:00Z")
     }
 
+    @Test fun `no page of the file keeps a copy of what was deleted`() {
+        // Pages are split and joined as readings come and go; only a record of some size shows it.
+        for (seed in 1..4) { val home = folder.newFolder(); val r = java.util.Random(seed.toLong()); val keys = listOf("mood", "weight.kg", "alcohol.drinks")
+            core(home).use { c -> keys.forEach { c.ask("habit", """{"label":"$it","key":"$it"}""") }; c.ask("habit", """{"label":"Tea"}""")
+                for (i in 60 downTo 0) (keys + "habit.tea").forEach { k -> if (r.nextInt(3) > 0) c.ask("log", """{"key":"$k","day":"${java.time.LocalDate.of(2026, 12, 23).minusDays(i.toLong())}","value":2}""") }
+                keys.forEach { k -> c.ask("select", """{"key":"$k","on":false}"""); c.ask("drop", """{"key":"$k"}"""); assertFalse(k, home.listFiles()!!.filter { it.name.startsWith("record.db") }.any { k in it.readText(Charsets.ISO_8859_1) }) } } }
+    }
+
+    private fun csv(name: String, rows: List<String>) = File(folder.newFolder(), name).apply { writeText("signal,start,end,value,device,kind\n" + rows.joinToString("\n")) }
+    @Test fun `an older file, or a clock that was ahead, doesn't change how far today was read`() {
+        fun day(i: Int) = java.time.LocalDate.of(2026, 12, 23).minusDays(i.toLong())
+        fun row(i: Int, h: String, v: Int) = "mindful.minutes,${day(i)}T$h:00,${day(i)}T$h:15,$v,W,watch"
+        core().use { c -> c.ask("bring", """{"file":"${csv("new.csv", (60 downTo 1).flatMap { listOf(row(it, "08", 10 + it % 3), row(it, "12", 10), row(it, "21", 10)) } + row(0, "08", 1) + row(0, "16", 1))}"}""")
+            fun said() = c.ask("day")["headline"].text
+            val was = said(); assertTrue(was, was.startsWith("Low")); c.ask("bring", """{"file":"${csv("old.csv", listOf(row(200, "08", 80)))}"}"""); assertEquals(was, said()) }
+        core().use { c -> val t = now.toEpochMilliseconds(); val h = 3_600_000L; val was = now
+            for (i in 40 downTo 1) { val x = t - i * 24 * h; now = Instant.fromEpochMilliseconds(x + 4 * h); c.ask("steps", """{"from":${x - 8 * h},"until":${x - 7 * h},"n":${3000 + i * 7}}"""); c.ask("steps", """{"from":${x - 2 * h},"until":${x - h},"n":3000}""") }
+            now = was; c.ask("steps", """{"from":${t - 2 * h},"until":$t,"n":100}"""); val few = c.ask("day")["headline"].text; assertTrue(few, "steps" in few.lowercase())
+            now = Instant.fromEpochMilliseconds(t + 14 * h); c.ask("steps", """{"from":${t + 13 * h},"until":${t + 14 * h},"n":10}""")
+            now = Instant.fromEpochMilliseconds(t + 600_000); c.ask("steps", """{"from":$t,"until":${t + 600_000},"n":10}"""); assertEquals(few, c.ask("day")["headline"].text); now = was }
+    }
+
+    @Test fun `what another phone's source said about something off is left out and named, and a source goes with all of its readings`() {
+        val made = File(folder.newFolder(), "s.db"); val zip = File(folder.newFolder(), "a.zip"); val src = "import:healthconnect"; val t = now.toEpochMilliseconds()
+        SqliteStore(made).use { s -> val l = ai.ebbflow.rhythm.Ledger(s, "android", { zone }, { now }); l.change { it.copy(open = setOf("weight.kg")) }
+            fun o(k: String, i: Int, u: String) = ai.ebbflow.rhythm.Observation.of(k, t - i * 86_400_000L, 70.0, u, ai.ebbflow.rhythm.Resolution.SAMPLE, src, zone.id, algo = "x", device = "Scale Z")
+            l.add((1..9).map { o("weight.kg", it, "kg") } + (1..9).map { o("steps", it, "count") }); val gone = (20..25).map { o("steps", it, "count") }; l.add(gone); s.withdraw(gone.map { it.id }, t, ai.ebbflow.rhythm.Reconcile.BY_SOURCE); l.settleAll()
+            zip.outputStream().use { f -> ai.ebbflow.rhythm.ZipSink(f).use { l.export(it, locked = true) } } }
+        val home = folder.newFolder()
+        core(home).use { c -> c.ask("habit", """{"label":"Tea"}"""); val r = c.ask("bring", """{"file":"$zip"}"""); assertEquals(listOf("Weight"), r.list("left").map { it.text }); assertEquals(0, r.list("kept").size)
+            c.ask("remove", """{"src":"$src"}"""); c.ask("forget", """{"src":"$src"}""") }
+        SqliteStore(File(home, "record.db")).use { s -> assertEquals(0, s.held("steps")) }; assertFalse("Scale Z" in File(home, "record.db").readText(Charsets.ISO_8859_1))
+    }
+
+    @Test fun `a habit joined to another shows its days, and a word typed in turns nothing sensitive on`() = core().use { c ->
+        c.ask("habit", """{"label":"Tea"}"""); c.ask("habit", """{"label":"Green tea"}"""); c.ask("join", """{"key":"habit.green-tea","to":"habit.tea"}"""); c.ask("log", """{"key":"habit.green-tea"}""")
+        assertEquals(listOf("1.0", "1.0"), c.ask("habits").list("habits").map { it["value"].text }); assertEquals(listOf("1", "1"), c.ask("habits").list("habits").map { it["week"].text })
+        c.ask("habit", """{"label":"Mood","key":"mood","how":"scale"}"""); c.ask("habit.end", """{"id":"h-mood"}"""); c.ask("select", """{"key":"mood","on":false}""")
+        assertEquals("a habit alone can be deleted too", 0, c.sensitive("mood")["kept"].jsonPrimitive.int); c.ask("habit", """{"label":"Mood","how":"done"}"""); assertFalse(c.sensitive("mood")["on"].jsonPrimitive.boolean)
+        c.ask("habit", """{"label":"Mood","key":"mood","how":"scale"}"""); assertTrue(c.sensitive("mood")["on"].jsonPrimitive.boolean); assertEquals("the one from before", 1, c.ask("habits").list("habits").count { it["key"].text == "mood" })
+        c.ask("select", """{"key":"mood","on":false}"""); c.ask("drop", """{"key":"mood"}"""); assertFalse("kept" in c.sensitive("mood").jsonObject); refuses("off") { c.ask("signal", """{"key":"mood"}""") }
+    }
+
     @Test fun `a test is drawn once, answered day by day and told only at the end`() = core().use { c ->
         c.ask("bring", """{"file":"${table().path}"}""")
         assertTrue(c.ask("test.ideas").list("ideas").any { i -> i.list("results").any { it["id"].text == "hr.resting" } })
@@ -222,7 +265,7 @@ class CoreTest {
         assertEquals(listOf("Tea"), c.ask("habits").list("habits").map { it["label"].text })
         refuses("off") { c.ask("log", """{"key":"weight.kg","value":70}""") }
         val out = zipped(File(c.ask("export")["file"].text)); assertFalse("weight.kg" in out); assertTrue("habit.tea" in out)
-        assertFalse(c.ask("day").list("signals").any { it["key"].text == "weight.kg" }); assertFalse("weight.kg" in c.ask("day").toString() + c.ask("habits"))
+        assertFalse(c.ask("day").list("signals").any { it["key"].text == "weight.kg" }); assertFalse("weight.kg" in c.ask("day").toString() + c.ask("habits").jsonObject.minus("ready"))
         // On again, everything is as it was.
         refuses("gone") { c.ask("select", """{"key":"weight.kg","on":true}"""); c.ask("drop", """{"key":"weight.kg"}""") }; assertEquals(was, weighed()); assertFalse("kept" in c.sensitive("weight.kg").jsonObject)
         // Deleted, it stays gone, and the rest stays.
@@ -240,7 +283,7 @@ class CoreTest {
         }
         core().use { b -> // one in use goes by its own
             b.ask("habit", """{"label":"Coffee"}""")
-            val r = b.ask("bring", """{"file":"$file"}"""); assertEquals(listOf("Mood"), r.list("left").map { it.text }); assertEquals("kept, and hidden", 1, b.sensitive("mood")["kept"].jsonPrimitive.int); assertFalse("Mood" in b.ask("habits").list("habits").toString())
+            val r = b.ask("bring", """{"file":"$file"}"""); assertEquals(listOf("Mood"), r.list("kept").map { it.text }); assertEquals("nothing left out", 0, r.list("left").size); assertEquals("kept, and hidden", 1, b.sensitive("mood")["kept"].jsonPrimitive.int); assertFalse("Mood" in b.ask("habits").list("habits").toString())
             b.ask("select", """{"key":"mood","on":true}"""); assertEquals("turned on, it is there", 1, b.ask("day").list("signals").count { it["key"].text == "mood" }); assertEquals(0, b.ask("bring", """{"file":"$file"}""").list("left").size)
         }
     }

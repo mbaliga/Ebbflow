@@ -36,7 +36,7 @@ inside = ["aa-exec", "-p", profile, "--"]
 
 core = subprocess.Popen(inside + [str(app / "core/jre/bin/java"), "-XX:+UseSerialGC", "-Xlog:disable", "-Xlog:all=error:stderr", f"-XX:SharedArchiveFile={app}/core/classes.jsa",
                                   f"-Djava.io.tmpdir={cache}/ebbflow/java", f"-Dorg.sqlite.lib.path={app}/core/native", "-Dorg.sqlite.lib.name=libsqlitejdbc.so", "-cp", f"{app}/core/jars/ebbflow-touch.jar",
-                                  "ai.ebbflow.touch.MainKt", str(data / "ebbflow"), str(cache / "ebbflow/core")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                                  "ai.ebbflow.touch.MainKt", str(data / "ebbflow"), str(cache / "ebbflow/core")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "SQLITE_TMPDIR": f"{cache}/ebbflow/java"})
 asked = 0
 def ask(op, **args):
     global asked; asked += 1; began = time.time()

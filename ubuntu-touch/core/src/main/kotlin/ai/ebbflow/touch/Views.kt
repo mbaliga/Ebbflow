@@ -187,8 +187,10 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
 
     // Habits.
 
+    /** One that is joined to another has its days there. */
+    private fun daysOf(h: Habit) = a.days.days(mine.merged[h.key]?.takeIf { !mine.off(it) } ?: h.key)
     private fun habit(h: Habit, day: LocalDate): JsonObject {
-        val days = a.days.days(h.key); val v = days[day]
+        val days = daysOf(h); val v = days[day]
         val logged = ledger.store.ofSource(Mine.ME, day.toEpochDay(), day.toEpochDay()).filter { it.key == h.key && it.isActive }.maxByOrNull { it.atMs }
         return buildJsonObject {
             put("id", h.id); put("key", h.key); put("label", mine.names[h.key] ?: h.label); put("how", h.how.name.lowercase()); put("step", h.step); h.daysAWeek?.let { put("daysAWeek", it) }
@@ -205,7 +207,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     fun habits(): JsonElement = buildJsonObject {
         val monday = today.minusDays((today.toEpochDays() + 3).mod(7))
         put("habits", buildJsonArray { habits.filter { it.active }.forEach { h ->
-            val days = a.days.days(h.key); val first = monday.minusDays(77)
+            val days = daysOf(h); val first = monday.minusDays(77)
             add(JsonObject(habit(h, today) + buildJsonObject {
                 // Twelve weeks, Monday first. Null: nobody was looking.
                 put("grid", Show.numbers((0..83).map { i -> first.plusDays(i).let { d -> if (d > today) null else if (!h.keptOn(d) && d != today) days[d]?.takeIf { it > 0 } else days[d] } }))
@@ -219,7 +221,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
         val all = ledger.habits(a)
         put("found", buildJsonArray { all.found.forEach { f -> addJsonObject { put("id", f.id); put("label", f.label); put("days", Say.weekdays(f.days)); put("seen", f.seen); put("of", f.of) } } })
         put("tests", buildJsonArray { all.tests.forEach { add(test(it)) } })
-        put("ready", buildJsonArray { Habits.IDEAS.filter { r -> mine.habits.none { it.active && it.key == r.key } }.forEach { i -> addJsonObject { put("key", i.key); put("label", i.label); put("how", i.how.name.lowercase()); put("step", i.step); put("sensitive", i.key in Signals.SENSITIVE) } } })
+        put("ready", buildJsonArray { Habits.IDEAS.filter { r -> habits.none { it.active && it.key == r.key } }.forEach { i -> addJsonObject { put("key", i.key); put("label", i.label); put("how", i.how.name.lowercase()); put("step", i.step); put("sensitive", i.key in Signals.SENSITIVE) } } })
         put("ended", buildJsonArray { habits.filter { h -> !h.active && mine.habits.none { it.active && it.key == h.key } }.forEach { addJsonObject { put("id", it.id); put("label", it.label) } } })
     }
 
@@ -255,7 +257,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     fun links(): JsonObject = buildJsonObject {
         put("links", buildJsonArray { found().forEach { add(link(it)) } })
         put("explained", buildJsonArray { a.linkViews.filter { it.explainedBy != null && it.say == null && shown(it.a) && shown(it.b) }.take(4).forEach { add(link(it)) } })
-        put("aside", buildJsonArray { mine.words.filter { it.say != LinkWord.Say.REASON && !mine.off(it.a) && !mine.off(it.b) }.forEach { w -> addJsonObject { put("a", w.a); put("b", w.b); put("aLabel", label(w.a)); put("bLabel", label(w.b)); put("say", w.say.name.lowercase()) } } })
+        put("aside", buildJsonArray { mine.words.filter { it.say != LinkWord.Say.REASON && shown(it.a) && shown(it.b) && it.a in a.days.keys && it.b in a.days.keys }.forEach { w -> addJsonObject { put("a", w.a); put("b", w.b); put("aLabel", label(w.a)); put("bLabel", label(w.b)); put("say", w.say.name.lowercase()) } } })
         put("days", a.days.keys.maxOfOrNull { a.days.days(it).size } ?: 0); put("needs", 28)
     }
 
@@ -306,17 +308,19 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
 
     // Choices.
 
+    /** The person made something about it: a habit, a test, a word on a link. */
+    private fun about(k: String) = mine.habits.any { it.key == k } || mine.tests.any { it.from == k || it.result == k } || mine.words.any { it.a == k || it.b == k }
     fun signals(): JsonElement = buildJsonObject {
         val every = (a.available + mine.open).distinct().filterNot { it.startsWith(Signals.APP_MINUTES_PREFIX) || Resolver.isRaw(it) }
         put("signals", buildJsonArray { ordered(every.filter { it !in Signals.SENSITIVE }).forEach { k -> addJsonObject { put("key", k); put("label", label(k)); put("on", k in a.selected && k !in mine.hidden); put("days", a.days.days(k).size) } } })
-        put("sensitive", buildJsonArray { Signals.SENSITIVE.sorted().forEach { k -> addJsonObject { put("key", k); put("label", label(k)); put("on", k in mine.open); a.kept[k]?.let { put("kept", it) } } } })
+        put("sensitive", buildJsonArray { Signals.SENSITIVE.sorted().forEach { k -> addJsonObject { put("key", k); put("label", label(k)); put("on", k in mine.open); if (mine.off(k) && (k in a.kept || about(k))) put("kept", a.kept[k] ?: 0) } } })
     }
 
     /** One signal as the person wants it: its name, what it is joined with, and whether it shows. */
     fun thing(key: String): JsonElement = buildJsonObject {
         put("key", key); put("label", label(key)); put("hidden", key in mine.hidden)
         put("same", buildJsonArray { if (!Resolver.settles(key)) a.available.filter { it != key && it !in mine.hidden && !app(it) && !Resolver.settles(it) && unit(it) == unit(key) }.sortedBy(::label).forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
-        put("joined", buildJsonArray { mine.merged.filterValues { it == key }.keys.forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
+        put("joined", buildJsonArray { mine.merged.filterValues { it == key }.keys.filterNot(mine::off).forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
     }
 
     fun sources(): JsonElement = buildJsonObject {

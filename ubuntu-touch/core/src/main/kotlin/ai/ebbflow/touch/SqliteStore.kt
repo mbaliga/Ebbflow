@@ -125,11 +125,14 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
         else change("INSERT OR REPLACE INTO texts (name, text) VALUES (?, ?)", listOf(name)) { setString(1, it); setString(2, text) }
 
     /** The file is rewritten too, so nothing of the record is left in its free pages. */
-    override fun clear() { together { TABLES.forEach { run("DELETE FROM $it") } }; run("VACUUM"); run("PRAGMA wal_checkpoint(TRUNCATE)") }
+    override fun clear() { together { TABLES.forEach { run("DELETE FROM $it") } }; scrub() }
     override fun close() = db.close()
 
-    /** After something was deleted for good: nothing of it is left in the log beside the file. What is deleted is written over with zeros. */
-    fun scrub() = run("PRAGMA wal_checkpoint(TRUNCATE)")
+    /**
+     * After something was deleted for good. What is deleted is written over with zeros, but a page that was moved can leave an old copy
+     * of a reading in the empty part of another. So the file is written anew, and the log beside it is emptied.
+     */
+    fun scrub() { run("VACUUM"); run("PRAGMA wal_checkpoint(TRUNCATE)") }
 
     /** Every device that recorded something, as its own name has it. */
     fun devices(): List<SourceRef> = refs("WHERE body = 1 AND $LIVE")
@@ -140,10 +143,10 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
 
     /** Sources the person took out, and how many readings of each are still here. */
     fun takenOut() = all("SELECT src, COUNT(*) FROM obs WHERE retracted_by = '${Reconcile.BY_PERSON}' AND src <> 'me' GROUP BY src ORDER BY src") { getString(1) to getLong(2) }.toMap()
-    /** Deletes what was taken out, for good. Which devices are not in the record any more. */
+    /** Deletes what was taken out, for good, with what the source itself had taken back. Which devices are not in the record any more. */
     fun forget(src: String) = together {
         val was = refs("WHERE src = '${src.replace("'", "''")}'").map { it.deviceId }.toSet(); val told = all("SELECT DISTINCT key FROM obs WHERE src = ?", src) { getString(1) }.map { Resolver.groupKey(it) }.toSet()
-        change("DELETE FROM obs WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it) }
+        change("DELETE FROM obs WHERE src = ? AND retracted IS NOT NULL", listOf(src)) { setString(1, it) }
         // The normals kept so far may hold what it said about these signals.
         val left = refs("").map { it.deviceId }.toSet()
         without { Resolver.groupKey(it) in told }

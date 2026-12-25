@@ -22,7 +22,7 @@
  {"do": "stack.itemAt(0).item.drop(stack.itemAt(0).item.d.sensitive.filter(function(m) { return m.key === 'mood' })[0])", "wait": 3, "shot": "27ca-delete"},
  {"do": "sheet.open = false; change('remove', {src: 'import:table'}); push('Sources', {})", "wait": 6},
  {"do": "stack.itemAt(1).item.flick.contentY = 9999; stack.itemAt(1).item.flick.returnToBounds()", "shot": "27d-taken-out"},
- {"do": "change('putback', {src: 'import:table'}); home(0); push('Files', {}); desk.results = [{kind: 'locked', added: 8204, skipped: 0, from: '3 Jan', until: '23 Dec', left: ['Mood', 'Weight']}, {no: 'Nothing in this file'}]", "wait": 6, "shot": "27e-left-out"},
+ {"do": "change('putback', {src: 'import:table'}); home(0); push('Files', {}); desk.results = [{kind: 'locked', added: 8204, skipped: 0, from: '3 Jan', until: '23 Dec', kept: ['Mood'], left: ['Weight']}, {no: 'Nothing in this file'}]", "wait": 6, "shot": "27e-left-out"},
  {"do": "home(0); push('Files', {}); desk.write('backup', {pass: 'correct horse battery'})", "wait": 10, "shot": "28-saved"},
  {"do": "change('erase'); home(0)", "wait": 5, "shot": "29-erased"},
  {"do": "ask('look', {file: '@HOME@/nothing'})", "shot": "30-trouble"}

@@ -16,7 +16,7 @@ Window {
     readonly property var tabs: [{ page: "Today", name: qsTr("Today") }, { page: "Time", name: qsTr("Time") }, { page: "Habits", name: qsTr("Habits") }, { page: "Graph", name: qsTr("Graph") }]
     property string day: ""      // the day being looked at, in every room; empty is today
 
-    function ask(op, args, then) { Core.ask(op, args || {}, function(ok, no) { if (no) { say(Ui.trouble(no)); if (no === "damaged") hurt() } else if (then) then(ok) }) }
+    function ask(op, args, then) { Core.ask(op, args || {}, function(ok, no) { if (no) { say(Ui.trouble(no)); if (no === "damaged") hurt(); if (no === "unwiped") greet() } else if (then) then(ok) }) }
     function change(op, args, then) { if (op !== "undo") toast.open = false; ask(op, args, function(ok) { greet(function() { if (then) then(ok) }) }) }
     function greet(then) { Core.ask("hello", { zone: Phone.zone(), h24: Qt.locale().timeFormat(Locale.ShortFormat).toLowerCase().indexOf("ap") < 0 }, function(h, no) { if (no) { if (ready && no !== "damaged") say(Ui.trouble(no)); else { ready = false; stuck = no } return } stuck = ""; hello = h; ready = true; stamp += 1; if (then) then() }) }
     /// Something in the record can't be read. Asking again tells whether it is the record itself, but not over and over.

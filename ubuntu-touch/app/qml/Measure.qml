@@ -12,7 +12,7 @@ Page {
     readonly property var rule: rules && rules.measures[group] ? rules.measures[group] : ({ first: [], overlap: "lead", left_out: [] })
     title: one ? one.label : qsTr("One device")
     function reload() { window.ask("sources", {}, function(x) { if (!page) return; if (!d || JSON.stringify(d.rules) !== JSON.stringify(x.rules)) bar.draft = null; d = x }) }
-    function edit(f) { var r = JSON.parse(JSON.stringify(rules)), m = r.measures[group] || { first: [], overlap: "lead", left_out: [] }; f(m); if (!m.first.length && m.overlap === "lead" && !m.left_out.length) delete r.measures[group]; else r.measures[group] = m; bar.draft = JSON.stringify(r) === JSON.stringify(d.rules) ? null : r }
+    function edit(f) { var r = JSON.parse(JSON.stringify(rules)), m = r.measures[group] || { first: [], overlap: "lead", left_out: [] }; if (m.overlap === "both") m.overlap = "lead"; f(m); if (!m.first.length && m.overlap === "lead" && !m.left_out.length) delete r.measures[group]; else r.measures[group] = m; bar.draft = JSON.stringify(r) === JSON.stringify(d.rules) ? null : r }
     function name(id) { var v = d.devices.filter(function(v) { return v.id === id })[0]; return v ? v.name : id }
     T { visible: page.d && !page.one; width: parent.width; soft: true; text: qsTr("Nothing to settle") }
     Section { visible: page.one !== null; text: qsTr("First") }

@@ -25,7 +25,7 @@ QtObject {
 
     function trouble(code) {
         return ({ empty: qsTr("Nothing in this file"), unknown: qsTr("Can’t read this kind of file"), damaged: qsTr("Damaged or cut off"), toobig: qsTr("Too big for this phone"), pass: qsTr("Wrong passphrase"),
-            short: qsTr("12 characters or more"), full: qsTr("Phone is full"), newer: qsTr("Made by a newer Ebbflow"), sample: qsTr("Leave the sample first"), gone: qsTr("File not found"), future: qsTr("Not yet"), refused: qsTr("Not something to test"), off: qsTr("Turned off in Signals") })[code] || qsTr("That didn’t work")
+            short: qsTr("12 characters or more"), full: qsTr("Phone is full"), newer: qsTr("Made by a newer Ebbflow"), sample: qsTr("Leave the sample first"), gone: qsTr("File not found"), future: qsTr("Not yet"), refused: qsTr("Not something to test"), off: qsTr("Turned off in Signals"), unwiped: qsTr("Gone from Ebbflow. The phone is too full to wipe it yet.") })[code] || qsTr("That didn’t work")
     }
     function kind(k) {
         return ({ watch: qsTr("Watch"), band: qsTr("Band"), ring: qsTr("Ring"), phone: qsTr("Phone"), chest_strap: qsTr("Chest strap"), head: qsTr("Headset"), scale: qsTr("Scale"), other: qsTr("Other"), unknown: qsTr("Unknown") })[k] || k

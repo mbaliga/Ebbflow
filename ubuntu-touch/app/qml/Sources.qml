@@ -35,7 +35,7 @@ Page {
                 else page.edit(function(r) { if (id === "main") page.lead(r, modelData, !main); if (id === "run") r.activities = { any: modelData.id }; if (id === "out") r.left_out = out ? r.left_out.filter(function(x) { return x !== modelData.id }) : r.left_out.concat([modelData.id]) }) }) } } }
 
     Section { visible: page.d && page.d.shared.length > 0; text: qsTr("By signal") }
-    Repeater { model: page.d ? page.d.shared : []; Row2 { text: modelData.label; value: { var m = page.rules && page.rules.measures[modelData.key]; return m && (m.first.length || m.overlap !== "lead" || m.left_out.length) ? qsTr("Own rule") : "" } onClicked: window.push("Measure", { key: modelData.key }) } }
+    Repeater { model: page.d ? page.d.shared : []; Row2 { text: modelData.label; value: { var m = page.rules && page.rules.measures[modelData.key]; return m && (m.first.length || m.overlap === "average" || m.left_out.length) ? qsTr("Own rule") : "" } onClicked: window.push("Measure", { key: modelData.key }) } }
 
     Section { visible: page.d && page.d.files.length > 0; text: qsTr("Brought in") }
     Repeater { model: page.d ? page.d.files : []; Row2 { text: Ui.source(modelData.src); value: Ui.count(modelData.n); onClicked: window.choose(Ui.source(modelData.src), [{ id: "remove", label: qsTr("Take out") }, { id: "", label: qsTr("Keep") }], function(id) { if (id) window.act("remove", { src: modelData.src }, qsTr("%1 taken out").arg(Ui.source(modelData.src))) }) } }
