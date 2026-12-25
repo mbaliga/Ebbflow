@@ -146,6 +146,16 @@ class HiddenTest {
         assertEquals(days(o).filterValues { it == 0.0 }.keys, days(n).filterValues { it == 0.0 }.keys)
     }
 
+    /** Coffee every third day, and a month of something written daily since: that says nothing about the days before it. */
+    @Test fun writingDailyLaterChangesNothingAboutTheDaysBefore() {
+        val key = "caffeine.mg"; val p = Phone(90); p.l.change { it.adding(Habit("c", key, "Coffee", HabitHow.AMOUNT, since = "${today.minusDays(90)}")) }
+        fun coffee(d: Int) = if (d % 3 == 0) listOf(of(key, d, 9, 80.0)) else emptyList()
+        fun zeros(q: Phone) = q.l.analyse().days.days(key).filterValues { it == 0.0 }.keys
+        p.live(45, ::coffee); val was = zeros(p) - today.minusDays(45); assertTrue(was.size > 25); val file = zip(p.l, true)
+        for (until in listOf(20, 0)) { p.live(until) { d -> coffee(d) + of("water.ml", d, 8, 250.0) }; assertTrue(zeros(p).containsAll(was), "$until") }
+        val n = Phone(44); n.l.change { it.adding(Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "${today.minusDays(44)}")) }; n.live(0) { d -> listOf(of("water.ml", d, 8, 250.0)) }; n.l.restore(BytesIn(file)); assertTrue(zeros(n).containsAll(was))
+    }
+
     @Test fun aFullPhoneStillOpens() {
         val p = Phone(40).live(0, ::plain); p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null); val steps = p.l.analyse().days.days("steps")
         p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null)

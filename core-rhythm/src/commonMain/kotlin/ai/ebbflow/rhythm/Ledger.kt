@@ -303,8 +303,8 @@ class Ledger(
         // without a word than is usual for them, and nobody was there: someone who stops writing has not stopped drinking.
         val there = (totals.filter { !m.off(it.key) && srcs[it.key]?.all { s -> s == Mine.ME } == true }.map { it.day } + m.habits.filterNot { m.off(it.key) }.flatMap { h -> (listOfNotNull(h.since, h.ended) + h.earlier.flatMap { e -> e.split('/') }).filter { it !in h.cut } }.map { LocalDate.parse(it).toEpochDay() }).distinct().sorted()
         // For someone who writes on most days, a day without a word is a day they forgot. Someone who writes on Sundays was there all week.
-        val silence = Mine.silence(there)
-        fun was(day: LocalDate): Boolean { val d = day.toEpochDay(); val at = there.binarySearch(d); if (at >= 0) return true; val next = -at - 1; return next in 1 until there.size && there[next] - there[next - 1] <= silence }
+        val spoke = HashMap<Int, Boolean>()
+        fun was(day: LocalDate): Boolean { val d = day.toEpochDay(); val at = there.binarySearch(d); if (at >= 0) return true; val next = -at - 1; return next in 1 until there.size && spoke.getOrPut(next) { Mine.there(there, next) } }
         fun own(key: String) = m.habits.filter { it.key == key }.flatMap { h -> (LocalDate.parse(h.since).toEpochDay() until (h.ended?.let { LocalDate.parse(it).toEpochDay() } ?: today().toEpochDay())).map(::dayOf) + h.earlier.flatMap { e -> val (from, until) = e.split('/').map(LocalDate::parse); (from.toEpochDay() until until.toEpochDay()).map(::dayOf) } }.filter(::was)
         val plain = totals.filterNot { m.off(it.key) }.groupBy { it.key }.mapValues { (key, rows) ->
             val rollup = Signals.kindOf(key).rollup
@@ -459,7 +459,7 @@ class Ledger(
         val ids = normals.mapTo(HashSet()) { it.id }
         repo.writeMetrics(sink, a.days, a.today)
         repo.writeResolved(sink, settled.values.flatMap { it.values }, a.sources)
-        repo.writeBaselines(sink, normals.filter { it.signals.isNotEmpty() }.distinctBy { it.id }.map { f -> if (f.supersedes in ids) f else f.copy(supersedes = null) })
+        repo.writeBaselines(sink, normals.filter { it.signals.isNotEmpty() }.distinctBy { it.id }.map { f -> if (f.supersedes != f.id && f.supersedes in ids) f else f.copy(supersedes = null) })
         repo.writeDerived(sink, a.snapshot?.changes.orEmpty(), a.snapshot?.graph)
     }
 
