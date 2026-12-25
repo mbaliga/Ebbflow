@@ -100,10 +100,11 @@ data class Mine(
     /** The days the person changed a habit. */
     internal fun asked(): Set<LocalDate> = habits.flatMapTo(HashSet()) { it.dates }.mapTo(HashSet(), LocalDate::parse)
 
-    /** Without the days up to [end] on which the person wrote nothing here, between two of [own], and did elsewhere, on [other]. */
+    /** Without the days up to [end] on which the person was not here, longer between two of [own] than is usual, and was elsewhere, on [other]. */
     internal fun unasked(own: Set<LocalDate>, other: Set<LocalDate>, end: LocalDate): Mine {
         if (own.isEmpty() || other.all { it in own }) return this
-        val gaps = (own.filter { it < end }.sorted() + end).zipWithNext().filter { (a, b) -> other.any { it > a && it < b } }.map { (a, b) -> a.plusDays(1).toString() to b.toString() }
+        val quiet = silence(own.map { it.toEpochDay() }.sorted())
+        val gaps = (own.filter { it < end }.sorted() + end).zipWithNext().filter { (a, b) -> b.toEpochDay() - a.toEpochDay() > quiet && other.any { it > a && it < b } }.map { (a, b) -> a.plusDays(1).toString() to b.toString() }
         return if (gaps.isEmpty()) this else copy(habits = habits.map { if (it.how == HabitHow.AUTOMATIC) it else it.without(gaps, "$end", it.active && off(it.key)) })
     }
 
@@ -129,7 +130,13 @@ data class Mine(
     fun kind(id: String): DayKind = (kinds + DayKind.BUILT_IN).firstOrNull { it.id == id } ?: DayKind(id, id, apart = false)
     fun allKinds(): List<DayKind> = DayKind.BUILT_IN + kinds.filter { k -> DayKind.BUILT_IN.none { it.id == k.id } }
 
-    companion object { const val ME = "me" }
+    companion object {
+        const val ME = "me"
+        private const val MIN_SILENCE = 4L
+        private const val MAX_SILENCE = 8L
+        /** For someone who writes on most days, a day without a word is a day they forgot. Someone who writes on Sundays was there all week. [days] in order. */
+        internal fun silence(days: List<Long>): Long = days.zipWithNext { a, b -> (b - a).toDouble() }.takeLast(60).let { g -> if (g.isEmpty()) MIN_SILENCE else if (Stats.median(g) <= 1) 1L else (Stats.quantile(g, 0.9) + 1).toLong().coerceIn(MIN_SILENCE, MAX_SILENCE) }
+    }
 }
 
 /** A stretch of days the person named: a trip, a cold, exams, a new job. */

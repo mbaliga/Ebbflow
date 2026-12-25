@@ -303,7 +303,7 @@ class Ledger(
         // without a word than is usual for them, and nobody was there: someone who stops writing has not stopped drinking.
         val there = (totals.filter { !m.off(it.key) && srcs[it.key]?.all { s -> s == Mine.ME } == true }.map { it.day } + m.habits.filterNot { m.off(it.key) }.flatMap { h -> (listOfNotNull(h.since, h.ended) + h.earlier.flatMap { e -> e.split('/') }).filter { it !in h.cut } }.map { LocalDate.parse(it).toEpochDay() }).distinct().sorted()
         // For someone who writes on most days, a day without a word is a day they forgot. Someone who writes on Sundays was there all week.
-        val silence = there.zipWithNext { a, b -> (b - a).toDouble() }.takeLast(60).let { g -> if (g.isEmpty()) MIN_SILENCE else if (Stats.median(g) <= 1) 1L else (Stats.quantile(g, 0.9) + 1).toLong().coerceIn(MIN_SILENCE, MAX_SILENCE) }
+        val silence = Mine.silence(there)
         fun was(day: LocalDate): Boolean { val d = day.toEpochDay(); val at = there.binarySearch(d); if (at >= 0) return true; val next = -at - 1; return next in 1 until there.size && there[next] - there[next - 1] <= silence }
         fun own(key: String) = m.habits.filter { it.key == key }.flatMap { h -> (LocalDate.parse(h.since).toEpochDay() until (h.ended?.let { LocalDate.parse(it).toEpochDay() } ?: today().toEpochDay())).map(::dayOf) + h.earlier.flatMap { e -> val (from, until) = e.split('/').map(LocalDate::parse); (from.toEpochDay() until until.toEpochDay()).map(::dayOf) } }.filter(::was)
         val plain = totals.filterNot { m.off(it.key) }.groupBy { it.key }.mapValues { (key, rows) ->
@@ -477,7 +477,7 @@ class Ledger(
         val had = keys().toHashSet(); val yes = chosen; val no = unchosen ?: yes?.let { y -> had.filterTo(HashSet()) { byItself(it) && it !in y } }
         val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>(); val normals = ArrayList<BaselineFile>(); val shy = HashSet<String>(); val last = HashMap<String, LocalDate>(); apart()
         // The days the person wrote something here, and there.
-        val ownDays = store.ofSource(Mine.ME, Long.MIN_VALUE, Long.MAX_VALUE).mapTo(HashSet()) { Series.localDate(it) }; val theirs = HashSet<LocalDate>(); val here0 = if (own) mine else null
+        val ownDays = store.ofSource(Mine.ME, Long.MIN_VALUE, Long.MAX_VALUE).mapTo(HashSet()) { Series.localDate(it) }; val theirs = HashSet<LocalDate>(); val wrote = HashSet<LocalDate>(); val here0 = if (own) mine else null
         val summary = store.together {
             owed()
             val latest = HashMap<String, Long>()
@@ -499,7 +499,7 @@ class Ledger(
             }
             val s = RepoImport().read(file, object : RepoImport.Keeper {
                 override fun readings(rows: List<Observation>) {
-                    rows.forEach { if (it.src == Mine.ME && here0?.off(it.key) != true) theirs += Series.localDate(it); if (it.key in Signals.SENSITIVE) { shy += it.key; val d = Series.localDate(it); if (last[it.key].let { l -> l == null || l < d }) last[it.key] = d }; if (it.retractedBy == Reconcile.BY_PERSON && it.src != Mine.ME) shy += it.src }
+                    rows.forEach { if (it.src == Mine.ME) { val d = Series.localDate(it); wrote += d; if (here0?.off(it.key) != true) theirs += d }; if (it.key in Signals.SENSITIVE) { shy += it.key; val d = Series.localDate(it); if (last[it.key].let { l -> l == null || l < d }) last[it.key] = d }; if (it.retractedBy == Reconcile.BY_PERSON && it.src != Mine.ME) shy += it.src }
                     val m = if (own) mine else state?.mine
                     // Whether a sensitive signal is on may only be told later in the file.
                     if (m != null) keep(rows, m) else { val (later, now) = rows.partition { it.key in Signals.SENSITIVE }; wait += later; keep(now, Mine()) }
@@ -527,11 +527,12 @@ class Ledger(
                 took.rules?.let { r -> write(RULES, SourceRules.serializer(), if (store.text(RULES) == null) r else rules.with(r)) }
                 // Which apps may read is asked on every phone anew.
                 took.mine?.let { 
-                    val today = today(); val made = (s.made?.let(LocalDate::parse) ?: s.lastMs?.let { ms -> localDay(ms, zone()) } ?: today).let { d -> minOf(maxOf(d, theirs.maxOrNull() ?: d), today) }
+                    val today = today(); val made = (s.made?.let(LocalDate::parse) ?: s.lastMs?.let { ms -> localDay(ms, zone()) } ?: today).let { d -> minOf(maxOf(d, wrote.maxOrNull() ?: d), today) }
                     val known = { key: String -> listOfNotNull(last[key], normals.filter { f -> f.signal(key) != null }.maxOfOrNull { f -> f.window.until }?.let(LocalDate::parse)).maxOrNull()?.let { d -> minOf(d, today) } }
                     // Two phones side by side: the days only one was used, the other asked nothing.
+                    // What is off here is no sign that the person was elsewhere: it may have been deleted here.
                     val theirDays = theirs + it.asked(); val hereDays = ownDays + here0?.asked().orEmpty()
-                    val then = it.unasked(theirDays, hereDays, made); if (own) mine = mine.unasked(hereDays, theirDays, today)
+                    val then = it.unasked(wrote + it.asked(), hereDays, made); if (own) mine = mine.unasked(hereDays, theirDays, today)
                     mine = if (own) mine.with(then, today, made, known) else then.moved(today, made, known) }
             }
             // What is read here, or on here, hides nothing.
@@ -564,8 +565,6 @@ class Ledger(
         private const val UNSELECTED = "unselected"
         const val MINE = "mine"
         /** Days without a word after which the person was not there: by how they write, and never more than a week. */
-        private const val MIN_SILENCE = 4L
-        private const val MAX_SILENCE = 8L
         private const val ALGO = "settled.algo"
         private val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
