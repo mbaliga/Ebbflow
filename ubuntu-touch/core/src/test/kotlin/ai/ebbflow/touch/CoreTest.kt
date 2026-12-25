@@ -385,6 +385,21 @@ class CoreTest {
         for (w in listOf("Watch A", "herapy", "hr.resting")) assertFalse(w, w in raw)
     }
 
+    @Test fun `a ready-made habit goes with what was written for it, and others' names stay`() {
+        core().use { c -> c.ask("habit", """{"label":"Mood","key":"mood","how":"scale"}"""); c.ask("log", """{"key":"mood","value":3}"""); val id = c.ask("habits").list("habits").single()["id"].text
+            c.ask("habit.end", """{"id":"$id"}"""); c.ask("habit.forget", """{"id":"$id"}"""); assertEquals(0, c.ask("day").list("signals").size); assertEquals(0, c.sensitive("mood")["held"].jsonPrimitive.int) }
+        core().use { c -> c.ask("bring", """{"file":"${table().path}"}"""); val w = c.ask("sources").list("devices").first { it["name"].text == "Watch A" }["id"].text
+            c.ask("rename", """{"key":"$w","name":"PRIYA"}"""); val rules = c.ask("sources")["rules"].jsonObject; c.ask("rules", """{"rules":${JsonObject(rules + ("main" to kotlinx.serialization.json.JsonPrimitive(w)))}}""")
+            c.ask("remove", """{"src":"import:table"}"""); c.ask("forget", """{"src":"import:table"}""")
+            java.util.zip.ZipFile(c.ask("backup", """{"pass":"correct horse battery"}""").let { c.ask("export")["file"].text }).use { z -> for (e in z.entries()) { val t = z.getInputStream(e).readBytes().decodeToString(); assertFalse(e.name, "PRIYA" in t || "watch-a" in t) } } }
+    }
+
+    @Test fun `a pause is no miss beside an older habit either`() {
+        core().use { c -> c.ask("habit", """{"label":"Read"}"""); c.ask("habit", """{"label":"Walk far"}"""); fun walk() = c.ask("habits").list("habits").single { it["label"].text == "Walk far" }
+            val id = walk()["id"].text; c.ask("log", """{"key":"${walk()["key"].text}","value":1}"""); now = Instant.parse("2026-12-26T06:00:00Z"); c.ask("habit.end", """{"id":"$id"}"""); now = Instant.parse("2027-01-18T06:00:00Z"); c.ask("habit.again", """{"id":"$id"}""")
+            now = Instant.parse("2027-01-20T06:00:00Z"); c.ask("hello"); assertEquals("the day it was ticked, and the two since", "3", walk()["seen28"].text); now = Instant.parse("2026-12-23T11:30:00Z") }
+    }
+
     @Test fun `days a habit was stopped were not missed`() {
         core().use { c -> c.ask("habit", """{"label":"Walk far"}"""); val id = c.ask("habits").list("habits").single()["id"].text; now = Instant.parse("2026-12-26T06:00:00Z"); c.ask("habit.end", """{"id":"$id"}""")
             now = Instant.parse("2027-01-20T06:00:00Z"); c.ask("hello"); c.ask("habit.again", """{"id":"$id"}"""); val h = c.ask("habits").list("habits").single(); assertEquals("0", h["seen28"].text); now = Instant.parse("2026-12-23T11:30:00Z") }

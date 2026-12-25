@@ -70,11 +70,11 @@ class Collect(
     }
 
     fun workout(ref: SourceRef, activity: String, at: Long, until: Long, zone: String = here.id) {
-        if (real(at) && until - at in MINUTE_MS..DAY_MS) put(Resolver.WORKOUT + activity, at, until, (until - at) / 60_000.0, "min", Resolution.SESSION, ref, zone)
+        if (real(at) && until - at in MINUTE_MS..DAY_MS) put(Resolver.WORKOUT + activity, at, until, (until - at) / 60_000.0, "min", Resolution.SESSION, ref, zone) else refused++
     }
 
     fun sleep(ref: SourceRef, at: Long, until: Long, stages: List<Pair<Span, SleepStage>> = emptyList(), zone: String = here.id) {
-        if (!real(at) || until - at !in SHORTEST_SLEEP_MS..DAY_MS) return
+        if (!real(at) || until - at !in SHORTEST_SLEEP_MS..DAY_MS) { refused++; return }
         val inside = stages.mapNotNull { (s, kind) ->
             val a = maxOf(s.start, at); val b = minOf(s.end, until)
             if (b > a) Span(a, b) to kind else null

@@ -2,6 +2,7 @@ package ai.ebbflow.touch
 
 import ai.ebbflow.rhythm.BaselineFile
 import ai.ebbflow.rhythm.DeviceKind
+import ai.ebbflow.rhythm.Mine
 import ai.ebbflow.rhythm.Observation
 import ai.ebbflow.rhythm.PrivacyClass
 import ai.ebbflow.rhythm.Reconcile
@@ -68,7 +69,7 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
 
     override fun resumeSource(src: String): Int = db.prepareStatement("UPDATE obs SET retracted = NULL, retracted_by = NULL WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'").use { it.setString(1, src); it.executeUpdate() }
     override fun drop(keys: Collection<String>): Int = together {
-        change("UPDATE baselines SET file = ? WHERE id = ?", baselines().map { it to it.without(keys) }.filter { (was, now) -> was != now }) { (_, now) -> setString(1, now.toJson()); setString(2, now.id) }
+        without { it in keys }
         keys.sumOf { key -> db.prepareStatement("DELETE FROM obs WHERE key = ?").use { it.setString(1, key); it.executeUpdate() } }
     }
 
@@ -137,13 +138,19 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
 
     /** Sources the person took out, and how many readings of each are still here. */
     fun takenOut() = all("SELECT src, COUNT(*) FROM obs WHERE retracted_by = '${Reconcile.BY_PERSON}' AND src <> 'me' GROUP BY src ORDER BY src") { getString(1) to getLong(2) }.toMap()
-    /** Deletes what was taken out, for good. */
+    /** Deletes what was taken out, for good. Which devices are not in the record any more. */
     fun forget(src: String) = together {
+        val was = refs("WHERE src = '${src.replace("'", "''")}'").map { it.deviceId }.toSet(); val told = all("SELECT DISTINCT key FROM obs WHERE src = ?", src) { getString(1) }.map { Resolver.groupKey(it) }.toSet()
         change("DELETE FROM obs WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it) }
-        // Every normal kept so far may hold what it said. The next look makes a new one, from what is left.
-        run("DELETE FROM baselines"); val left = refs("").map { it.deviceId }.toSet()
-        change("DELETE FROM labels WHERE key = ?", labels().keys.filter { it !in left }) { setString(1, it) }
+        // The normals kept so far may hold what it said about these signals.
+        val left = refs("").map { it.deviceId }.toSet()
+        without { Resolver.groupKey(it) in told }
+        change("DELETE FROM labels WHERE key = ?", (was - left)) { setString(1, it) }
+        was - left
     }
+    /** What the person wrote down for a signal, for good. */
+    fun dropMine(key: String) = together { without { it == key }; change("DELETE FROM obs WHERE key = ? AND src = '${Mine.ME}'", listOf(key)) { setString(1, it) } }
+    private fun without(gone: (String) -> Boolean) = change("UPDATE baselines SET file = ? WHERE id = ?", baselines().map { b -> b to b.without(b.signals.map { it.key }.filter(gone)) }.filter { (was, now) -> was != now }) { (_, now) -> setString(1, now.toJson()); setString(2, now.id) }
     /** Readings the person took out count again: these, and no others of their source. */
     fun resume(ids: Collection<String>) = change("UPDATE obs SET retracted = NULL, retracted_by = NULL WHERE id = ? AND retracted_by = '${Reconcile.BY_PERSON}'", ids) { setString(1, it) }
 
