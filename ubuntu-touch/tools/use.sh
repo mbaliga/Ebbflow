@@ -18,7 +18,7 @@ press 126 1063 2       # Keep
 press 707 212; press 707 212; press 707 212 2
 [ -z "${2:-}" ] || xdotool getwindowname "$id" >/dev/null
 xdotool windowclose "$id" 2>/dev/null || true; for _ in $(seq 20); do kill -0 $app 2>/dev/null || break; sleep .2; done
-db=$home/data/ebbflow.asystemofcells/ebbflow/record.db
+db=$home/data/ebbflow.asoc/ebbflow/record.db
 grep -v 'PulseAudio\|Lomiri\|Implicitly\|JAVA_TOOL\|^$' "$home/said" || true
 sqlite3 -readonly "$db" "SELECT text FROM texts WHERE name = 'mine'" | tee "$home/mine"; sqlite3 -readonly "$db" "SELECT COUNT(*), SUM(retracted IS NULL) FROM obs" | tee "$home/rows"
 grep -q '"label":"Evening walk"' "$home/mine" && grep -qx '2|1' "$home/rows"

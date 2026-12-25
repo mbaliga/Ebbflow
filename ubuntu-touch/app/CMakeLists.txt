@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 option(LOOK "Play a script and take pictures (tests only)" OFF)
-set(PACKAGE "ebbflow.asystemofcells" CACHE STRING "The package's name in the OpenStore")
+set(PACKAGE "ebbflow.asoc" CACHE STRING "The package's name in the OpenStore")
 file(STRINGS ../VERSION VERSION)
 find_package(Qt5 REQUIRED COMPONENTS Quick Qml DBus)
 

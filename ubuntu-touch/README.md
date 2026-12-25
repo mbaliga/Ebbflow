@@ -49,7 +49,7 @@ Not covered: a real step counter, the phone's file chooser, sound, and speed and
 
 Not uploaded. Before the first upload:
 
-1. Choose the package name. It is `ebbflow.asystemofcells` here, and **can't change after the first upload**. It stands in `package/manifest.json`, `app/CMakeLists.txt` and `tools/`.
+1. The package name is `ebbflow.asoc`. It **can't change after the first upload**.
 2. Sign in at open-store.io and submit a new app under that name.
 3. Upload the arm64 and amd64 packages for 24.04, and the arm64 one for 20.04.
 4. Fill in the listing from `package/LISTING.md`. The workflow's `pictures-arm64` has the screenshots.
