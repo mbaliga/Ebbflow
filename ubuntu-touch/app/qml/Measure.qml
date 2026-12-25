@@ -17,8 +17,9 @@ Page {
     T { visible: page.d && !page.one; width: parent.width; soft: true; text: qsTr("Nothing to settle") }
     Section { visible: page.one !== null; text: qsTr("First") }
     Choice { visible: page.one !== null; options: page.one ? [{ id: "", label: qsTr("Usual order") }].concat(page.one.devices.map(function(v) { return { id: v, label: page.name(v) } })) : []; value: page.rule.first[0] || ""; onPicked: page.edit(function(m) { m.first = id ? [id] : [] }) }
-    Section { visible: page.one !== null; text: qsTr("When two overlap"); about: qsTr("Average is only for levels such as heart rate: the average of two step counts means nothing.") }
-    Choice { visible: page.one !== null; options: [{ id: "lead", label: qsTr("First counts") }].concat(page.one && page.one.level ? [{ id: "average", label: qsTr("Average") }] : []).concat([{ id: "both", label: qsTr("Show both") }]); value: page.rule.overlap; onPicked: page.edit(function(m) { m.overlap = id }) }
+    // The average of two step counts means nothing, so there is a choice only for levels.
+    Section { visible: page.one !== null && page.one.level; text: qsTr("When two overlap") }
+    Choice { visible: page.one !== null && page.one.level; options: [{ id: "lead", label: qsTr("First counts") }, { id: "average", label: qsTr("Average") }]; value: page.rule.overlap === "average" ? "average" : "lead"; onPicked: page.edit(function(m) { m.overlap = id }) }
     Section { visible: page.one !== null; text: qsTr("Use") }
     Repeater { model: page.one ? page.one.devices : []; Toggle { text: page.name(modelData); on: page.rule.left_out.indexOf(modelData) < 0; onClicked: page.edit(function(m) { m.left_out = on ? m.left_out.concat([modelData]) : m.left_out.filter(function(x) { return x !== modelData }) }) } }
     RulesBar { id: bar }

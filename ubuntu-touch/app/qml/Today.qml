@@ -34,7 +34,7 @@ Page {
     }
     Word { visible: page.d && page.d.signals.some(function(s) { return !s.main }); text: page.every ? qsTr("Less") : qsTr("More"); onClicked: page.every = !page.every }
 
-    Repeater { model: page.d ? page.d.tests : []; Row2 { text: modelData.title; value: modelData.today ? qsTr("Today: do it") : qsTr("Today: as usual"); onClicked: window.push("Test", { id: modelData.id }) } }
+    Repeater { model: page.d ? page.d.tests : []; Row2 { text: modelData.title; value: modelData.today === undefined ? qsTr("Yesterday?") : modelData.today ? qsTr("Today: do it") : qsTr("Today: as usual"); onClicked: window.push("Test", { id: modelData.id }) } }
     Section { visible: page.d && !page.blank; text: qsTr("Kind of day"); about: qsTr("Training, travel, ill and off days are compared with their own kind.") }
     Flow { visible: page.d && !page.blank; width: parent.width
         Repeater { model: page.d ? page.d.kinds : []

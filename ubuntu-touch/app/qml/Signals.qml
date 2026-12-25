@@ -8,11 +8,11 @@ Page {
     function reload() { window.ask("signals", {}, function(x) { if (!page) return; d = x }) }
     T { visible: page.d && page.d.signals.length === 0; width: parent.width; soft: true; text: qsTr("None yet") }
     Repeater { model: page.d ? page.d.signals : []; Toggle { text: modelData.label; under: Ui.days(modelData.days); on: modelData.on; onClicked: window.change("select", { key: modelData.key, on: !modelData.on }) } }
-    Section { text: qsTr("Sensitive"); about: qsTr("Off: not kept, not shown, not in backups or exports.") }
-    Repeater { model: page.d ? page.d.sensitive : []; Toggle { text: modelData.label; under: modelData.held ? Ui.readings(modelData.held) : ""; on: modelData.on; onClicked: page.sensitive(modelData) } }
-    // Turning one off deletes what it holds, so that is asked first.
-    function sensitive(m) {
-        if (!m.on || !(m.held || m.used)) return window.change("select", { key: m.key, on: !m.on })
-        window.choose(m.label, [{ id: "off", label: qsTr("Turn off and delete"), value: m.held ? Ui.readings(m.held) : "" }, { id: "", label: qsTr("Leave on") }], function(id) { if (id) window.change("select", { key: m.key, on: false }) })
-    }
+    Section { text: qsTr("Sensitive"); about: qsTr("Off means not read, not asked, not shown.") }
+    Repeater { model: page.d ? page.d.sensitive : []
+        Column { width: parent.width
+            Toggle { text: modelData.label; on: modelData.on; onClicked: window.change("select", { key: modelData.key, on: !modelData.on }) }
+            // What was there before stays, hidden, until it is on again or the person deletes it.
+            Row2 { visible: modelData.kept !== undefined; text: modelData.kept === undefined ? "" : qsTr("%1 kept, hidden").arg(Ui.days(modelData.kept)); value: qsTr("Delete"); onClicked: page.drop(modelData) } } }
+    function drop(m) { window.choose(m.label, [{ id: "drop", label: qsTr("Delete %1 for good").arg(Ui.days(m.kept)) }, { id: "", label: qsTr("Keep") }], function(id) { if (id) window.change("drop", { key: m.key }) }) }
 }

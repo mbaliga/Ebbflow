@@ -18,7 +18,7 @@ Page {
             T { width: parent.width; size: r.no ? 20 : 32; text: r.no || Ui.added(r.added) }
             T { visible: text !== ""; width: parent.width; soft: true; text: r.no ? "" : page.names[r.kind] + "   " + (r.from || "") + " – " + (r.until || "") + (r.skipped > 0 ? "   " + (r.skipped === 1 ? qsTr("1 line left out") : qsTr("%1 lines left out").arg(Ui.count(r.skipped))) : "") }
             Item { width: 1; height: Ui.dp(14) }
-            T { visible: text !== ""; width: parent.width; color: Ui.warn; bottomPadding: Ui.dp(14); text: r.left && r.left.length ? qsTr("Off, so left out: %1").arg(r.left.join(", ")) : "" }
+            T { visible: text !== ""; width: parent.width; color: Ui.warn; bottomPadding: Ui.dp(14); text: r.left && r.left.length ? qsTr("Off, so not shown: %1").arg(r.left.join(", ")) : "" }
             T { visible: text !== ""; width: parent.width; color: Ui.warn; bottomPadding: Ui.dp(14); text: r.stopped && r.stopped.length ? qsTr("Taken out before, so not counted: %1").arg(r.stopped.map(Ui.source).join(", ")) : "" }
             Word { visible: r.stopped ? r.stopped.length > 0 : false; text: qsTr("Devices"); onClicked: window.push("Sources", {}) }
             Word { visible: r.left ? r.left.length > 0 : false; text: qsTr("Signals"); onClicked: window.push("Signals", {}) } } }

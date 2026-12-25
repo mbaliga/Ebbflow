@@ -10,7 +10,7 @@ One click package: a Qt window, and the shared engine (`core-rhythm/`) on a smal
 | Habits | By hand, in one tap. Those it sees in the days can be kept |
 | Watches, rings, other phones | From a file: Gadgetbridge, Amazfish, Apple Health, Fitbit, Samsung Health, CSV, or an Ebbflow backup or export |
 
-Mood, stress, alcohol, smoking, weight and periods are off until turned on. Off means not kept, not brought in from a backup, and not written out. Only the phone may delete its copy of a file another app hands over: Ebbflow tells it to once the file was read. What a person deletes is written over with zeros.
+Mood, stress, alcohol, smoking, weight and periods are off until turned on. Off means not read, not asked, not shown and not in an export. What is already there stays hidden, also in a locked backup, and is back when it is on again, or can be deleted for good. Only the phone may delete its copy of a file another app hands over: Ebbflow tells it to once the file was read. What a person deletes is written over with zeros.
 
 ## What Ubuntu Touch does not let an app do
 

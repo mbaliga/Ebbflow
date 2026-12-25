@@ -28,5 +28,5 @@ Page {
     T { visible: page.least !== ""; width: parent.width; size: 14; soft: true; text: qsTr("Could notice %1").arg(page.least) }
     Item { width: 1; height: Ui.dp(22) }
     Word { strong: true; text: qsTr("Start tomorrow"); enabled: page.result !== "" && (page.idea !== null || (page.own && name.text.trim() !== ""))
-        onClicked: { var r = page.result, a = { change: page.own ? name.text : page.idea.change, from: page.own ? page.from || undefined : page.idea.from, result: r, days: page.days, lag: page.own ? (/^(sleep|hr)/.test(r) ? 1 : 0) : page.idea.lag }; window.change("test.new", a, function(t) { window.pop(); window.push("Test", { id: t.id }) }) } }
+        onClicked: { var r = page.result, a = { change: page.own ? name.text : page.idea.change, from: page.own ? page.from || undefined : page.idea.from, result: r, days: page.days }; window.change("test.new", a, function(t) { window.pop(); window.push("Test", { id: t.id }) }) } }
 }
