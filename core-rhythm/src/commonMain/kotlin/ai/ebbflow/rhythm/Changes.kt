@@ -80,8 +80,10 @@ class ChangeDetector(
         if (days.size < minReferenceDays + minRecentDays) return emptyList()
         val kind = Signals.kindOf(key, signalUnit)
         val byFrequency = kind.absent == Absent.ZERO && days.values.count { it == 0.0 } >= 0.3 * days.size
+        // Weekends are their own thing: left in, they pass for noise and hide what moved.
+        val plain = if (byFrequency || Say.isVital(key)) days else weekless(days)
         val flags = days.keys.mapNotNull { day -> if (byFrequency) howOften(day, days, FREQUENCY_DAYS) ?: howOften(day, days, FREQUENCY_LONG)
-            else evaluate(day, days, Say.isVital(key)) ?: if (Say.isVital(key)) null else slowly(day, days) }
+            else evaluate(day, days, Say.isVital(key), kind.absent == Absent.ZERO) ?: if (Say.isVital(key)) null else slowly(day, days, plain, LONG_DAYS) ?: slowly(day, days, plain, referenceDays) }
         val unit = if (byFrequency) DAYS_A_WEEK else kind.unit.takeIf { it != "value" } ?: signalUnit
 
         val events = mutableListOf<ChangeEvent>()
@@ -95,6 +97,7 @@ class ChangeDetector(
             // It lasts for as long as things stay nearer to the new than to the old, also after four weeks have made the new usual.
             val look = if (byFrequency) FREQUENCY_DAYS else recentDays; var until = run.last().day
             for (d in days.tailMap(until.plusDays(1)).keys) { val then = level(d.minusDays(look - 1L), d) ?: continue; if (abs(then - now) <= abs(then - first.before)) until = d else break }
+            until = lastOf(days, from, until, first.before, now, byFrequency, if (Say.isVital(key)) 2.0 else 3.0)
             val after = level(from, until) ?: now
             val last = events.lastOrNull()
             // The same change, seen again before the first was over.
@@ -161,17 +164,18 @@ class ChangeDetector(
 
     private fun fit(days: List<Boolean>, p: Double): Double = days.sumOf { kotlin.math.ln(if (it) p else 1 - p) }
 
-    private fun evaluate(day: LocalDate, days: DayValues, drifts: Boolean): Flag? {
+    private fun evaluate(day: LocalDate, days: DayValues, drifts: Boolean, written: Boolean): Flag? {
         val recentFrom = day.minusDays(recentDays - 1L)
         val refFrom = recentFrom.minusDays(referenceDays.toLong())
         val recent = days.subMap(recentFrom, day.plusDays(1))
         val reference = days.subMap(refFrom, recentFrom).values.toList()
-        if (recent.size < minRecentDays || reference.size < minReferenceDays) return null
+        // Of what can be nothing at all, three days say too little: they may be the three without.
+        if (recent.size < (if (written) recentDays - 1 else minRecentDays) || reference.size < minReferenceDays) return null
 
         val before = Stats.median(reference)
         val after = Stats.median(recent.values.toList())
         val spread = Stats.robustSpread(reference, maxOf(abs(before) * 0.01, 1e-6))
-        if (abs(after - before) < threshold * spread * (if (drifts) carry(days.subMap(refFrom, recentFrom)).coerceAtMost(1.6) else 1.0)) return null
+        if (abs(after - before) < (if (drifts) threshold * carry(days.subMap(refFrom, recentFrom)).coerceAtMost(1.6) else threshold * 1.25) * spread) return null
 
         val direction = if (after > before) Direction.UP else Direction.DOWN
         val low = Stats.quantile(reference, 0.1)
@@ -182,11 +186,39 @@ class ChangeDetector(
         return Flag(day, direction, outside.keys.min(), before, after, spread)
     }
 
-    /** Two weeks next to the four before: ranks, so one wild day counts as one day. */
-    private fun slowly(day: LocalDate, days: DayValues): Flag? {
-        val recentFrom = day.minusDays(LONG_DAYS - 1L); val refFrom = recentFrom.minusDays(referenceDays.toLong())
+    /**
+     * The last day of a change that is over: the days after it look like before. Three days of doubt are allowed, for a body
+     * signal two, and for a habit it takes odds of twenty to one.
+     */
+    private fun lastOf(days: DayValues, from: LocalDate, until: LocalDate, before: Double, now: Double, often: Boolean, doubt: Double): LocalDate {
+        val list = days.subMap(from, until.plusDays(1)).entries.toList(); if (list.size < 3) return until
+        if (often) {
+            // The first part at its own pace and the rest at the pace of before, next to all of it at one pace.
+            val yes = list.map { it.value > 0 }; val p = (before / 7).coerceIn(0.03, 0.97)
+            fun own(l: List<Boolean>) = fit(l, (l.count { it } + 0.5) / (l.size + 1.0))
+            val cut = (1 until list.size).maxBy { own(yes.subList(0, it)) + fit(yes.subList(it, yes.size), p) }
+            return if (own(yes.subList(0, cut)) + fit(yes.subList(cut, yes.size), p) - own(yes) >= doubt) list[cut - 1].key else until
+        }
+        val half = (before + now) / 2
+        // How much more each day looks like the change than like before.
+        val votes = list.map { (_, v) -> if ((v > half) == (now > before)) 1.0 else -1.0 }
+        var tail = 0.0; var worst = 0.0; var cut = list.size
+        for (i in list.indices.reversed()) { if (i == 0) break; tail += votes[i]; if (tail < worst) { worst = tail; cut = i } }
+        return if (-worst >= doubt) list[cut - 1].key else until
+    }
+
+    /** [days] without what a weekend usually adds or takes away. */
+    private fun weekless(days: DayValues): DayValues {
+        val (end, week) = days.entries.partition { Perspective.isWeekend(it.key) }; if (end.size < 6 || week.size < 15) return days
+        val gap = Stats.median(end.map { it.value }) - Stats.median(week.map { it.value })
+        return DayValues.of(days.mapValues { (d, v) -> if (Perspective.isWeekend(d)) v - gap else v })
+    }
+
+    /** The last weeks next to the four before: ranks, so one wild day counts as one day. [raw] is what is told, [days] what is weighed. */
+    private fun slowly(day: LocalDate, raw: DayValues, days: DayValues, window: Int): Flag? {
+        val recentFrom = day.minusDays(window - 1L); val refFrom = recentFrom.minusDays(referenceDays.toLong())
         val recent = days.subMap(recentFrom, day.plusDays(1)); val earlier = days.subMap(refFrom, recentFrom); val reference = earlier.values.toList()
-        if (recent.size < LONG_DAYS * 3 / 4 || reference.size < referenceDays * 3 / 4) return null
+        if (recent.size < window * 3 / 4 || reference.size < referenceDays * 3 / 4) return null
         val before = Stats.median(reference); val after = Stats.median(recent.values.toList())
         val spread = Stats.robustSpread(reference, maxOf(abs(before) * 0.01, 1e-6))
         if (abs(after - before) < LONG_THRESHOLD * spread) return null
@@ -196,7 +228,7 @@ class ChangeDetector(
         // It began on the day after which the two weeks look most unlike the time before.
         val list = recent.entries.toList(); val half = (before + after) / 2
         val onset = list.indices.maxBy { i -> list.withIndex().sumOf { (k, e) -> val moved = (e.value > half) == (after > before); if ((k >= i) == moved) 1.0 else 0.0 } }
-        return Flag(day, if (after > before) Direction.UP else Direction.DOWN, list[onset].key, before, after, spread)
+        return Flag(day, if (after > before) Direction.UP else Direction.DOWN, list[onset].key, Stats.median(raw.subMap(refFrom, recentFrom).values.toList()), Stats.median(raw.subMap(recentFrom, day.plusDays(1)).values.toList()), spread)
     }
 
     /** How much less a run of days is worth because each carries over to the next: 1 when it does not. */
@@ -215,7 +247,7 @@ class ChangeDetector(
         private const val LONG_DAYS = 14
         private const val LONG_THRESHOLD = 0.8
         /** In standard errors. The record is looked at every day here too. */
-        private const val LONG_SURE = 3.3
+        private const val LONG_SURE = 3.4
         /** The same record is looked at again every day, so a single look has to be very sure. */
         private const val FREQUENCY_CHANCE = 0.003
     }

@@ -183,7 +183,13 @@ class RhythmRepository private constructor(private val context: Context) {
     /** The app is looked at again: what is new is read, unless that was done a moment ago. A new day always counts as new. */
     suspend fun catchUp() {
         val stale = lock.withLock { System.currentTimeMillis() - prefs.getLong(K_SYNC, 0L) !in 0..MINUTE_MS || dayPassed() }
-        if (stale) sync() else refreshSources()
+        // The day first, and then the reading, which can take a while: nothing may be answered on yesterday's page.
+        if (_state.value.a != null && lock.withLock { dayPassed() }) redraw()
+        if (stale) return sync()
+        val was = _state.value.sources; refreshSources(); val now = _state.value.sources
+        // Something was allowed meanwhile, here or in Android's own settings.
+        fun open(s: RhythmState.Sources) = s.health + s.feeds.filter { it.granted }.mapNotNull { it.installedPackage } + (if (s.usageAllowed) setOf("usage") else emptySet())
+        if ((open(now) - open(was)).isNotEmpty()) sync()
     }
 
     /** Whether what is drawn was worked out on another day than this one. */

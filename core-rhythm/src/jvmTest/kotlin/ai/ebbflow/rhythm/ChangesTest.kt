@@ -67,4 +67,31 @@ class ChangesTest {
         val dip = ChangeDetector().detect(life(3, 220, steps = { d -> if (d in 120..135) 0.3 else 1.0 }), listOf("steps")).first { it.direction == Direction.DOWN }
         assertTrue(dip.until, dip.until in Fixtures.START.plusDays(130).toString()..Fixtures.START.plusDays(145).toString())
     }
+
+    /** Later nights at weekends, one night carrying over to the next. */
+    private fun bed(seed: Int, days: Int, by: (Int) -> Double, sd: Double = 35.0): DayTable {
+        val r = java.util.Random(seed.toLong() + 900); var e = 0.0
+        return DayTable(mapOf("sleep.midpoint" to (0 until days).associate { d -> e = 0.3 * e + sd * 0.95 * r.nextGaussian(); val day = Fixtures.START.plusDays(d); day to 190 + by(d) + e + if (Perspective.isWeekend(day)) 60 else 0 }))
+    }
+
+    @Test fun anHourLaterToBedIsNoticed() {
+        val n = (1..40).count { s -> ChangeDetector().detect(bed(s, 140, { d -> if (d < 100) 0.0 else 60.0 }), listOf("sleep.midpoint")).any { it.direction == Direction.UP && it.until >= Fixtures.START.plusDays(110).toString() } }
+        val none = (1..60).sumOf { ChangeDetector().detect(bed(it, 256, { 0.0 }), listOf("sleep.midpoint")).size } / 60.0
+        println("an hour later to bed: $n of 40; steady: $none"); assertTrue("$n", n >= 28); assertTrue("$none", none <= 0.6)
+    }
+
+    @Test fun whatIsOverIsOver() {
+        val r = java.util.Random(12); var wrong = 0; var found = 0
+        for (s in 1..40) {
+            // A week ill, and then the heart is as before.
+            val ill = DayTable(mapOf("hr.resting" to (0 until 124).associate { Fixtures.START.plusDays(it) to 58 + 1.8 * r.nextGaussian() + if (it in 113..119) 7 else 0 }))
+            val e = ChangeDetector().detect(ill, listOf("hr.resting")).lastOrNull { it.direction == Direction.UP && it.until >= Fixtures.START.plusDays(113).toString() } ?: continue
+            found++; if (e.until > Fixtures.START.plusDays(121).toString()) wrong++
+        }
+        // Three weeks without a workout, then back to four a week for ten days.
+        val back = (1..40).mapNotNull { s -> ChangeDetector().detect(life(s, 141, train = { d -> if (d in 110..130) 0.0 else 0.6 }), listOf("exercise.minutes")).lastOrNull { it.direction == Direction.DOWN && it.until >= Fixtures.START.plusDays(112).toString() } }
+        val still = back.count { it.until >= Fixtures.START.plusDays(140).toString() }
+        println("ill: found $found, still told $wrong; workouts: found ${back.size}, still told $still")
+        assertTrue("$found", found >= 34); assertTrue("$wrong", wrong <= 3); assertTrue("$still", still <= 4)
+    }
 }

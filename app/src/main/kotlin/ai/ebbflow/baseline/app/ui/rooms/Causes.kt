@@ -90,7 +90,7 @@ fun TestPage(s: Scene, act: Acts, id: String) {
         Part("Days", tip = "Full cells: with the change. Drawn at random before the start.")
         Plan(t.plan, t.dayNumber)
         t.strip?.let { st -> if (t.with.isNotEmpty()) { Part(t.result); Mid("With"); TestPlot(t.with, t.without, st); Mid("Without") } }
-        if (t.verdict == Verdict.RUNNING) { if (t.dayNumber >= 0) Mid("Answered ${t.did.size} of ${t.dayNumber + 1} days", Type.label, Modifier.padding(top = 14.dp)) }
+        if (t.verdict == Verdict.RUNNING) { if (t.dayNumber >= 0) Mid("Answered ${t.did.size} of ${minOf(t.dayNumber + 1, t.days)} days", Type.label, Modifier.padding(top = 14.dp)) }
         else if (!silent) t.kept?.let { Mid(it, Type.label, Modifier.padding(top = 14.dp)) }
         if (t.verdict == Verdict.RUNNING) { Mid("Result: ${t.ready}", modifier = Modifier.padding(top = 20.dp)); Word("Stop the test", { act.change("Stopped", set { it.copy(stopped = a.today.toString()) }) }, strong = false) }
         else Word("Remove", { act.change("Removed") { m -> m.copy(tests = m.tests.filterNot { it.id == id }) }; act.back() }, Modifier.padding(top = 14.dp).flush(), strong = false)

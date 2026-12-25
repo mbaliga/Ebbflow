@@ -95,7 +95,7 @@ fun DeviceLanes(s: Scene, d: ai.ebbflow.rhythm.DayLines, key: String?) {
 /** What moved, from what to what, since when. A tap says why. */
 @Composable
 fun ChangeLine(e: ChangeMark, act: Acts, named: Boolean = true) =
-    Line(if (named) e.label else e.text, { act.go(Place.Days(e.from, e.until)) }, hint = (if (named) e.text + "   " else "") + e.dates, value = e.reason ?: "Why?", go = false)
+    Line(if (named) e.label else e.text, { act.go(Place.Days(e.from, e.until, e.mark)) }, hint = (if (named) e.text + "   " else "") + e.dates, value = e.reason ?: "Why?", go = false)
 
 @Composable
 fun LinkLine(l: ai.ebbflow.rhythm.LinkView, act: Acts) = Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, hint = listOfNotNull(l.word, l.effect?.let { "$it per ${l.per}" }).joinToString("   "), lead = { Sureness(minOf(l.step.ordinal, 4)) }, go = false)

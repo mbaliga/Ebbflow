@@ -167,7 +167,7 @@ class LinkStudy(private val table: DayTable, private val mine: Mine, private val
         if (v <= 0 || without <= 0) return 0.0 to false
         val carry = (1..2).sumOf { k -> (1 - k / 3.0) * (0 until n - k).sumOf { (gain[it] - mean) * (gain[it + k] - mean) } / n / v }
         val share = 1 - with / without
-        return (share * 1000).roundToLong() / 1000.0 to (mean / sqrt(v * maxOf(1 + 2 * carry, 0.5) / n) > 1.645 && share >= MIN_GAIN)
+        return (share * 1000).roundToLong() / 1000.0 to (mean / sqrt(v * maxOf(1 + 2 * carry, 0.5) / n) > 2.0 && share >= MIN_GAIN)
     }
 
     /** Least squares on the rows before [t], then its forecast for row [t]. */
