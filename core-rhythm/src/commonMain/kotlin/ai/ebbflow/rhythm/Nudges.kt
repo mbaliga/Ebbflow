@@ -27,4 +27,7 @@ object Nudges {
         }
         return out.sortedBy { it.atMs }
     }
+
+    /** Every reminder from [since] to [now], both counted: two may stand at the same minute, and Android can be late with them. */
+    fun due(mine: Mine, since: Long, now: Long, zone: TimeZone, done: (Habit, day: Long) -> Boolean): List<Nudge> = ahead(mine, since - 1, zone, 2, done).filter { it.atMs <= now }
 }

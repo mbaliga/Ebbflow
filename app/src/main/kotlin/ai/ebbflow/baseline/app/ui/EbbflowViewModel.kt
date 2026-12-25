@@ -57,10 +57,12 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     val scene: StateFlow<Scene> = combine(repo.state, busy, incoming, turn) { s, b, i, _ -> scene(s, b, i) }.stateIn(viewModelScope, SharingStarted.Eagerly, scene(repo.state.value, false, null))
 
     private var opened = false
-    init { run { repo.redraw(); opened = true; repo.sync() } }
-
+    // Above init, which already uses it.
     /** A full phone must not close the app: what is there can still be read and exported. */
     private val full = CoroutineExceptionHandler { _, e -> if (generateSequence(e) { it.cause }.any { it is SQLiteFullException || it is java.io.IOException }) say("This phone is full. Not saved.") else throw e }
+
+    init { run { repo.redraw(); opened = true; repo.sync() } }
+
     private fun run(what: suspend CoroutineScope.() -> Unit) { viewModelScope.launch(full, block = what) }
     fun say(text: String?, undo: (suspend () -> Unit)? = null) { told.value = text?.let { Told(it, undo) } }
     fun undo() { val t = told.value; told.value = null; t?.undo?.let { u -> run { u() } } }

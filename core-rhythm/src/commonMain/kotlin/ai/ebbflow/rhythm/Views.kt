@@ -150,7 +150,7 @@ data class BoxCol(val label: String, val dots: List<Dot>, val box: Box?, val mid
 
 /** One signal by month and by weekday. */
 @Serializable
-data class YearView(val key: String, val label: String, val lo: Double, val hi: Double, val months: List<BoxCol>, val week: List<BoxCol>, val aloud: String)
+data class YearView(val key: String, val label: String, val lo: Double, val hi: Double, val months: List<BoxCol>, val week: List<BoxCol>, val aloud: String, /** The weekdays, read out. */ val weekAloud: String)
 
 /** One signal on its own. */
 @Serializable
@@ -223,7 +223,7 @@ class Views(private val a: Analysis) {
         }
         val odd = odd(rows)
         if (odd.isEmpty()) return if (day == now) "Usual so far" else "A usual ${likeness.one(day, like)}"
-        val words = odd.map { Say.unusual(it.key, it.label, high = it.off > 0) }
+        val words = odd.map { if (it.key == "exercise.minutes" && it.value == 0.0) "No workout" else Say.unusual(it.key, it.label, high = it.off > 0) }
         return words.first() + words.drop(1).joinToString("") { ", " + Say.inline(it) }
     }
 
@@ -297,7 +297,8 @@ class Views(private val a: Analysis) {
         val lo = if (Signals.kindOf(key).rollup == DailyRollup.SUM && low < 0.35 * hi) 0.0 else low
         val unit = Signals.kindOf(key, a.days.unit(key)).unit
         return YearView(key, a.labelOf(key), lo, if (hi > lo) hi else lo + 1, months, week,
-            a.labelOf(key) + ", " + months.joinToString(", ") { m -> "${m.label} ${m.mid?.let { Say.aloud(key, it, unit) }}" })
+            a.labelOf(key) + ", " + months.joinToString(", ") { m -> "${m.label} ${m.mid?.let { Say.aloud(key, it, unit) } ?: "none"}" },
+            week.joinToString(", ") { g -> "${g.label} ${g.mid?.let { Say.aloud(key, it, unit) } ?: "none"}" })
     }
 
     companion object {

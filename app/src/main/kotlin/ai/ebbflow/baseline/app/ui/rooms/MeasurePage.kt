@@ -49,11 +49,11 @@ fun MeasurePage(s: Scene, act: Acts, key: String, day: Long) {
 
         if (m.hours.any { it != null } || m.usualHours.any { it != null }) {
             Part("Hours", tip = "Solid is this day. Hatched is your usual.")
-            HoursPlot(m.hours, m.usualHours, Signals.kindOf(key).rollup != DailyRollup.SUM, "Hour by hour, busiest at ${Say.clock((m.hours.withIndex().maxByOrNull { it.value ?: 0f }?.index ?: 0) * 60)}")
+            HoursPlot(m.hours, m.usualHours, Signals.kindOf(key).rollup != DailyRollup.SUM, "Hour by hour" + if (m.hours.any { it != null } && Signals.kindOf(key).rollup == DailyRollup.SUM) ", busiest at ${Say.clock((m.hours.withIndex().maxByOrNull { it.value ?: 0f }?.index ?: 0) * 60)}" else "")
         }
         Words(listOf("Weekdays", "Months"), by, { by = it }, Modifier.padding(top = 24.dp))
         val y = m.year
-        if (by == 0) BoxColumns(y.week, y.lo, y.hi, y.aloud, at = m.row.strip.at.takeIf { m.row.strip.at == m.row.value }, atIn = date.dayOfWeek.isoDayNumber - 1) else BoxColumns(y.months, y.lo, y.hi, y.aloud)
+        if (by == 0) BoxColumns(y.week, y.lo, y.hi, y.weekAloud, at = m.row.strip.at.takeIf { m.row.strip.at == m.row.value }, atIn = date.dayOfWeek.isoDayNumber - 1) else BoxColumns(y.months, y.lo, y.hi, y.aloud)
 
         if (m.changes.isNotEmpty()) { Part("Changes"); m.changes.take(4).forEach { ChangeLine(it, act, named = false) } }
         val links = remember(a) { a.linkViews.filter { (it.a == key || it.b == key) && it.explainedBy == null && it.say == null } }

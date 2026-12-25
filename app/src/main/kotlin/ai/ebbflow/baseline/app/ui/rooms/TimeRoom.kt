@@ -141,7 +141,7 @@ private fun YearPane(s: Scene, act: Acts) {
         BoxColumns(y.months, y.lo, y.hi, y.aloud, Modifier.padding(top = 18.dp), tall = 250.dp)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) { Mid(Say.value(k, y.lo)); Spacer(Modifier.weight(1f)); Mid(Say.value(k, y.hi)) }
         Words(listOf("All") + DayNames.week(), only, { only = it }, Modifier.padding(top = 18.dp), near = 7.dp)
-        Part("Weekdays"); BoxColumns(y.week, y.lo, y.hi, y.week.joinToString(", ") { g -> "${g.label} ${g.mid?.let { Say.aloud(k, it) } ?: "none"}" }, atIn = (only - 1).takeIf { it >= 0 })
+        Part("Weekdays"); BoxColumns(y.week, y.lo, y.hi, y.weekAloud, atIn = (only - 1).takeIf { it >= 0 })
         Spacer(Modifier.height(36.dp))
     }
 }
@@ -150,8 +150,10 @@ private fun YearPane(s: Scene, act: Acts) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DaysPage(s: Scene, act: Acts, at: Place.Days) {
-    val a = s.a ?: return; val old = a.mine.marks.firstOrNull { it.id == at.mark }
-    var kind by rememberSaveable { mutableStateOf(old?.kind ?: a.mine.marks.firstOrNull { it.covers(dayOf(at.day)) }?.kind) }
+    val a = s.a ?: return; var also by rememberSaveable { mutableStateOf(false) }
+    // One day opens what it was called already, so that it can be changed or taken back.
+    val old = if (also) null else a.mine.marks.firstOrNull { it.id == at.mark } ?: if (at.until == null) a.mine.marks.filter { it.covers(dayOf(at.day)) }.maxByOrNull { it.first } else null
+    var kind by rememberSaveable { mutableStateOf(old?.kind) }
     var from by rememberSaveable { mutableStateOf(old?.first?.toEpochDay() ?: at.day) }; var until by rememberSaveable { mutableStateOf(if (old != null && old.until == null) a.today.toEpochDay() else old?.last?.toEpochDay() ?: at.until ?: at.day) }
     var note by rememberSaveable { mutableStateOf(old?.note.orEmpty()) }; var own by rememberSaveable { mutableStateOf<String?>(null) }
     val now = a.today.toEpochDay(); val kinds = a.mine.allKinds()
@@ -160,7 +162,8 @@ fun DaysPage(s: Scene, act: Acts, at: Place.Days) {
     fun save(m: Mine): Mine {
         val label = own?.trim().orEmpty(); val id = if (label.isNotEmpty()) kinds.firstOrNull { it.label.equals(label, true) }?.id ?: ("own-" + label.lowercase().filter { it.isLetterOrDigit() }.take(20)) else kind!!
         val made = if (label.isNotEmpty() && kinds.none { it.id == id }) m.kinds + DayKind(id, label) else m.kinds
-        return m.copy(kinds = made, marks = m.marks.filterNot { it.id == old?.id } + DayMark(old?.id ?: "m$from-$id", id, dayOf(from).toString(), if (open) null else dayOf(until).toString(), note.trim().ifEmpty { null }))
+        val base = "m$from-$id"; val fresh = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { x -> m.marks.none { it.id == x } }
+        return m.copy(kinds = made, marks = m.marks.filterNot { it.id == old?.id } + DayMark(old?.id ?: fresh, id, dayOf(from).toString(), if (open) null else dayOf(until).toString(), note.trim().ifEmpty { null }))
     }
     Page("What was it?", act::back, tip = "Trips, illness and days off are then compared only with each other.", foot = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -168,6 +171,7 @@ fun DaysPage(s: Scene, act: Acts, at: Place.Days) {
             if (old != null) { Spacer(Modifier.weight(1f)); Word("Remove", { act.change("Removed") { m -> m.copy(marks = m.marks.filterNot { it.id == old.id }) }; act.back() }, strong = false) }
         }
     }) {
+        if (old != null && at.mark == null) Word("Name something else too", { also = true; kind = null; from = at.day; until = at.day; note = ""; on = false }, Modifier.flush(), strong = false)
         Words(kinds.map { it.label } + "New", if (own != null) kinds.size else kinds.indexOfFirst { it.id == kind }, { if (it == kinds.size) own = "" else { own = null; kind = kinds[it].id } }, Modifier.padding(top = 8.dp))
         own?.let { Field(it, { v -> own = v.take(30) }, "Name", Modifier.padding(top = 14.dp)) }
         Part("Days")

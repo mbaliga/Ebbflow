@@ -87,7 +87,7 @@ object Habits {
             best(hours, t).mapNotNull { (days, hour, hit, of) ->
                 val at = around(hours, days, hour)
                 FoundHabit("${t.key}@${days.joinToString("")}@$hour", t.key, "${t.label} around ${Say.clock(at)}", days, at, hit, of)
-                    .takeIf { f -> f.id !in a.mine.notHabits && own.none { it.key == f.key && it.at != null && abs(it.at - f.at) <= 90 } }
+                    .takeIf { f -> a.mine.notHabits.none { n -> n.substringBefore('@') == f.key && n.substringAfterLast('@').toIntOrNull()?.let { abs(it - hour) <= 1 } == true } && own.none { it.key == f.key && it.at != null && abs(it.at - f.at) <= 90 } }
             }
         }
     }
@@ -121,8 +121,25 @@ object Habits {
 
     /** Whether [h] happened on [day]: null when nobody was recording. */
     fun happened(h: Habit, a: Analysis, day: LocalDate): Boolean? {
+        // A walk at half past seven is not any step of the day.
+        if (timed(h)) return a.hits[h.id]?.get(day) ?: a.days.days(h.key)[day]?.let { if (it > 0) null else false }
         val v = a.days.days(h.key)[day] ?: return if (h.how == HabitHow.AUTOMATIC || h.how == HabitHow.SCALE) null else false
         return v > 0
+    }
+
+    private fun timed(h: Habit) = h.found && h.at != null && h.how == HabitHow.AUTOMATIC && TRACKS.any { it.key == h.key }
+
+    /** For each habit that was found: the days with hours to look at, and whether there was enough of it around its time. Half an hour either way counts. */
+    fun hits(mine: Mine, readings: (Collection<String>) -> List<Observation>): Map<String, Map<LocalDate, Boolean>> {
+        val own = mine.habits.filter { it.active && !mine.off(it.key) && timed(it) }; if (own.isEmpty()) return emptyMap()
+        val rows = readings(own.map { it.key }.toSet()).filter { it.res != Resolution.DAY && it.res != Resolution.PERIOD }.groupBy { it.key }
+        return own.associate { h ->
+            val least = TRACKS.first { it.key == h.key }.least; val first = (h.at!! - 30).floorDiv(60)
+            h.id to rows[h.key].orEmpty().groupBy { Series.localDate(it) }.mapValues { (_, r) ->
+                val hours = DoubleArray(24); r.forEach { hours[Series.localHour(it)] += it.value }
+                (first - 1..first + 1).any { s -> hours.getOrElse(s) { 0.0 } + hours.getOrElse(s + 1) { 0.0 } >= least }
+            }
+        }
     }
 
     // A person's own readings.
@@ -189,7 +206,8 @@ data class HabitsView(
             }
             val scale = if (h.how == HabitHow.SCALE) Habits.scale(h.key) else emptyList(); val low = Habits.lowest(h.key)
             fun text(v: Double) = if (h.how == HabitHow.SCALE) scale.getOrNull(kotlin.math.round(v).toInt() - low) ?: Say.oneDecimal(v) else Say.value(h.key, v)
-            val today = days[a.today]?.takeIf { it > 0 || h.how == HabitHow.SCALE }
+            val seen = { d: LocalDate -> h.how != HabitHow.AUTOMATIC || Habits.happened(h, a, d) == true }
+            val today = days[a.today]?.takeIf { (it > 0 || h.how == HabitHow.SCALE) && seen(a.today) }
             val done = cells.count { it == Cell.DONE }
             val words = when {
                 h.daysAWeek != null -> "$done of ${h.daysAWeek}"
@@ -199,7 +217,7 @@ data class HabitsView(
             }
             val weeks = (STEADY_WEEKS downTo 1).map { w -> val m = monday.minusWeeks(w); (0..6).count { Habits.happened(h, a, m.plusDays(it)) == true } }
             return HabitRow(h.id, h.key, h.label, h.how, h.step, cells,
-                (0..6).map { i -> days[monday.plusDays(i)]?.takeIf { it > 0 }?.let(::text) }, done, h.daysAWeek, words, weeks, today, h.at, scale, "${h.label}, $words")
+                (0..6).map { i -> days[monday.plusDays(i)]?.takeIf { it > 0 && seen(monday.plusDays(i)) }?.let(::text) }, done, h.daysAWeek, words, weeks, today, h.at, scale, "${h.label}, $words")
         }
     }
 }

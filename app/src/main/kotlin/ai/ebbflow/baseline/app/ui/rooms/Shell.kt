@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,8 +38,11 @@ import androidx.compose.ui.unit.dp
 
 /** The whole app: four rooms and the pages on top of them. [recorder] is the one screen that needs the phone itself. */
 @Composable
-fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, page: Place?, evening: Boolean = false, onEvening: () -> Unit = {}, recorder: @Composable () -> Unit = {}) {
-    var day by rememberSaveable { mutableStateOf<Long?>(null) }; val keep = rememberSaveableStateHolder()
+fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, pages: List<Place>, evening: Boolean = false, onEvening: () -> Unit = {}, recorder: @Composable () -> Unit = {}) {
+    var day by rememberSaveable { mutableStateOf<Long?>(null) }; val keep = rememberSaveableStateHolder(); val page = pages.lastOrNull()
+    // A page that was closed opens fresh the next time, not with what was typed in it.
+    var open by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(pages) { val now = pages.map { "page:$it" }; (open - now.toSet()).forEach(keep::removeState); open = now }
     when {
         evening && s.a != null -> Evening(s, act, onEvening)
         page != null -> keep.SaveableStateProvider("page:$page") { when (page) {

@@ -1,5 +1,6 @@
 package ai.ebbflow.rhythm
 
+import kotlinx.datetime.offsetAt
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 
@@ -110,9 +111,11 @@ object PhoneStates {
     }
 
     private fun pieces(kind: SignalKind, s: Span, zone: String, edgeMs: Long?, src: String = SRC): List<Observation> = buildList {
-        var t = s.start
+        var t = s.start; val z = TimeZone.of(zone)
         while (t < s.end) {
-            val end = minOf(s.end, (t / HOUR + 1) * HOUR)
+            // By the clock on the wall: in India, or Nepal, an hour doesn't start when it does in London.
+            val shift = z.offsetAt(kotlinx.datetime.Instant.fromEpochMilliseconds(t)).totalSeconds * 1000L
+            val end = minOf(s.end, ((t + shift).floorDiv(HOUR) + 1) * HOUR - shift)
             add(Observation.of(kind.key, t, (end - t) / 60_000.0, "min", Resolution.SAMPLE, src, zone, untilMs = end, algo = ALGO, app = OWN, deviceKind = DeviceKind.PHONE).copy(edgeMs = edgeMs))
             t = end
         }
