@@ -18,6 +18,9 @@ struct QuickQuery: EntityQuery {
     func defaultResult() async -> QuickEntity? { all.first }
 }
 
+/// Nothing is written for a habit that is not there, and it says so.
+struct NoHabit: Error, CustomLocalizedStringResourceConvertible { var localizedStringResource: LocalizedStringResource { "Choose a habit" } }
+
 struct LogIntent: AppIntent {
     static let title: LocalizedStringResource = "Log"
     static let openAppWhenRun = false
@@ -30,6 +33,9 @@ struct LogIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         var glance = Glance.read()
+        // The first tap of a day meets yesterday's picture.
+        if let g = glance, !Calendar.current.isDate(g.day, inSameDayAs: .now) { glance = g.blank }
+        guard glance?.quick.contains(where: { $0.key == habit.id }) == true else { throw NoHabit() }
         let step = glance?.quick.first { $0.key == habit.id }?.step ?? 1
         try Inbox.put(Logged(key: habit.id, value: step, at: .now))
         // The widget shows the tap at once; the app adds it to the record, and to the total, when it next runs.

@@ -4,11 +4,15 @@ import Foundation
 enum Shared {
     static let group = "group.xyz.mdhv.ebbflow"
 
-    static var folder: URL {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-            // Without a signed app group (the simulator in CI) each process falls back to its own folder.
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    }
+    static let folder: URL = {
+        // Without a signed app group (the simulator in CI) each process falls back to its own folder.
+        let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        var own = base.appendingPathComponent("shared", isDirectory: true)
+        try? FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        // Like the record itself: an iPhone's own backup may go to iCloud, and health information may not.
+        var away = URLResourceValues(); away.isExcludedFromBackup = true; try? own.setResourceValues(away)
+        return own
+    }()
 }
 
 /// Something a person logged with one tap, waiting to be written into the record.

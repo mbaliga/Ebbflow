@@ -48,8 +48,9 @@ enum Background {
     }
 
     private static func run(_ task: BGTask, _ work: @escaping @Sendable () async -> Void) {
-        let job = Task { await work(); task.setTaskCompleted(success: !Task.isCancelled) }
-        task.expirationHandler = { job.cancel() }
+        let job = Task { await work(); if !Task.isCancelled { task.setTaskCompleted(success: true) } }
+        // The sync has a task of its own, so it is told as well.
+        task.expirationHandler = { job.cancel(); Task { await AppModel.shared.halt() }; task.setTaskCompleted(success: false) }
         schedule()
     }
 

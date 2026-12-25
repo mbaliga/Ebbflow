@@ -61,10 +61,12 @@ struct LogControl: ControlWidget {
 }
 
 struct ChoiceProvider: AppIntentControlValueProvider {
-    func previewValue(configuration: ControlChoice) -> Glance.Quick { find(configuration) }
+    func previewValue(configuration: ControlChoice) -> Glance.Quick { let q = find(configuration); return q.key.isEmpty ? Glance.example.quick[0] : q }
     func currentValue(configuration: ControlChoice) async throws -> Glance.Quick { find(configuration) }
     private func find(_ c: ControlChoice) -> Glance.Quick {
-        let all = Glance.read()?.quick ?? Glance.example.quick
-        return all.first { $0.key == c.habit?.id } ?? all.first ?? Glance.example.quick[0]
+        // Never another habit than the one that was chosen: without it, a press says what to do.
+        let all = Glance.read()?.quick ?? [], none = Glance.Quick(key: "", label: "Choose a habit", symbol: "questionmark", step: 0, text: "", done: false)
+        guard let id = c.habit?.id else { return all.first ?? none }
+        return all.first { $0.key == id } ?? none
     }
 }

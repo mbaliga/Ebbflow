@@ -19,7 +19,7 @@ struct SettingsScreen: View {
                 row("Your normal", "chart.bar.xaxis", .normal)
             }
             Section {
-                NavigationLink(value: Route.backup) { LabeledContent { Text(model.backup.on ? "On" : "Off") } label: { Label("Backup", systemImage: "lock.doc") } }
+                NavigationLink(value: Route.backup) { LabeledContent { Text(!model.backup.on ? "Off" : model.backup.problem == nil ? "On" : "Not written") } label: { Label("Backup", systemImage: "lock.doc") } }
                 row("Export and restore", "square.and.arrow.up.on.square", .move)
                 row("Privacy", "hand.raised", .privacy)
                 if !model.sample { Button { Task { await model.enterSample() } } label: { HStack { Label("Sample", systemImage: "theatermasks"); if model.making { Spacer(); ProgressView() } } }.disabled(model.making) }
@@ -51,6 +51,7 @@ private struct DeleteSheet: View {
             Button("Cancel") { dismiss() }.frame(maxWidth: .infinity, minHeight: 44)
         }
         .padding(24).halfSheet()
+        .onDisappear { if let copy { try? FileManager.default.removeItem(at: copy) } }
     }
 }
 
@@ -261,7 +262,7 @@ struct BackupScreen: View {
         List {
             if model.backup.on {
                 Section { Line(name: "Folder", value: model.backup.folder ?? ""); Line(name: "Last", value: model.backup.last.map { $0.formatted(.relative(presentation: .named)) } ?? "–") }
-                Section { Button("Back up now") { Task { await model.backUp() } }; Button("Stop", role: .destructive) { model.stopBackup() } }
+                Section { Button("Back up now") { Task { await model.backUp() } }; if model.backup.problem != nil { Button("Choose folder again") { picking = true } }; Button("Stop", role: .destructive) { model.stopBackup() } }
             } else {
                 Section { Button("Choose folder") { picking = true } } footer: { Text("Daily and locked. Not iCloud.") }
             }
@@ -321,7 +322,7 @@ struct MoveScreen: View {
         .confirmationDialog(found.map { "\($0.readings.formatted()) readings, \($0.dates)" } ?? "", isPresented: Binding(get: { found != nil }, set: { if !$0 { found = nil } }), titleVisibility: .visible) {
             Button("Restore") { if let f = file { let p = pass.isEmpty ? nil : pass; working = true; Task { problem = await model.restore(f, p) ? nil : "Nothing was restored. Try again."; working = false; pass = "" } } }
         }
-        .onDisappear { if let e = exported { try? FileManager.default.removeItem(at: e) } }
+        .onDisappear { if let e = exported { try? FileManager.default.removeItem(at: e); exported = nil } }
     }
 
     private func look() async {

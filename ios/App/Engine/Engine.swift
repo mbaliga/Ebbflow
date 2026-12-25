@@ -1,5 +1,6 @@
 import EbbflowCore
 import Foundation
+import HealthKit
 
 /// The desk by a name of this app's own. Other files must not import the engine: it has a type called Observation, and SwiftUI's own code looks for a module of that name.
 typealias Book = Desk
@@ -11,6 +12,8 @@ actor Engine {
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     private var record: Desk?
+    /// The file was made just now: a first start, or a new iPhone, where the settings came along and the record did not.
+    private(set) var isNew = false
     private var made: Desk?
     private let reader = HealthReader()
     private let answers = JSONDecoder()
@@ -34,7 +37,9 @@ actor Engine {
             var away = URLResourceValues(); away.isExcludedFromBackup = true
             try folder.setResourceValues(away)
             Desk.companion.clock24(on: Clock.h24)
-            record = try Desk.companion.open(path: folder.appendingPathComponent("ebbflow.sqlite").path, version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+            let file = folder.appendingPathComponent("ebbflow.sqlite").path, made = !FileManager.default.fileExists(atPath: file)
+            record = try Desk.companion.open(path: file, version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+            isNew = made; sweep()
             return true
         } catch { return false }
     }
@@ -47,8 +52,9 @@ actor Engine {
     }
 
     func words(_ read: @Sendable (Desk) -> String?) -> String? { desk.flatMap(read) }
-    func tell(_ work: @Sendable (Desk) -> Void) { if let desk { work(desk) } }
-    func undo() { desk?.undo() }
+    /// False when it could not be written down.
+    @discardableResult func tell(_ work: @Sendable (Desk) -> Void) -> Bool { guard let desk else { return false }; work(desk); return !desk.takeMissed() }
+    @discardableResult func undo() -> Bool { tell { $0.undo() } }
 
     /// The made-up days take a few seconds to make, so they are begun while the welcome is being read.
     private struct Made: @unchecked Sendable { let desk: Desk }
@@ -68,10 +74,15 @@ actor Engine {
     private var allowed: [HealthTypes] { let open = Set(record?.opened() ?? []); return HealthTypes.all.filter { !$0.sensitive || open.contains($0.key) } }
     func askHealth() async throws { try await reader.ask(allowed) }
 
-    private var watched: Set<String> = []
-    func listen(_ changed: @escaping @Sendable () async -> Void) {
-        let new = allowed.filter { !watched.contains($0.id) }
-        watched.formUnion(new.map(\.id)); reader.watch(new, changed)
+    /// Asks for what is on and was never asked for: a restored signal, or a kind this version is the first to read.
+    func askIfNew() async { let types = allowed; if await reader.unasked(types) { try? await reader.ask(types) } }
+
+    private var watched: [String: (HealthTypes, HKObserverQuery)] = [:]
+    /// Health wakes the app for what is on, and for nothing else.
+    func listen(_ on: Bool, _ changed: @escaping @Sendable () async -> Void) {
+        let want = on ? allowed : [], ids = Set(want.map(\.id))
+        for (id, w) in watched where !ids.contains(id) { reader.unwatch(w.0, w.1); watched[id] = nil }
+        for t in want where watched[t.id] == nil { watched[t.id] = (t, reader.watch(t, changed)) }
     }
 
     /// Goes up when Health is stopped, a kind is switched off or the record goes, so a sync that is still reading writes nothing more.
@@ -82,11 +93,12 @@ actor Engine {
     @discardableResult func sync(health: Bool, partly: @Sendable () async -> Void) async -> Bool {
         guard self.open(), let record else { return false }
         reading = turn
-        for l in Inbox.waiting() { record.tap(key: l.key, value: l.value, at: l.at.ms); Inbox.done(l) }
+        // What can't be written now, on a full iPhone, waits.
+        for l in Inbox.waiting() { do { try record.tap(key: l.key, value: l.value, at: l.at.ms); Inbox.done(l) } catch { break } }
         let events = FocusLog.events()
         if let first = events.first {
             let b = Batch(); for s in FocusLog.spans(events, now: .now) { b.span(from: s.lowerBound.ms, until: s.upperBound.ms) }
-            record.focus(batch: b, from: first.at.ms); FocusLog.forget(before: .now.addingTimeInterval(-3 * 86_400))
+            do { try record.focus(batch: b, from: first.at.ms); FocusLog.forget(before: .now.addingTimeInterval(-3 * 86_400)) } catch {}
         }
         var read = !health
         if health, HealthReader.available, !record.healthStopped {
@@ -95,14 +107,18 @@ actor Engine {
             // The last days of every kind first: somebody who looks in for ten seconds wants last night.
             for t in types where reading == turn { do { if let mark = try await recent(t, record) { fresh.append((t, mark)) }; read = true } catch { continue } }
             guard reading == turn else { return false }
-            if read { record.readUntilNow() }
-            if !fresh.isEmpty { record.settle(); record.halfway = true; await partly(); record.halfway = false }
-            // Heart rate is the most to read, so it comes last.
-            for (t, mark) in fresh.sorted(by: { $0.0.shape != .heart && $1.0.shape == .heart }) where reading == turn { try? await quarter(t, mark, record) }
-            record.settle()
-            if types.contains(where: { record.note(name: "hk.back.\($0.id)").map { $0 != "done" } ?? false }) { await partly(); await history(types, record) }
+            do {
+                if read { try record.readUntilNow() }
+                if !fresh.isEmpty { try record.settle(); record.halfway = true; await partly(); record.halfway = false }
+                // Heart rate is the most to read, so it comes last.
+                for (t, mark) in fresh.sorted(by: { $0.0.shape != .heart && $1.0.shape == .heart }) where reading == turn { try? await quarter(t, mark, record) }
+                guard reading == turn else { return false }
+                try record.settle()
+                if types.contains(where: { record.note(name: "hk.back.\($0.id)").map { $0 != "done" } ?? false }) { await partly(); if reading == turn { try await history(types, record) } }
+            } catch { return false }
         }
-        record.settle()
+        guard reading == turn else { return false }
+        do { try record.settle() } catch { return false }
         return read
     }
 
@@ -111,7 +127,7 @@ actor Engine {
 
     private func keep(_ record: Desk, _ name: String, _ text: String) throws {
         guard reading == turn else { throw CancellationError() }
-        record.keep(name: name, text: text)
+        try record.keep(name: name, text: text)
     }
 
     /// Everything new since the last look, however long ago that was, and the last two days again, because their readings still grow.
@@ -142,7 +158,7 @@ actor Engine {
 
     /// Older days, two months of everything at a time, until a year without a reading or ten years back.
     /// Each two months are settled before the next, so a screen never waits long, and it carries on next time if it is cut short.
-    private func history(_ types: [HealthTypes], _ record: Desk) async {
+    private func history(_ types: [HealthTypes], _ record: Desk) async throws {
         struct Back { var type: HealthTypes, until: Date, bare = 0 }
         func name(_ t: HealthTypes) -> String { "hk.back.\(t.id)" }
         var left = types.compactMap { t in record.note(name: name(t)).flatMap { Int64($0) }.map { Back(type: t, until: Date(ms: $0)) } }
@@ -154,11 +170,11 @@ actor Engine {
                 guard let n = try? await read(b.type, from: from, until: b.until, record) else { continue }
                 next.append(Back(type: b.type, until: from, bare: n == 0 ? b.bare + 1 : 0))
             }
-            record.settle()
             guard reading == turn else { return }
-            left = next.filter { b in
+            try record.settle()
+            left = try next.filter { b in
                 let more = b.bare < 6 && b.until > Self.ago(3650)
-                record.keep(name: name(b.type), text: more ? String(b.until.ms) : "done")
+                try record.keep(name: name(b.type), text: more ? String(b.until.ms) : "done")
                 return more
             }
             await Task.yield()
@@ -190,7 +206,7 @@ actor Engine {
             guard reading == turn else { throw CancellationError() }
             // Days this long ago are kept in quarter hours.
             let coarse = a < old && t.shape == .amount && !t.coarse
-            if batch.size > 0 || gone { record.follow(batch: batch, from: a.ms, until: b.ms, owns: t.key, coarse: coarse) }
+            if batch.size > 0 || gone { try record.follow(batch: batch, from: a.ms, until: b.ms, owns: t.key, coarse: coarse) }
             n += Int(batch.size); a = b
         }
         return n
@@ -198,7 +214,7 @@ actor Engine {
 
     /// Looks through all of Health again, for an app that has just brought old readings in.
     func readAgain() { turn += 1; HealthTypes.all.forEach(unmark) }
-    private func unmark(_ t: HealthTypes) { for n in ["mark", "back", "at"] { record?.keep(name: "hk.\(n).\(t.id)", text: nil) } }
+    private func unmark(_ t: HealthTypes) { for n in ["mark", "back", "at"] { try? record?.keep(name: "hk.\(n).\(t.id)", text: nil) } }
     func firstAllowed() async -> Date? { await reader.firstAllowed(allowed) }
 
     /// A sync under way writes nothing more: what it was asked for is no longer wanted.
@@ -207,6 +223,8 @@ actor Engine {
     /// Health is not read, and what it said is hidden, until it is read again: then all of it is back, and so is what is new since.
     func stopHealth() { turn += 1; record?.stop(src: Batch.companion.SRC) }
     func resumeHealth() { record?.resume(src: Batch.companion.SRC) }
+    /// Whether something the person asked for could not be written down.
+    func missed() -> Bool { desk?.takeMissed() ?? false }
     /// Deletes what is kept of a sensitive signal that is off. On again, it is read from the start.
     func drop(_ key: String) { desk?.dropKept(key: key); if made == nil { HealthTypes.all.filter { $0.key == key }.forEach(unmark) } }
     static var sensitive: Set<String> { Set(Desk.companion.sensitive) }
@@ -237,13 +255,25 @@ actor Engine {
 
     func backUp(always: Bool) {
         guard Backup.state.on, always || Backup.due, open(), let record else { return }
-        Backup.run(write: { to, pass in try record.export(path: to.path, pass: pass) }, check: { made, pass in
+        let id = record.note(name: "backup.id") ?? { let new = String(UUID().uuidString.prefix(6)).lowercased(); try? record.keep(name: "backup.id", text: new); return new }()
+        Backup.run(id, write: { to, pass in try record.export(path: to.path, pass: pass) }, check: { made, pass in
             let f = try JSONDecoder().decode(Found.self, from: Data(record.check(path: made.path, pass: pass).utf8))
             if f.state != "ok" { throw Trouble("The last backup failed") }
         })
     }
 
-    func deleteEverything() { turn += 1; made = nil; record?.deleteEverything() }
+    /// The file itself goes: rows that are only deleted inside it can still be found there, and a full iPhone could not even do that.
+    func deleteEverything() -> Bool {
+        turn += 1; made = nil; making = nil; record?.close(); record = nil; sweep()
+        do { if FileManager.default.fileExists(atPath: Self.folder.path) { try FileManager.default.removeItem(at: Self.folder) } } catch { open(); return false }
+        return open()
+    }
+
+    /// Exports that were made to be saved or sent, and are done with.
+    private func sweep() {
+        let tmp = FileManager.default.temporaryDirectory
+        for f in (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("ebbflow-") || f.lastPathComponent == "backup.age" { try? FileManager.default.removeItem(at: f) }
+    }
 }
 
 extension Date {

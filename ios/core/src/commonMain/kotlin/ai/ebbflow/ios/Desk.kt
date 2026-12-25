@@ -76,12 +76,19 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
         took = "made in ${b - a} ms, kept in ${c - b}, settled in ${ms() - c}"
     }
 
-    // Coming in.
+    /** Something the person did could not be written down, most likely because the phone is full. */
+    private var missed = false
+    fun takeMissed(): Boolean = missed.also { missed = false }
+    /** An exception that leaves for Swift ends the app, so what the person asks for either happens or is [missed]. */
+    private inline fun safely(work: () -> Unit) { try { work() } catch (e: Exception) { missed = true; back = null; touched() } }
+
+    // Coming in. These fail when the phone is full: then nothing is marked as read.
 
     /**
      * All Health has between [from] and [until] of the keys [owns] names: a whole key, or the start of one that ends in a dot.
      * [coarse] is true for days long ago that are read as quarter hours: a day that has readings one by one keeps those, or it would count twice.
      */
+    @Throws(Exception::class)
     fun follow(batch: Batch, from: Long, until: Long, owns: String, coarse: Boolean) {
         batch.end(); val z = zone()
         fun mine(key: String) = if (owns.endsWith(".")) key.startsWith(owns) else key == owns
@@ -94,6 +101,7 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     }
 
     /** Stretches with a Focus on, whole hours only: the hour that is going on is written once it is over. */
+    @Throws(Exception::class)
     fun focus(batch: Batch, from: Long) {
         if (PhoneStates.SRC in stopped) return
         // The hours of the clock on the wall, which in India begin at half past.
@@ -105,12 +113,15 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     }
 
     /** Every kind that is on was read from Health up to now, so what is missing until now is not there. */
+    @Throws(Exception::class)
     fun readUntilNow() { ledger.readUntil(Batch.SRC, ms(), body = true); touched() }
 
+    @Throws(Exception::class)
     fun settle() { ledger.settleChanged(); touched() }
 
     /** Small notes the app keeps with the record, such as how far each kind of Health reading was read. */
     fun note(name: String): String? = store.text("ios.$name")
+    @Throws(Exception::class)
     fun keep(name: String, text: String?) = store.putText("ios.$name", text)
 
     // Going out: the engine's own views.
@@ -239,15 +250,16 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
 
     // The person's say. Each can be undone once, until the next one.
 
-    fun undo() { back?.invoke(); back = null; touched() }
-    private fun change(by: (Mine) -> Mine) { val was = ledger.change(by); back = { ledger.mine = was }; touched() }
-    private fun rules(by: (SourceRules) -> SourceRules) { val was = ledger.rules; ledger.rules = by(was); back = { ledger.rules = was }; touched() }
+    fun undo() = safely { back?.invoke(); back = null; touched() }
+    private fun change(by: (Mine) -> Mine) = safely { val was = ledger.change(by); back = { ledger.mine = was }; touched() }
+    private fun rules(by: (SourceRules) -> SourceRules) = safely { val was = ledger.rules; ledger.rules = by(was); back = { ledger.rules = was }; touched() }
     private fun id() = hex(randomId(), 6)
 
     /**
      * One tap in a widget, a control or Siri, which may have waited there: it keeps the moment it was made and goes to the day it was then.
      * Nothing is written for a habit that has ended or is off since, nor where a tap says too little.
      */
+    @Throws(Exception::class)
     fun tap(key: String, value: Double, at: Long) {
         val h = ledger.mine.habits.lastOrNull { it.key == key && it.active } ?: return; val z = zone(); val day = localDay(at, z)
         if (ledger.mine.off(key) || Habits.typed(key) || h.how != HabitHow.AMOUNT && h.how != HabitHow.DONE || h.how == HabitHow.DONE && ledger.logged(h, day).isNotEmpty()) return
@@ -257,12 +269,12 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     }
 
     /** Writes a habit down for the day it was pressed on. */
-    fun log(id: String, day: Long, value: Double) {
-        val h = habit(id) ?: return; val was = ledger.logged(h, dayOf(day)); val o = ledger.log(h, dayOf(day), value)
+    fun log(id: String, day: Long, value: Double) = safely {
+        val h = habit(id) ?: return@safely; val was = ledger.logged(h, dayOf(day)); val o = ledger.log(h, dayOf(day), value)
         back = { store.withdraw(listOf(o.id), ms(), Reconcile.BY_PERSON); ledger.unretract(if (Habits.single(h)) was else was.filter { it.id == o.id }) }; touched()
     }
     /** Takes back everything written for a habit on a day. */
-    fun unlog(id: String, day: Long) { val h = habit(id) ?: return; val rows = ledger.unlog(h, dayOf(day)); back = { ledger.unretract(rows) }; touched() }
+    fun unlog(id: String, day: Long) = safely { val h = habit(id) ?: return@safely; val rows = ledger.unlog(h, dayOf(day)); back = { ledger.unretract(rows) }; touched() }
 
     private fun habit(id: String) = ledger.mine.habits.firstOrNull { it.id == id }
     /** The same thing kept on two phones, or taken up again, is one habit: so its id says what it is. */
@@ -310,10 +322,10 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     /** Off means not read, not shown and in no open export. What is here of it stays, hidden, until it is on again or [dropKept]. */
     fun choose(key: String, on: Boolean) {
         if (key in Signals.SENSITIVE) return change { it.copy(open = if (on) it.open + key else it.open - key) }
-        ledger.select(key, on); back = { ledger.select(key, !on) }; touched()
+        safely { ledger.select(key, on); back = { ledger.select(key, !on) }; touched() }
     }
     /** Deletes what is kept of a sensitive signal that is off, for good. */
-    fun dropKept(key: String) { ledger.dropKept(key); back = null; touched() }
+    fun dropKept(key: String) = safely { ledger.dropKept(key); back = null; touched() }
 
     fun trust(device: String, from: Long, until: Long, key: String) = rules { it.copy(stretches = it.stretches.filterNot { s -> s.key == key && s.from < until && from < s.until } + StretchChoice(from, until, device, key)) }
     /** [device] leads among its own kind, or no longer does. */
@@ -370,11 +382,12 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
      * [src] is not read any more, and what it said is hidden and out of every number, until [resume]. Nothing is deleted: a record that came
      * from another iPhone holds what this one's Health may not have.
      */
-    fun stop(src: String) { stopped(stopped + src); ledger.withdraw(listOf(src)); back = null; touched() }
+    fun stop(src: String) = safely { stopped(stopped + src); ledger.withdraw(listOf(src)); back = null; touched() }
     /** Everything [src] said is back. */
-    fun resume(src: String) { if (src !in stopped) return; stopped(stopped - src); ledger.resume(listOf(src)); back = null; touched() }
+    fun resume(src: String) = safely { if (src !in stopped) return@safely; stopped(stopped - src); ledger.resume(listOf(src)); back = null; touched() }
     val healthStopped: Boolean get() = Batch.SRC in stopped
-    fun deleteEverything() { store.clear(); ledger = Ledger(store, version, zone, clock); back = null; touched() }
+    /** Lets go of the file, so that it can be deleted: rows that are only deleted inside it can still be found there. */
+    fun close() = store.close()
 
     companion object {
         private const val HOUR = 3_600_000L

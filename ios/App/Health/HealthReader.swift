@@ -43,16 +43,17 @@ struct HealthReader {
     private func encode(_ a: HKQueryAnchor) throws -> Data { try NSKeyedArchiver.archivedData(withRootObject: a, requiringSecureCoding: true) }
 
     /// Calls back when Health has something new, also while the app is closed.
-    func watch(_ types: [HealthTypes], _ changed: @escaping @Sendable () async -> Void) {
-        for t in types {
-            let q = HKObserverQuery(sampleType: t.sampleType, predicate: nil) { _, done, error in
-                guard error == nil else { return done() }
-                Task { await changed(); done() }
-            }
-            store.execute(q)
-            store.enableBackgroundDelivery(for: t.sampleType, frequency: .hourly) { _, _ in }
+    func watch(_ t: HealthTypes, _ changed: @escaping @Sendable () async -> Void) -> HKObserverQuery {
+        let q = HKObserverQuery(sampleType: t.sampleType, predicate: nil) { _, done, error in
+            guard error == nil else { return done() }
+            Task { await changed(); done() }
         }
+        store.execute(q)
+        store.enableBackgroundDelivery(for: t.sampleType, frequency: .hourly) { _, _ in }
+        return q
     }
+
+    func unwatch(_ t: HealthTypes, _ q: HKObserverQuery) { store.stop(q); store.disableBackgroundDelivery(for: t.sampleType) { _, _ in } }
 
     // MARK: Reading
 

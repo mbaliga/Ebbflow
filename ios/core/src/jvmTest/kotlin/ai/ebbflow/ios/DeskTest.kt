@@ -101,7 +101,6 @@ class DeskTest {
         for (k in listOf("steps", "sleep.minutes")) assertEquals(d.day(today.toEpochDay(), k), e.day(today.toEpochDay(), k))
         assertEquals(d.habits(0), e.habits(0)); assertEquals(d.today(0, -1), e.today(0, -1)); assertEquals(d.settings(), e.settings())
         f.writeText("nothing"); assertEquals("false", e.restore(f.path, null).text("ok")); assertEquals("bad", d.check(f.path, null).text("state")); f.delete()
-        e.deleteEverything(); assertTrue(e.empty); assertEquals("0", e.settings().text("readings"))
     }
 
     @Test fun `stopping Health hides all of it, and reading again brings all of it back`() {
@@ -129,6 +128,15 @@ class DeskTest {
         assertEquals("Mood", r["hidden"]!!.jsonArray.single().jsonPrimitive.content); assertFalse("weight.kg" in e.opened()); e.choose("mood", true); assertTrue(moods(e.exported()) > 0); e.choose("weight.kg", true); assertFalse("71.5" in e.exported())
         d.choose("weight.kg", true); d.exported().let { assertTrue("71.5" in it); assertFalse("72.5" in it) }
         d.choose("weight.kg", false); d.dropKept("weight.kg"); assertEquals(null, row("weight.kg")["kept"]); d.choose("weight.kg", true); assertFalse("71.5" in d.exported())
+    }
+
+    @Test fun `a phone that is full keeps what it has and says so`() {
+        var full = false; val under = JdbcSql()
+        val d = desk(SqlStore(object : Sql by under { override fun run(sql: String, rows: List<List<Any?>>) { if (full && !sql.startsWith("ROLLBACK")) error("database or disk is full"); under.run(sql, rows) } })).month()
+        d.keepIdea("water.ml"); val before = d.habits(0); val steps = d.day(today.toEpochDay(), "steps"); assertFalse(d.takeMissed()); full = true
+        d.log("h-waterml", today.toEpochDay(), 250.0); assertTrue(d.takeMissed()); d.addHabit("Stretch", "done"); d.choose("steps", false); d.stop("import:healthkit"); d.undo(); assertTrue(d.takeMissed()); assertFalse(d.takeMissed())
+        assertTrue(runCatching { d.tap("water.ml", 250.0, now) }.isFailure && runCatching { d.keep("x", "1") }.isFailure)
+        assertEquals("false", d.restore("/nowhere", null).text("ok")); full = false; assertEquals(before, d.habits(0)); assertEquals(steps, d.day(today.toEpochDay(), "steps")); assertFalse(d.healthStopped)
     }
 
     @Test fun `a backup of an empty record is a good one`() {

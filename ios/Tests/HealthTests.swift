@@ -98,5 +98,8 @@ final class HealthTests: XCTestCase {
         }
     }
 
+    func testDaysAreTheSameInEveryZone() {
+        for id in ["Asia/Kolkata", "Europe/London", "Pacific/Apia", "America/St_Johns"] { let z = TimeZone(identifier: id)!; for d in [Int64(0), 20_812, 20_900] { XCTAssertEqual(d.date(z).epochDay(z), d, id); XCTAssertEqual(d.date(z).addingTimeInterval(80_000).epochDay(z), d, id) } }
+    }
     func testDaysCrossToTheEngineAndBack() { for back in [0, 1, 40, 400] { let d = Calendar.current.startOfDay(for: .now.addingTimeInterval(Double(-back) * 86_400)); XCTAssertEqual(d.epochDay.date, d) } }
 }

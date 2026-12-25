@@ -55,11 +55,16 @@ class AppleSql(path: String) : Sql {
         made
     }
 
-    init { sqlite3_busy_timeout(db, 5_000); all("PRAGMA journal_mode=WAL") { } }
+    private var open = true
+
+    init { sqlite3_busy_timeout(db, 5_000); all("PRAGMA journal_mode=WAL") { }
+        // A look at the record must work also when the iPhone is full.
+        run("PRAGMA temp_store=MEMORY") }
 
     private fun trouble(sql: String): Nothing = throw SqlTrouble("${sqlite3_errmsg(db)?.toKString()} in ${sql.take(80)}")
 
     private inline fun <T> with(sql: String, work: (CPointer<sqlite3_stmt>) -> T): T = memScoped {
+        if (!open) throw SqlTrouble("closed")
         val out = alloc<CPointerVar<sqlite3_stmt>>()
         if (sqlite3_prepare_v2(db, sql, -1, out.ptr, null) != SQLITE_OK) trouble(sql)
         val s = out.value ?: trouble(sql)
@@ -100,7 +105,7 @@ class AppleSql(path: String) : Sql {
     }
 
     override fun changed(): Int = sqlite3_changes(db)
-    fun close() { sqlite3_close_v2(db) }
+    override fun close() { if (open) { open = false; sqlite3_close_v2(db) } }
 
     private companion object {
         /** SQLITE_TRANSIENT: SQLite takes a copy, because the text is gone after the call. */

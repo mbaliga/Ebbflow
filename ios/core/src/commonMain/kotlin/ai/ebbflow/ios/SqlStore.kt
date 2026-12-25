@@ -21,6 +21,8 @@ interface Sql {
     fun <T> all(sql: String, args: List<Any?> = emptyList(), each: (Row) -> T): List<T>
     /** Rows the last [run] changed. */
     fun changed(): Int
+    /** Lets go of the file. Whatever is asked after this fails. */
+    fun close() {}
 
     interface Row { fun text(i: Int): String?; fun long(i: Int): Long?; fun real(i: Int): Double? }
 }
@@ -46,6 +48,7 @@ class SqlStore(private val db: Sql) : RecordStore {
     }
 
     private var depth = 0
+    fun close() = db.close()
 
     override fun <T> together(work: () -> T): T {
         if (depth > 0) return work()

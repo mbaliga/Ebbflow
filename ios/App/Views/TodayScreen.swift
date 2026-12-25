@@ -11,6 +11,7 @@ struct TodayScreen: View {
         ScrollView {
             if model.ready && model.empty && !model.sample && !model.syncing {
                 Empty(symbol: "circle.dotted.circle", button: model.healthAsked ? "Open Health" : "Connect Health", note: model.healthAsked ? "Nothing yet. In Health: Profile, Apps, Ebbflow." : nil) { Task { if model.healthAsked { await UIApplication.shared.open(URL(string: "x-apple-health://")!) } else { await model.connectHealth() } } }
+                NavigationLink("Restore a backup", value: Route.move).frame(minHeight: 44).padding(.top, -60)
             } else {
                 Asking(like, { $0.today(day: 0, like: Int32(like)) }) { (t: TodayView) in
                     VStack(alignment: .leading, spacing: 30) {
@@ -19,6 +20,7 @@ struct TodayScreen: View {
                         ForEach(all ? t.rows : Array(t.rows.prefix(t.first))) { row in
                             NavigationLink(value: Route.measure(row.key, t.day)) { MeasureLine(row: row) }.buttonStyle(.plain)
                         }
+                        if model.backup.on, let p = model.backup.problem, !model.sample { NavigationLink(value: Route.backup) { Label("No backup: \(p)", systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Look.warn).frame(minHeight: 44) } }
                         if t.rows.count > t.first { Button(all ? "Fewer" : "More") { all.toggle() }.frame(maxWidth: .infinity, minHeight: 44) }
                     }
                     .padding(.horizontal, Look.edge).padding(.bottom, 40)

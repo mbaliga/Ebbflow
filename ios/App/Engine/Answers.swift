@@ -107,11 +107,19 @@ struct Reminder: Codable, Hashable { var id, text: String, at: Int64 }
 
 extension Int64 {
     /// Midnight of an epoch day, here.
-    var date: Date { Calendar.current.date(byAdding: .day, value: Int(self), to: Self.zero)! }
-    private static let zero: Date = Calendar.current.date(from: DateComponents(year: 1970, month: 1, day: 1))!
+    var date: Date { date(.current) }
+    /// The engine counts in the ordinary calendar, whichever one the iPhone shows, and the time zone can change while the app is open.
+    func date(_ zone: TimeZone) -> Date {
+        var c = Calendar(identifier: .gregorian); c.timeZone = zone
+        return c.date(byAdding: .day, value: Int(self), to: c.date(from: DateComponents(year: 1970, month: 1, day: 1))!)!
+    }
 }
 extension Date {
-    var epochDay: Int64 { let c = Calendar.current.dateComponents([.year, .month, .day], from: self); var g = Calendar(identifier: .gregorian); g.timeZone = .gmt; return Int64(g.date(from: c)!.timeIntervalSince1970 / 86_400) }
+    var epochDay: Int64 { epochDay(.current) }
+    func epochDay(_ zone: TimeZone) -> Int64 {
+        var here = Calendar(identifier: .gregorian), g = here; here.timeZone = zone; g.timeZone = .gmt
+        return Int64(g.date(from: here.dateComponents([.year, .month, .day], from: self))!.timeIntervalSince1970 / 86_400)
+    }
 }
 
 /// Hours as the phone writes them.

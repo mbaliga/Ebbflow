@@ -14,7 +14,13 @@ struct Root: View {
     }
 
     @ViewBuilder private var content: some View {
-        if model.started {
+        if model.stuck {
+            VStack(spacing: 18) {
+                Text("Your record can't be opened. Is the iPhone full?").multilineTextAlignment(.center)
+                Button("Try again") { Task { await model.openRecord(); await model.comeBack() } }.buttonStyle(.borderedProminent).tint(Look.button)
+            }
+            .padding(Look.edge).frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.ground)
+        } else if model.started {
             VStack(spacing: 0) {
             if model.sample { SampleBar() }
             TabView(selection: $room) {

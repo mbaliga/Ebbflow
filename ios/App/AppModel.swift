@@ -42,9 +42,10 @@ final class AppModel {
 
     func open() async {
         guard !opened else { return }
-        opened = true; ready = await engine.open()
+        opened = true; await openRecord()
         if !started { await engine.prepareSample() }
         await show()
+        if healthAsked { await engine.askIfNew(); listen() }
         #if DEBUG
         switch Fixtures.journey {
         case "health": try? await Fixtures.fillHealth(); await connectHealth()
@@ -54,12 +55,24 @@ final class AppModel {
         #endif
     }
 
-    func listen() { if healthAsked { Task { await engine.listen { await AppModel.shared.sync() } } } }
+    /// True when the record can't be opened though the iPhone is unlocked.
+    private(set) var stuck = false
+
+    func openRecord() async {
+        ready = await engine.open(); stuck = !ready && UIApplication.shared.isProtectedDataAvailable
+        // Settings move to a new iPhone and the record does not. It begins at the beginning, where a backup can be restored.
+        let new = await engine.isNew
+        if ready, started, new { started = false; healthAsked = false; for k in ["started", "health", "synced"] { UserDefaults.standard.removeObject(forKey: k) }; lastSync = nil; Backup.stop() }
+    }
+
+    func listen() { let on = healthAsked; Task { await engine.listen(on) { await AppModel.shared.sync() } } }
+    /// iOS wants the time back.
+    func halt() async { await engine.halt() }
 
     /// One sync at a time; asking while one runs waits for that one. [again] looks once more after it, for what it was too early to see.
     func sync(again: Bool = false) async {
         guard started else { return }
-        if !ready { ready = await engine.open() }
+        if !ready { await openRecord() }
         guard ready else { return }
         if let r = running { await r.value; if !again { return } }
         if let r = running { return await r.value }
@@ -79,7 +92,7 @@ final class AppModel {
     }
 
     /// Back in the app, or a new day: today is today at once, then what is new comes in.
-    func comeBack() async { if ready { await show() }; await sync(again: true) }
+    func comeBack() async { NSTimeZone.resetSystemTimeZone(); if ready { await show() }; await sync(again: true) }
 
     private func show() async {
         sample = await engine.sample; empty = await engine.empty; healthStopped = await engine.healthStopped; backup = Backup.state
@@ -102,6 +115,7 @@ final class AppModel {
         await sync(again: true)
     }
 
+    private func full() { notice = "Not saved. Is the iPhone full?" }
     /// An undo belongs to the record it was made in.
     private func forgetUndo() { fading?.cancel(); undoable = nil }
 
@@ -117,8 +131,9 @@ final class AppModel {
 
     /// Does something the person asked for. With [name], it can be undone for eight seconds.
     func tell(_ name: String? = nil, _ work: @escaping @Sendable (Book) -> Void) async {
-        await engine.tell(work); await show()
-        fading?.cancel(); undoable = name
+        let kept = await engine.tell(work); await show()
+        fading?.cancel(); undoable = kept ? name : nil
+        if !kept { full(); return }
         if let name {
             UIAccessibility.post(notification: .announcement, argument: name)
             // Finding a button by ear or by switch takes longer than by eye.
@@ -127,21 +142,22 @@ final class AppModel {
         }
     }
 
-    func undo() async { forgetUndo(); await engine.undo(); await show() }
+    func undo() async { forgetUndo(); if !(await engine.undo()) { full() }; await show() }
 
     /// A sensitive signal is asked of Health only here, at the moment it is switched on.
     func choose(_ s: SignalRow, _ on: Bool) async {
         await tell { $0.choose(key: s.key, on: on) }
         guard s.sensitive, !sample else { return }
-        if on { if healthAsked { try? await engine.askHealth(); listen() } } else { await engine.halt() }
+        if !on { await engine.halt() }
+        if healthAsked { if on { try? await engine.askHealth() }; listen() }
         await sync(again: true)
     }
 
-    func drop(_ s: SignalRow) async { forgetUndo(); await engine.drop(s.key); await show() }
+    func drop(_ s: SignalRow) async { forgetUndo(); await engine.drop(s.key); if await engine.missed() { full() }; await show() }
 
-    func stopHealth() async { forgetUndo(); healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.stopHealth(); await show() }
+    func stopHealth() async { forgetUndo(); healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.stopHealth(); listen(); await show() }
     /// A source only another phone has, or Focus.
-    func use(_ src: String, _ on: Bool) async { forgetUndo(); await engine.tell { if on { $0.resume(src: src) } else { $0.stop(src: src) } }; await show() }
+    func use(_ src: String, _ on: Bool) async { forgetUndo(); if !(await engine.tell { if on { $0.resume(src: src) } else { $0.stop(src: src) } }) { full() }; await show() }
 
     /// Asks the iPhone for reminders, and says so when it was told no.
     func mayRemind() async -> Bool {
@@ -167,7 +183,7 @@ final class AppModel {
             if !words.isEmpty { Task { try? await Task.sleep(for: .seconds(1)); notice = words } }
         }
         await show()
-        if r.ok { Task { await sync(again: true) } }
+        if r.ok { Task { if healthAsked { await engine.askIfNew() }; listen(); await sync(again: true) } }
         return r.ok
     }
 
@@ -181,9 +197,10 @@ final class AppModel {
     func stopBackup() { Backup.stop(); backup = Backup.state }
 
     func deleteEverything() async {
-        forgetUndo(); await engine.deleteEverything(); Backup.stop(); Backup.forget(); Inbox.empty(); FocusLog.empty(); Glance.erase()
+        forgetUndo(); let gone = await engine.deleteEverything(); if !gone { notice = "Not everything could be deleted. Delete the app to be sure." }
+        Backup.stop(); Inbox.empty(); FocusLog.empty(); Glance.erase()
         for k in ["started", "health", "synced"] { UserDefaults.standard.removeObject(forKey: k) }
-        started = false; healthAsked = false; lastSync = nil
+        started = false; healthAsked = false; lastSync = nil; listen()
         await show()
     }
 }
