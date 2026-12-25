@@ -26,23 +26,29 @@ class DayTable(
     private val units: Map<String, String> = emptyMap(),
     /** When a signal began to be told by another device ([SourceShifts]). */
     val shifts: Map<String, List<SourceShift>> = emptyMap(),
+    /** Which device told each day, and how any two of them differ. */
+    private val devices: Map<String, DeviceDays> = emptyMap(),
 ) {
     private val values: Map<String, DayValues> = values.mapValues { DayValues.of(it.value) }
     val keys: Set<String> get() = values.keys
 
     fun days(key: String): DayValues = values[key] ?: DayValues.EMPTY
 
+    /** The device that told [day], where there were several. */
+    fun device(key: String, day: LocalDate): String? = devices[key]?.on(day)
+
     fun unit(key: String): String = units[key] ?: "value"
 
     /** From [from] on, a zero of [key] says nothing: nobody was asked. */
-    fun withoutZeros(key: String, from: LocalDate): DayTable = if (key !in values) this else DayTable(values.mapValues { (k, v) -> if (k == key) v.filter { it.key < from || it.value != 0.0 } else v }, units, shifts)
+    fun withoutZeros(key: String, from: LocalDate): DayTable = if (key !in values) this else DayTable(values.mapValues { (k, v) -> if (k == key) v.filter { it.key < from || it.value != 0.0 } else v }, units, shifts, devices)
 
-    fun only(keys: Collection<String>): DayTable = DayTable(values.filterKeys { it in keys }, units, shifts.filterKeys { it in keys })
+    fun only(keys: Collection<String>): DayTable = DayTable(values.filterKeys { it in keys }, units, shifts.filterKeys { it in keys }, devices.filterKeys { it in keys })
 
     /**
      * [days] as the device in use on [until] would have told them. Days from an earlier device are moved by
      * the difference the two showed while both were worn. If they never were, the earlier days are left
-     * out: a day that cannot be compared must not pass for a normal one.
+     * out: a day that cannot be compared must not pass for a normal one. The same goes for a single day another
+     * device told: a watch that was left at home, or one of two worn by turns.
      */
     fun comparable(key: String, until: LocalDate = FAR): DayValues = stretches(key, until).lastOrNull() ?: DayValues.EMPTY
 
@@ -53,13 +59,14 @@ class DayTable(
         val out = ArrayDeque<DayValues>()
         var end = until.let { if (it == FAR) it else it.plusDays(1) }
         var part = LinkedHashMap<LocalDate, Double>(); var move = if (ratio) 1.0 else 0.0
-        fun take(from: LocalDate?) { (if (from == null) all.headMap(end) else all.subMap(from, end)).forEach { (d, v) -> part[d] = if (ratio) v * move else v + move } }
+        val told = devices[key]
+        fun take(from: LocalDate?, by: String?) { (if (from == null) all.headMap(end) else all.subMap(from, end)).forEach { (d, v) -> val own = if (told == null || by == null) 0.0 else told.off(d, by); if (own != null) part[d] = if (ratio) v * (if (own == 0.0) 1.0 else own) * move else v + own + move } }
         for (s in shifts[key].orEmpty().filter { it.date < end }.sortedByDescending { it.day }) {
-            take(s.date); end = s.date
+            take(s.date, s.to); end = s.date
             if (s.offset == null) { if (part.isNotEmpty()) out.addFirst(DayValues.of(part)); part = LinkedHashMap(); move = if (ratio) 1.0 else 0.0 }
             else if (ratio) move *= s.offset else move += s.offset
         }
-        take(null)
+        take(null, shifts[key].orEmpty().minByOrNull { it.day }?.from ?: told?.first)
         if (part.isNotEmpty()) out.addFirst(DayValues.of(part))
         return out.toList()
     }
@@ -86,6 +93,7 @@ class DayTable(
                 plain.values + byKey.mapValues { (key, rows) -> withZeros(key, rows.associate { it.day to it.value }, coverage) },
                 plain.units + byKey.mapValues { (_, rows) -> rows.first().unit },
                 byKey.mapValues { (key, rows) -> SourceShifts.find(key, rows) }.filterValues { it.isNotEmpty() },
+                byKey.filterKeys(SourceShifts::watched).mapValues { (key, rows) -> DeviceDays(key, rows) }.filterValues { it.many },
             )
         }
 
@@ -100,4 +108,20 @@ class DayTable(
             return DayValues.of(covered.filter { it > first && it !in days }.associateWith { 0.0 } + days)
         }
     }
+}
+
+/** Which device told each day of [key]. Only worth asking where there was more than one. */
+class DeviceDays(private val key: String, rows: List<Resolved>) {
+    private val rows = rows.filter { it.leadDevice != null }.sortedBy { it.day }
+    private val lead: Map<LocalDate, String> = this.rows.associate { it.day to it.leadDevice!! }
+    private val known = HashMap<Pair<String, String>, Double?>()
+    val many: Boolean get() = lead.values.any { it != first }
+    val first: String? get() = rows.firstOrNull()?.leadDevice
+
+    /** What turns [day] into what [device] would have told: a factor for amounts, a difference for levels, 0 for nothing to do. Null when nobody knows. */
+    fun off(day: LocalDate, device: String): Double? {
+        val by = lead[day] ?: return 0.0
+        return if (by == device) 0.0 else known.getOrPut(by to device) { SourceShifts.compare(key, by, device, rows).second }
+    }
+    fun on(day: LocalDate): String? = lead[day]
 }

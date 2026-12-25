@@ -235,7 +235,7 @@ object SourceShifts {
         return out
     }
 
-    private fun compare(key: String, old: String, new: String, days: List<Resolved>): Pair<Int, Double?> {
+    fun compare(key: String, old: String, new: String, days: List<Resolved>): Pair<Int, Double?> {
         val ratio = Signals.kindOf(key).rollup == DailyRollup.SUM
         val each = days.mapNotNull { d ->
             val (sign, o) = when (d.leadDevice) {

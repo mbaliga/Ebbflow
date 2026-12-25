@@ -84,10 +84,14 @@ fun TestPage(s: Scene, act: Acts, id: String) {
             T(if (t.today!!) "Today: do it" else "Today: as usual", Type.value, Modifier.padding(top = 18.dp))
             Words(answers(t.today!!), t.did[t.dayNumber]?.let { if (it) 0 else 1 } ?: -1, { i -> act.change(null, set { x -> x.copy(did = x.did + (t.dayNumber to (i == 0))) }) })
         }
+        // An evening is known the next morning. The question stays until it is answered, also after the last day.
+        val last = t.dayNumber - 1; var late by remember(last) { mutableStateOf(last in t.plan.indices && last !in t.did && t.verdict != Verdict.STOPPED) }
+        if (late) { T("Yesterday: ${if (t.plan[last] == '1') "do it" else "as usual"}", Type.value, Modifier.padding(top = 18.dp)); val say = answers(t.plan[last] == '1'); Words(say, -1, { i -> late = false; act.change(say[i], set { x -> x.copy(did = x.did + (last to (i == 0))) }) }) }
         Part("Days", tip = "Full cells: with the change. Drawn at random before the start.")
         Plan(t.plan, t.dayNumber)
         t.strip?.let { st -> if (t.with.isNotEmpty()) { Part(t.result); Mid("With"); TestPlot(t.with, t.without, st); Mid("Without") } }
-        if (!silent) t.kept?.let { Mid(it, Type.label, Modifier.padding(top = 14.dp)) }
+        if (t.verdict == Verdict.RUNNING) { if (t.dayNumber >= 0) Mid("Answered ${t.did.size} of ${t.dayNumber + 1} days", Type.label, Modifier.padding(top = 14.dp)) }
+        else if (!silent) t.kept?.let { Mid(it, Type.label, Modifier.padding(top = 14.dp)) }
         if (t.verdict == Verdict.RUNNING) { Mid("Result: ${t.ready}", modifier = Modifier.padding(top = 20.dp)); Word("Stop the test", { act.change("Stopped", set { it.copy(stopped = a.today.toString()) }) }, strong = false) }
         else Word("Remove", { act.change("Removed") { m -> m.copy(tests = m.tests.filterNot { it.id == id }) }; act.back() }, Modifier.padding(top = 14.dp).flush(), strong = false)
     }
@@ -123,6 +127,7 @@ fun NewTestPage(s: Scene, act: Acts, at: Place.NewTest) {
         Part("Watch"); if (results.isEmpty()) Mid("Needs two weeks of readings.") else Words(results.map { a.labelOf(it) }, results.indexOf(r), { result = results[it] })
         Part("Days"); Words(SelfTests.LENGTHS.map { "$it" }, length, { length = it })
         if (r != null && least != null) Mid("Could notice ${Say.size(r, least).drop(1)}", Type.label, Modifier.padding(top = 6.dp))
+        Mid("Say each day whether you did it, that day or the next.", Type.label, Modifier.padding(top = 14.dp))
         Switch(remind, "Remind me each morning", { remind = it }, Modifier.padding(top = 14.dp))
     }
 }

@@ -103,7 +103,7 @@ private fun threads(g: LifeGraph, f: Frame): List<Thread> = f.links.map { Thread
 fun ThingPage(s: Scene, act: Acts, id: String) {
     val a = s.a ?: return; var name by rememberSaveable { mutableStateOf(a.labelOf(id)) }; var join by remember { mutableStateOf(false) }
     val same = remember(a) { a.available.filter { it != id && it !in a.mine.hidden && !it.startsWith("app.minutes") && !ai.ebbflow.rhythm.Resolver.settles(it) && ai.ebbflow.rhythm.Signals.kindOf(it).unit == ai.ebbflow.rhythm.Signals.kindOf(id).unit }.sortedBy { a.labelOf(it) } }
-    Page(a.labelOf(id), act::back, foot = { Do("Save", { act.change("Renamed") { m -> m.copy(names = if (name.isBlank()) m.names - id else m.names + (id to name.trim())) }; act.back() }) }) {
+    Page(a.labelOf(id), act::back, foot = { Do("Save", { act.change("Renamed") { m -> m.copy(names = if (name.isBlank()) m.names - id else m.names + (id to name.trim()), habits = m.habits.map { if (it.key == id && name.isNotBlank()) it.copy(label = name.trim()) else it }) }; act.back() }) }) {
         Field(name, { name = it.take(30) }, "Name", Modifier.padding(top = 18.dp))
         if (same.isNotEmpty() && !ai.ebbflow.rhythm.Resolver.settles(id) && a.mine.habits.none { it.active && it.key == id }) { Line("Same as", { join = !join }, Modifier.padding(top = 12.dp), go = false); if (join) Words(same.map { a.labelOf(it) }, -1, { i -> act.change("Joined") { m -> m.copy(merged = m.merged + (id to same[i])) }; act.back() }) }
         a.mine.merged.filterValues { it == id }.keys.forEach { k -> Line("${a.labelOf(k)} is joined in", { act.change("Split") { m -> m.copy(merged = m.merged - k) } }, value = "Split", go = false) }

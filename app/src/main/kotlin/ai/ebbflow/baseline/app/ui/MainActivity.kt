@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                 if (got.isEmpty() && SystemClock.elapsedRealtime() - askedAt < 700) runCatching { startActivity(HealthConnectClient.getHealthConnectManageDataIntent(this)) }
                 vm.sync()
             }
-            fun ask(what: Set<String>) { askedAt = SystemClock.elapsedRealtime(); health.launch(what) }
+            fun ask(what: Set<String>) { val left = what - vm.repo.state.value.sources.health; if (left.isEmpty()) vm.sync() else { askedAt = SystemClock.elapsedRealtime(); health.launch(left) } }
             // Refused twice, Android asks no more: its own page for Ebbflow still can.
             fun refused(what: String) { if (SystemClock.elapsedRealtime() - askedAt < 700) runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) } else vm.say(what) }
             val feed = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (!yes) refused("Not allowed, so not read"); vm.sync() }
@@ -129,7 +129,8 @@ class MainActivity : ComponentActivity() {
                 override suspend fun lines(day: LocalDate, key: String?) = vm.repo.lines(day, key)
                 override suspend fun graph(a: Analysis) = vm.repo.graph(a)
                 override suspend fun preview(r: SourceRules) = vm.repo.preview(r)
-                override fun export() = if (vm.repo.sampleMode) vm.say("Samples are never saved") else export.launch("ebbflow-${Day.now()}.repo.zip")
+                /** The person's own record, also while samples show. */
+                override fun export() = export.launch("ebbflow-${Day.now()}.repo.zip")
                 override fun saveNormal() = normal.launch("baseline-${Day.now()}.json")
                 override fun backupStart(passphrase: String) { vm.passphrase = passphrase; folder.launch(null) }
                 override fun backupNow() = vm.backupNow()

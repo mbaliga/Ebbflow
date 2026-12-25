@@ -23,7 +23,8 @@ also starts phone state, which can be stopped alone.
 - **Phone use** (Usage Access): which app was open and for how long, when the screen was on, unlocks, and
   when dark theme was on.
 - **Phone state:** sound mode, Do Not Disturb and the dark theme, noted as they change.
-- **An MW75 Neuro headset:** how good the signal was, minute by minute. Nothing about your thoughts or mood.
+- **An MW75 Neuro headset:** how good the signal was, a few times a second, and never the signal itself. Nothing about
+  your thoughts or mood.
 - **Liftoff, Runout and Bocal,** if you allow each: hourly totals of your own use. Never names, songs,
   searches or recordings.
 - **What you write down:** habits, days you name, tests, and if you turn them on, mood, stress, alcohol and
