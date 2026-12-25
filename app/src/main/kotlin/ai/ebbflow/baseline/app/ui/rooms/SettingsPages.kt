@@ -72,7 +72,7 @@ fun SourcesPage(s: Scene, act: Acts) {
     Page("Sources", act::back) {
         s.sources.forEach { r ->
             if (r.state == SourceRow.State.ON) Line(r.label, { stopping = if (stopping == r.id) null else r.id }, hint = r.hint ?: Say.count(r.count.toInt(), "reading"), value = "On", go = false) else SourceLine(r, act)
-            if (stopping == r.id) { T("Takes back its ${Say.count(r.count.toInt(), "reading")}. They stay in your export.", Type.label); Row(Modifier.flush()) { Word("Stop", { stopping = null; act.stop(r.id) }); Word("Keep", { stopping = null }, strong = false) } }
+            if (stopping == r.id) { T("Not read, and its ${Say.count(r.count.toInt(), "reading")} hidden, until you read it again.", Type.label); Row(Modifier.flush()) { Word("Stop", { stopping = null; act.stop(r.id) }); Word("Keep", { stopping = null }, strong = false) } }
         }
         Line("EEG headset", { act.go(Place.Recorder) })
         if (s.extras.isNotEmpty()) { Part("More from Health Connect"); s.extras.forEach { SourceLine(it, act) } }
@@ -138,10 +138,13 @@ fun SignalsPage(s: Scene, act: Acts) {
 
 @Composable
 fun SensitivePage(s: Scene, act: Acts) {
-    val a = s.a ?: return
+    val a = s.a ?: return; var dropping by remember { mutableStateOf<String?>(null) }
     Page("Sensitive", act::back) {
         Mid("Off means not read, not asked, not shown.", Type.label, Modifier.padding(vertical = 10.dp))
-        Signals.SENSITIVE.sortedBy { Signals.kindOf(it).label }.forEach { k -> Switch(k in a.mine.open, Signals.kindOf(k).label, { on -> act.change(null) { it.copy(open = if (on) it.open + k else it.open - k) }; if (on) act.allow(k) }) }
+        Signals.SENSITIVE.sortedBy { Signals.kindOf(it).label }.forEach { k -> Switch(k in a.mine.open, Signals.kindOf(k).label, { on -> act.change(null) { it.copy(open = if (on) it.open + k else it.open - k) }; if (on) act.allow(k) })
+            // What was read or written down before stays, hidden, until it is on again or the person deletes it.
+            a.kept[k]?.let { n -> if (dropping == k) { T("Deletes ${Say.count(n, "day")} for good.", Type.label); Row(Modifier.flush()) { Word("Delete", { dropping = null; act.drop(k) }); Word("Keep", { dropping = null }, strong = false) } } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Mid("${Say.count(n, "day")} kept, hidden", Type.label, Modifier.weight(1f)); Word("Delete", { dropping = k }, strong = false) } }
+        }
     }
 }
 
@@ -169,7 +172,7 @@ fun BackupPage(s: Scene, act: Acts) {
             T("Without it the backup can't be opened. Nobody can reset it.", Type.label, Modifier.padding(top = 14.dp))
             Do("Pick a folder", { act.backupStart(pass); pass = ""; again = ""; setting = false }, Modifier.padding(top = 14.dp), enabled = pass.length >= 12 && pass == again)
         }
-        Part("One file"); Line("Export", { act.export() }, hint = "Everything, not locked", go = false); Line("Restore", { act.go(Place.Restore) }, hint = "An export or a backup")
+        Part("One file"); Line("Export", { act.export() }, hint = "What is on, not locked", go = false); Line("Restore", { act.go(Place.Restore) }, hint = "An export or a backup")
     }
 }
 
@@ -205,7 +208,7 @@ fun PrivacyPage(onBack: () -> Unit) = Page("Privacy", onBack) {
         "Reads" to "Only what you allow, one source at a time. Health Connect: steps, distance, floors, workouts, energy, heart, breathing, oxygen, skin temperature, sleep, water, caffeine, mindfulness, and weight and periods if you turn them on. Android: which app was open and when, screen, sound mode, Do Not Disturb, theme. Your own apps' feeds. An EEG headset's signal quality.",
         "Never reads" to "What is on your screen, messages, calls, your location or the microphone.",
         "Leaves only by you" to "An export, a locked backup, or an app you switch on under Sharing.",
-        "Yours to remove" to "Stop a source and its readings are taken back. Delete everything wipes the phone's copy at once.",
+        "Yours to remove" to "Stop a source, or switch off something sensitive: it isn't read, and what is here is hidden and in no open export. Sensitive can delete what it kept. Delete everything wipes the phone's copy at once.",
         "Not medical" to "Ebbflow shows patterns. It does not diagnose, treat or advise.",
     ).forEach { (h, t) -> Part(h); T(t) }
 }

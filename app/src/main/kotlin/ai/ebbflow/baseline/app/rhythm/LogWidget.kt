@@ -14,15 +14,31 @@ import android.os.Build
 import android.service.quicksettings.TileService
 import android.view.View
 import android.widget.RemoteViews
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
 
 /** Today in a line, and up to four habits to write down with one tap each. */
 class LogWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = manager.updateAppWidget(ids, draw(context))
+    /** Android asks after a restart too, when nothing has been read yet: the record is opened and then drawn. */
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        manager.updateAppWidget(ids, draw(context))
+        val wait = goAsync(); CoroutineScope(Dispatchers.Default).launch { try { RhythmRepository.get(context).redraw() } finally { wait.finish() } }
+    }
 
     companion object {
         fun refresh(context: Context) {
             val m = AppWidgetManager.getInstance(context) ?: return; val me = ComponentName(context, LogWidget::class.java)
-            if (m.getAppWidgetIds(me).isNotEmpty()) m.updateAppWidget(me, draw(context))
+            if (m.getAppWidgetIds(me).isEmpty()) return
+            m.updateAppWidget(me, draw(context)); NewDay.wait(context)
         }
 
         private val ROWS = listOf(R.id.row0, R.id.row1, R.id.row2, R.id.row3)
@@ -31,9 +47,10 @@ class LogWidget : AppWidgetProvider() {
 
         internal fun draw(context: Context): RemoteViews {
             val s = RhythmRepository.get(context).state.value; val v = RemoteViews(context.packageName, R.layout.widget_log)
-            v.setTextViewText(R.id.headline, s.a?.views?.today()?.headline ?: s.firstLook?.headline ?: context.getString(R.string.app_name))
+            // Made-up samples stay in the app: on the home screen they would pass for the person's own day.
+            v.setTextViewText(R.id.headline, if (s.sample) "Samples are on" else s.a?.views?.today()?.headline ?: s.firstLook?.headline ?: context.getString(R.string.app_name))
             v.setOnClickPendingIntent(R.id.headline, Reminders.open(context, MainActivity.TODAY))
-            val rows = s.habits?.rows.orEmpty().filter { it.how != HabitHow.AUTOMATIC }.take(ROWS.size)
+            val rows = s.habits?.rows.orEmpty().takeIf { !s.sample }.orEmpty().filter { it.how != HabitHow.AUTOMATIC }.take(ROWS.size)
             ROWS.forEachIndexed { i, id ->
                 val r = rows.getOrNull(i); v.setViewVisibility(id, if (r == null) View.GONE else View.VISIBLE); if (r == null) return@forEachIndexed
                 val text = r.texts.getOrNull(s.habits!!.today)?.takeIf { r.how != HabitHow.DONE }
@@ -44,6 +61,18 @@ class LogWidget : AppWidgetProvider() {
                 v.setOnClickPendingIntent(id, if (r.how == HabitHow.SCALE) Reminders.open(context, MainActivity.EVENING) else Logger.intent(context, r.id))
             }
             return v
+        }
+    }
+}
+
+/** Draws the widget again just after midnight, so that yesterday's ticks do not stand for today. One wait for each day. */
+class NewDay(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result { RhythmRepository.get(applicationContext).redraw(); return Result.success() }
+
+    companion object {
+        fun wait(context: Context) {
+            val next = LocalDate.now().plusDays(1); val ms = next.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + 60_000 - System.currentTimeMillis()
+            WorkManager.getInstance(context).enqueueUniqueWork("day-$next", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<NewDay>().setInitialDelay(ms, TimeUnit.MILLISECONDS).build())
         }
     }
 }

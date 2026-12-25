@@ -90,6 +90,9 @@ data class SourceRules(
     val stretches: List<StretchChoice> = emptyList(),
     @SerialName("left_out") val leftOut: Set<String> = emptySet(),
 ) {
+    /** These rules with those of a backup beside them. Where both decide the same thing, these win. */
+    fun with(old: SourceRules): SourceRules = copy(main = main ?: old.main, activities = old.activities + activities, measures = old.measures + measures, stretches = (stretches + old.stretches).distinct())
+
     fun measure(key: String): MeasureRule = measures[Resolver.groupKey(key)] ?: DEFAULT_MEASURE
     fun isDefaultFor(key: String): Boolean = measure(key) == DEFAULT_MEASURE
     fun leavesOut(key: String, ref: SourceRef): Boolean = ref.deviceId in leftOut || ref.deviceId in measure(key).leftOut

@@ -194,7 +194,7 @@ class Views(private val a: Analysis) {
         val at = if (part != null && shown != null) part[day] ?: if (sum) 0.0 else null else shown
         val strip = Strip.of(days, at, Signals.kindOf(key).rollup == DailyRollup.SUM)
         val place = if (at == null) Place.UNKNOWN else place(at, days.map { it.second })
-        val tag = Say.tag(place, days.size, timing(key))
+        val tag = Say.tag(place, days.size, timing(key), Say.isVital(key))
         val off = if (at == null || days.size < 5) 0.0 else (at - Stats.median(days.map { it.second })) / Stats.robustSpread(days.map { it.second }, maxOf(abs(at) * 0.02, 1e-6))
         val aloud = listOfNotNull(label, shown?.let { Say.aloud(key, it, unit) } ?: "no reading", tag?.let(Say::inline) ?: "usual".takeIf { place == Place.USUAL },
             if (days.size >= 3) "next to ${days.size} ${Say.inline(likeness.label(day, like))}" else null).joinToString(", ")

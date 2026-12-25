@@ -78,7 +78,10 @@ class HealthConnectSource(private val context: Context) {
         CAFFEINE(READ_FOOD, NutritionRecord::class, { it == Signals.CAFFEINE.key }),
         MINDFUL(READ_MINDFUL, MindfulnessSessionRecord::class, { it == Signals.MINDFUL.key }),
         WEIGHT(READ_WEIGHT, WeightRecord::class, { it == Signals.WEIGHT.key }),
-        CYCLE(READ_CYCLE, MenstruationFlowRecord::class, { it == Signals.CYCLE.key }),
+        CYCLE(READ_CYCLE, MenstruationFlowRecord::class, { it == Signals.CYCLE.key });
+
+        /** The sensitive signal it becomes: read only while the person has switched that signal on. */
+        val sensitive: String? get() = SENSITIVE.entries.firstOrNull { it.value == permission }?.key
     }
 
     /** What this phone's Health Connect can hand over: skin temperature and mindfulness came later. */
@@ -309,6 +312,9 @@ class HealthConnectSource(private val context: Context) {
         val MORE: Set<String> = setOf(READ_FLOORS, READ_BREATH, READ_OXYGEN, READ_SKIN, READ_WATER, READ_FOOD, READ_MINDFUL)
         /** Each asked for alone, only once the person has turned that signal on. */
         val SENSITIVE: Map<String, String> = mapOf(Signals.WEIGHT.key to READ_WEIGHT, Signals.CYCLE.key to READ_CYCLE)
+
+        /** What the first question asks for, in the person's words. */
+        val NAMES: List<Pair<String, String>> = listOf(READ_SLEEP to "Sleep", READ_STEPS to "Steps", READ_HEART_RATE to "Heart rate", READ_RESTING_HEART_RATE to "Resting heart rate", READ_HRV to "Heart rate variability", READ_EXERCISE to "Workouts", READ_DISTANCE to "Distance", READ_ENERGY to "Energy")
 
         /** Asked for on their own, after the person has seen what the first permissions give. */
         const val IN_BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"

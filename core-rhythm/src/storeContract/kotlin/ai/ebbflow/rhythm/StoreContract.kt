@@ -40,6 +40,8 @@ object StoreContract {
         assertEquals(Reconcile.BY_SOURCE, s.between(d0, d0).single { it.id == "fixed" }.retractedBy)
         assertEquals(2, s.withdrawSource("import:t", 6).let { it - 1 }); assertEquals(0, s.withdrawSource("import:t", 7))
         assertEquals(emptyList(), s.body(d0, d0 + 2))
+        assertEquals(3, s.resumeSource("import:t")); assertEquals(3, s.body(d0, d0 + 2).size, "a stopped source comes back whole"); assertEquals(0, s.resumeSource("import:t"))
+        s.resumeSource("import:u"); assertEquals(listOf("fixed"), s.withdrawnAmong(listOf("fixed")), "what the source took back stays gone")
 
         assertFailsWith<IllegalStateException> { s.together { s.insert(listOf(of("water.ml", 0, 8, 250.0, "me"))); error("stop") } }
         assertNull(s.latestAt("me"), "nothing is left of work that failed")
@@ -50,6 +52,7 @@ object StoreContract {
         s.settle(listOf(d0), told); assertEquals(told, s.settled()); s.settle(listOf(d0), emptyList()); assertEquals(emptyList(), s.settled())
         s.putLabels(mapOf("k" to "One")); s.putLabels(mapOf("k" to "Two")); assertEquals(mapOf("k" to "Two"), s.labels())
         s.putText("n", "text"); assertEquals("text", s.text("n")); s.putText("n", null); assertNull(s.text("n"))
+        s.insert(listOf(of("weight.kg", 0, 8, 70.0, "import:t"))); assertEquals(1, s.drop(listOf("weight.kg"))); assertEquals(emptyList(), s.between(d0, d0 + 2).filter { it.key == "weight.kg" })
         s.clear(); assertNull(s.span()); assertEquals(emptyMap(), s.labels())
     }
 }

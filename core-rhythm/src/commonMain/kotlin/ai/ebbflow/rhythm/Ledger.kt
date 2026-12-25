@@ -39,14 +39,22 @@ class Ledger(
 
     // Bringing readings in.
 
+    /** What a source may bring: nothing of a sensitive signal that is off. What the person writes down is theirs. */
+    private fun allowed(rows: List<Observation>): List<Observation> {
+        if (rows.none { it.key in Signals.SENSITIVE && it.src != Mine.ME }) return rows
+        val m = mine; return rows.filterNot { it.src != Mine.ME && m.off(it.key) }
+    }
+
     /** Adds readings that never change once written. */
-    fun add(rows: List<Observation>, labels: Map<String, String> = emptyMap()) {
+    fun add(all: List<Observation>, labels: Map<String, String> = emptyMap()) {
+        val rows = allowed(all)
         if (rows.isNotEmpty()) { store.insert(rows); rows.forEach { if (Resolver.isBody(it.key)) dirty += Series.localDate(it) } }
         if (labels.isNotEmpty()) store.putLabels(labels)
     }
 
     /** Adds readings a source may serve again with a grown value. What the person withdrew stays withdrawn. */
-    fun addNewest(rows: List<Observation>, labels: Map<String, String> = emptyMap()) {
+    fun addNewest(all: List<Observation>, labels: Map<String, String> = emptyMap()) {
+        val rows = allowed(all)
         val gone = store.withdrawnAmong(rows.map { it.id }).toHashSet()
         val fresh = rows.filter { it.id !in gone }
         if (fresh.isNotEmpty()) { store.replace(fresh); fresh.forEach { if (Resolver.isBody(it.key)) dirty += Series.localDate(it) } }
@@ -58,9 +66,10 @@ class Ledger(
      * deleted readings. [fresh] is all the source has between [from] and [until] of the keys it [owns].
      */
     fun follow(src: String, from: Long, until: Long, fresh: List<Observation>, owns: (String) -> Boolean = { true }) {
-        val z = zone()
-        val own = fresh.filter { it.atMs in from until until }
-        val stored = store.ofSource(src, localDay(from, z).toEpochDay() - 1, localDay(until, z).toEpochDay() + 1).filter { owns(it.key) && it.atMs in from until until }
+        val z = zone(); val m = mine
+        val own = allowed(fresh).filter { it.atMs in from until until }
+        // A signal that is off was not asked for, so its silence says nothing about what is already here.
+        val stored = store.ofSource(src, localDay(from, z).toEpochDay() - 1, localDay(until, z).toEpochDay() + 1).filter { owns(it.key) && !m.off(it.key) && it.atMs in from until until }
         val plan = Reconcile.plan(stored, own)
         store.replace(plan.write)
         store.withdraw(plan.withdraw, now(), Reconcile.BY_SOURCE)
@@ -153,8 +162,14 @@ class Ledger(
         get() = read(MINE, Mine.serializer()) ?: Mine()
         set(value) = write(MINE, Mine.serializer(), value)
 
-    /** Withdraws everything [srcs] wrote. The rows stay in the export with the moment they were withdrawn. */
-    fun withdraw(srcs: List<String>): Int { val n = srcs.sumOf { store.withdrawSource(it, now()) }; settleAll(); return n }
+    /** Stops [srcs]: what they wrote is kept, hidden and out of every number, until [resume]. */
+    fun withdraw(srcs: List<String>): Int { val n = srcs.sumOf { store.withdrawSource(it, now()) }; if (n > 0) settleAll(); return n }
+
+    /** Reads [srcs] again: everything they wrote before they were stopped is back. */
+    fun resume(srcs: List<String>): Int { val n = srcs.filter { it != Mine.ME }.sumOf { store.resumeSource(it) }; if (n > 0) settleAll(); return n }
+
+    /** Removes what is kept of a sensitive signal that is off, for good. */
+    fun dropKept(key: String): Int = if (mine.off(key)) store.drop(listOf(key)) else 0
 
     /** Changes what the person made, in one step. Returns what was there, for an undo. */
     fun change(by: (Mine) -> Mine): Mine { val was = mine; mine = by(was); return was }
@@ -180,7 +195,7 @@ class Ledger(
     /** What can be shown. Sensitive signals stay out until each is turned on, also when another app wrote them. */
     private fun available(keys: Set<String>): List<String> {
         val m = mine
-        return keys.filterNot { Resolver.isRaw(it) || it == Signals.DAY_LENGTH.key || (it in Signals.SENSITIVE && it !in m.open) || it in m.merged }.sorted()
+        return keys.filterNot { Resolver.isRaw(it) || it == Signals.DAY_LENGTH.key || m.off(it) || it in m.merged }.sorted()
     }
 
     /** Behaviour that comes back and that the person has not named yet. */
@@ -196,7 +211,7 @@ class Ledger(
         val covered = store.coverage().mapValues { (_, d) -> d.map(::dayOf) } +
             (Mine.ME to (m.habits.minOfOrNull { it.since }?.let { (LocalDate.parse(it).toEpochDay() until today().toEpochDay()).map(::dayOf) } ?: emptyList()))
         val srcs = sources.groupBy({ it.key }, { it.src })
-        val plain = totals.groupBy { it.key }.mapValues { (key, rows) ->
+        val plain = totals.filterNot { m.off(it.key) }.groupBy { it.key }.mapValues { (key, rows) ->
             val rollup = Signals.kindOf(key).rollup
             DayTable.withZeros(key, rows.associate { r -> dayOf(r.day) to when (rollup) { DailyRollup.SUM -> r.sum; DailyRollup.MEAN -> r.mean; DailyRollup.LAST -> r.last } },
                 srcs[key].orEmpty().flatMapTo(HashSet()) { covered[it].orEmpty() })
@@ -248,10 +263,11 @@ class Ledger(
             resolved = settled.mapValues { it.value.toMap() },
             readings = counts.values.sum(), counts = counts,
             sources = SourceGraph.of(settled.values.flatMap { d -> d.values.filter { it.day >= month } },
-                plainSources.filterNot { it.key.startsWith(Signals.APP_MINUTES_PREFIX) }.map { Triple(it.key, it.src, it.days) }),
+                plainSources.filterNot { it.key.startsWith(Signals.APP_MINUTES_PREFIX) || mine.off(it.key) }.map { Triple(it.key, it.src, it.days) }),
             rules = rules, mine = mine, labels = store.labels(), available = available, selected = selected, baselines = baselines,
             soFar = selected.filter { k -> Signals.kindOf(k).rollup != DailyRollup.LAST && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour, Signals.kindOf(k).rollup == DailyRollup.SUM) },
             hours = byKey,
+            kept = plainSources.filter { mine.off(it.key) }.groupBy { it.key }.mapValues { (_, s) -> s.maxOf { it.days } },
         )
     }
 
@@ -264,49 +280,76 @@ class Ledger(
 
     // Taking it with you.
 
-    /** Everything as a personal-data-repo zip or folder, a month of readings in memory at a time. Withdrawn readings are written too. */
-    fun export(sink: RepoSink, off: Set<String> = emptySet()) {
-        val repo = RepoExport(appVersion, zone(), clock)
+    /**
+     * The record as a personal-data-repo zip or folder, a month of readings in memory at a time.
+     *
+     * A file anyone can open holds what is on: no readings of a stopped source, none that were taken back, and nothing about a
+     * sensitive signal that is off. A [locked] backup also holds what only this phone has: what the person wrote down for a
+     * signal that is off, stopped sources, and which readings were taken back. Neither ever holds what a source
+     * said about a signal that is off.
+     */
+    fun export(sink: RepoSink, off: Set<String> = emptySet(), locked: Boolean = false) {
+        val repo = RepoExport(appVersion, zone(), clock); val m = mine
+        fun goes(o: Observation) = if (m.off(o.key)) locked && o.src == Mine.ME else locked || o.isActive
         repo.writeManifest(sink)
-        repo.writeState(sink, EbbflowState(store.labels(), chosen, off, store.coverage().mapValues { EbbflowState.ranges(it.value) }, rules, mine))
+        repo.writeState(sink, EbbflowState(if (locked) store.labels() else store.labels().filterKeys { !m.off(it) }, if (locked) chosen else chosen?.filterNotTo(HashSet()) { m.off(it) }, off, store.coverage().mapValues { EbbflowState.ranges(it.value) }, rules, if (locked) m else m.forOthers()))
         store.span()?.let { span ->
             var month = YearMonth.from(dayOf(span.first)); val last = YearMonth.from(dayOf(span.last))
             while (month <= last) {
-                store.between(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).groupBy { it.src }.byKey().forEach { (src, rows) -> repo.writeStream(sink, src, month, rows) }
+                store.between(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).filter(::goes).groupBy { it.src }.byKey().forEach { (src, rows) -> repo.writeStream(sink, src, month, rows) }
                 month = month.plusMonths(1)
             }
         }
-        val a = analyse()
+        val a = analyse(); val hushed = Signals.SENSITIVE.filter(m::off)
         repo.writeMetrics(sink, a.days)
         repo.writeResolved(sink, settled.values.flatMap { it.values }, a.sources)
-        repo.writeBaselines(sink, a.baselines)
+        repo.writeBaselines(sink, a.baselines.map { it.without(hushed) }.filter { it.signals.isNotEmpty() })
         repo.writeDerived(sink, a.snapshot?.changes.orEmpty(), a.snapshot?.graph)
     }
 
     /**
      * Brings an export or an opened backup into the record. Readings already here are left as they are, so the
-     * same file can be restored twice, and what the person withdrew stays withdrawn. Choices made here win.
-     * All of it happens, or none.
+     * same file can be restored twice. Habits, tests, named days and rules of both are kept; where they speak about the same thing,
+     * this phone wins. A backup never switches a sensitive signal on where the person has made choices of their own: what a
+     * source said about one that is off is left out and counted, what the person wrote down is kept, hidden.
+     * [stopped] are the sources stopped on this phone: what they wrote comes in hidden. All of it happens, or none.
      */
-    fun restore(file: ByteSource): RepoImport.Summary {
-        var state: EbbflowState? = null
+    fun restore(file: ByteSource, stopped: Set<String> = emptySet()): RepoImport.Summary {
+        var state: EbbflowState? = null; val own = store.text(MINE) != null
+        val out = HashMap<String, Int>(); val wait = ArrayList<Observation>()
         val summary = store.together {
-            RepoImport().read(file, object : RepoImport.Keeper {
-                override fun readings(rows: List<Observation>) = store.insert(rows)
-                override fun baseline(file: BaselineFile) = store.keepBaseline(file)
+            fun keep(rows: List<Observation>, m: Mine) {
+                val (yes, no) = rows.partition { it.src == Mine.ME || !m.off(it.key) }
+                no.forEach { out[it.key] = (out[it.key] ?: 0) + 1 }
+                store.insert(yes.map { o -> when {
+                    o.src == Mine.ME || (o.retractedBy == Reconcile.BY_SOURCE) -> o
+                    o.src in stopped -> if (o.isActive) o.copy(retractedAtMs = now(), retractedBy = Reconcile.BY_PERSON) else o
+                    // Stopped where the file was made, and not here.
+                    else -> if (o.retractedBy == Reconcile.BY_PERSON) o.copy(retractedAtMs = null, retractedBy = null) else o
+                } })
+            }
+            val s = RepoImport().read(file, object : RepoImport.Keeper {
+                override fun readings(rows: List<Observation>) {
+                    val m = if (own) mine else state?.mine
+                    // Whether a sensitive signal is on may only be told later in the file.
+                    if (m != null) keep(rows, m) else { val (later, now) = rows.partition { it.key in Signals.SENSITIVE }; wait += later; keep(now, Mine()) }
+                }
+                override fun baseline(file: BaselineFile) { val m = if (own) mine else state?.mine ?: Mine(); file.without(Signals.SENSITIVE.filter(m::off)).takeIf { it.signals.isNotEmpty() }?.let(store::keepBaseline) }
                 override fun state(s: EbbflowState) { state = s }
             })
-        }
-        state?.let { s ->
-            val here = store.labels().keys
-            store.putLabels(s.labels.filterKeys { it !in here })
-            s.coverage.forEach { (src, ranges) -> store.cover(src, EbbflowState.days(ranges)) }
-            if (chosen == null) chosen = s.selected
-            if (store.text(RULES) == null) s.rules?.let { write(RULES, SourceRules.serializer(), it) }
-            if (store.text(MINE) == null) s.mine?.let { mine = it }
+            keep(wait, if (own) mine else state?.mine ?: Mine())
+            state?.let { took ->
+                val here = store.labels().keys
+                store.putLabels(took.labels.filterKeys { it !in here })
+                took.coverage.forEach { (src, ranges) -> store.cover(src, EbbflowState.days(ranges)) }
+                if (chosen == null) chosen = took.selected
+                took.rules?.let { r -> write(RULES, SourceRules.serializer(), if (store.text(RULES) == null) r else rules.with(r)) }
+                took.mine?.let { mine = if (own) mine.with(it) else it }
+            }
+            s
         }
         settleAll()
-        return summary
+        return summary.copy(leftOut = out)
     }
 
     private fun <T> read(name: String, of: kotlinx.serialization.KSerializer<T>): T? = store.text(name)?.let { runCatching { JSON.decodeFromString(of, it) }.getOrNull() }
@@ -341,6 +384,8 @@ class Analysis(
     /** Each recent day up to the hour it is now: counts so far, levels over the same hours. A day without a reading by then is missing. */
     val soFar: Map<String, Map<LocalDate, Double>> = emptyMap(),
     private val hours: Map<String, List<Observation>> = emptyMap(),
+    /** Sensitive signals that are off and still have readings on this phone: on how many days. */
+    val kept: Map<String, Int> = emptyMap(),
 ) {
     /** The day hour by hour: amounts, or the mean level. Null where there is no reading. */
     fun hoursOf(key: String, day: LocalDate): List<Double?> {

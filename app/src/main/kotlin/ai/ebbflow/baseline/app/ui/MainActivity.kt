@@ -15,6 +15,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -30,13 +31,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.datetime.LocalDate
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate as Day
+import java.time.ZoneId
 
 /** The one window: it holds Android's questions and pickers, and hands everything else to the screens. */
 class MainActivity : ComponentActivity() {
@@ -59,9 +67,18 @@ class MainActivity : ComponentActivity() {
             val s by vm.scene.collectAsStateWithLifecycle(); val room by vm.room.collectAsStateWithLifecycle(); val pages by vm.pages.collectAsStateWithLifecycle(); val evening by vm.evening.collectAsStateWithLifecycle(); val told by vm.told.collectAsStateWithLifecycle()
             var pass by remember { mutableStateOf<String?>(null) }; var asked by rememberSaveable { mutableStateOf(false) }
 
-            LifecycleResumeEffect(Unit) { vm.refresh(); onPauseOrDispose { } }
+            LifecycleResumeEffect(Unit) { vm.catchUp(); onPauseOrDispose { } }
+            // A screen left open turns to the new day by itself, and takes in what came meanwhile.
+            val owner = LocalLifecycleOwner.current
+            LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { val z = ZoneId.systemDefault(); delay(minOf(15 * 60_000L, Duration.between(Instant.now(), Day.now(z).plusDays(1).atStartOfDay(z).toInstant()).toMillis() + 500)); vm.catchUp() } } }
 
-            val health = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { vm.sync() }
+            var askedAt by remember { mutableStateOf(0L) }
+            val health = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { got ->
+                // After two refusals Android answers for the person without showing anything. Health Connect's own page still can.
+                if (got.isEmpty() && SystemClock.elapsedRealtime() - askedAt < 700) runCatching { startActivity(HealthConnectClient.getHealthConnectManageDataIntent(this)) }
+                vm.sync()
+            }
+            fun ask(what: Set<String>) { askedAt = SystemClock.elapsedRealtime(); health.launch(what) }
             val feed = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.sync() }
             val notes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (!yes) vm.say("Reminders are off in Android") }
             val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> if (g.values.all { it }) recorder.start() }
@@ -83,19 +100,20 @@ class MainActivity : ComponentActivity() {
                     if (id in src.off) { vm.reconnect(id); if (id != SourceIds.HEALTH || src.health.isNotEmpty()) return }
                     when {
                         id == SourceIds.HEALTH && src.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> view("market://details?id=com.google.android.apps.healthdata")
-                        id == SourceIds.HEALTH -> health.launch(HealthConnectSource.PERMISSIONS)
+                        id == SourceIds.HEALTH || id == EbbflowViewModel.REST -> ask(HealthConnectSource.PERMISSIONS)
                         id == SourceIds.USAGE -> runCatching { usage.launch(vm.repo.usageSource.settingsIntent()) }.onFailure { runCatching { usage.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
                         id == SourceIds.PHONE -> vm.watchPhone()
-                        id == EbbflowViewModel.MORE -> health.launch(vm.repo.healthSource.offered())
-                        id == EbbflowViewModel.HISTORY -> health.launch(setOf(HealthConnectSource.HISTORY))
-                        id == EbbflowViewModel.CLOSED -> health.launch(setOf(HealthConnectSource.IN_BACKGROUND))
+                        id == EbbflowViewModel.MORE -> ask(vm.repo.healthSource.offered())
+                        id == EbbflowViewModel.HISTORY -> ask(setOf(HealthConnectSource.HISTORY))
+                        id == EbbflowViewModel.CLOSED -> ask(setOf(HealthConnectSource.IN_BACKGROUND))
                         id.startsWith("feed:") -> feed.launch(vm.repo.feedSource.permissionFor(id.removePrefix("feed:")))
-                        else -> HealthConnectSource.SENSITIVE[id]?.takeIf { src.healthConnect == HealthConnectSource.Status.AVAILABLE }?.let { health.launch(setOf(it)) }
+                        else -> HealthConnectSource.SENSITIVE[id]?.takeIf { src.healthConnect == HealthConnectSource.Status.AVAILABLE }?.let { if (it !in src.health) ask(setOf(it)) else vm.sync() }
                     }
                 }
                 override fun change(say: String?, by: (Mine) -> Mine) = vm.change(say, by)
                 override fun log(h: Habit, day: LocalDate, value: Double?) = vm.log(h, day, value)
                 override fun unlog(h: Habit, day: LocalDate) = vm.unlog(h, day)
+                override fun drop(key: String) = vm.drop(key)
                 override fun rules(r: SourceRules) = vm.rules(r)
                 override fun select(key: String, on: Boolean) = vm.select(key, on)
                 override suspend fun lines(day: LocalDate, key: String?) = vm.repo.lines(day, key)

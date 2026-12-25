@@ -98,10 +98,7 @@ class Logger : BroadcastReceiver() {
         val id = intent.getStringExtra(HABIT) ?: return; val wait = goAsync(); val app = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val repo = RhythmRepository.get(app); val s = repo.current(); val a = s.a
-                val h = a?.mine?.habits?.firstOrNull { it.id == id && it.active }
-                val seen = s.habits?.rows?.firstOrNull { it.id == id }?.today
-                if (a != null && h != null && (h.how == HabitHow.AMOUNT || h.how == HabitHow.DONE && seen == null)) repo.log(h, a.today)
+                RhythmRepository.get(app).tap(id)
                 app.getSystemService(NotificationManager::class.java).cancel(Reminders.tag(Nudge.Kind.HABIT, id), 1)
             } finally { wait.finish() }
         }
