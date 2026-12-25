@@ -115,6 +115,9 @@ interface RhythmDao {
     @Query("UPDATE observations SET retractedAtMs = :atMs, retractedBy = 'person' WHERE src = :src AND retractedAtMs IS NULL")
     fun retractSource(src: String, atMs: Long): Int
 
+    @Query("SELECT DISTINCT src FROM observations WHERE retractedBy = 'person'")
+    fun withdrawnSources(): List<String>
+
     @Query("UPDATE observations SET retractedAtMs = NULL, retractedBy = NULL WHERE src = :src AND retractedBy = 'person'")
     fun resumeSource(src: String): Int
 
@@ -202,8 +205,8 @@ interface RhythmDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insertBaseline(row: BaselineRow)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun putBaseline(row: BaselineRow)
+    @Query("DELETE FROM baselines WHERE id IN (:ids)")
+    fun dropBaselines(ids: List<String>)
 
     @Query("SELECT * FROM baselines ORDER BY untilDate DESC, createdAtMs DESC")
     fun baselines(): List<BaselineRow>

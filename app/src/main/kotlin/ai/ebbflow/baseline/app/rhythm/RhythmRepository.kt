@@ -210,6 +210,7 @@ class RhythmRepository private constructor(private val context: Context) {
     }
 
     private suspend fun pull(closed: Boolean) {
+        if (realPrefs.getBoolean(K_WIPE, false)) lock.withLock { withContext(Dispatchers.IO) { wipe() } }
         if (sampleMode || !started()) return
         val before = withContext(Dispatchers.IO) { sources() }; _state.update { it.copy(syncing = true, sources = before) }
         val now = System.currentTimeMillis()
@@ -227,7 +228,7 @@ class RhythmRepository private constructor(private val context: Context) {
                 l.add(eeg.read(prefs.getLong(K_EEG, 0L), minuteNow)); prefs.edit().putLong(K_EEG, minuteNow).apply()
             }
             withContext(Dispatchers.IO) { feeds.statuses() }.filter { it.granted && it.installedPackage != null }.forEach { st -> trying("${st.producer.name} feed", SourceIds.feed(st.installedPackage!!)) { syncFeed(it, st) } }
-            trying("Settling", null) { prefs.edit().putLong(K_SYNC, now).apply(); it.settleChanged(); if (realPrefs.getBoolean(K_WIPE, false)) wipe() }
+            trying("Settling", null) { prefs.edit().putLong(K_SYNC, now).apply(); it.settleChanged() }
             if (owed.isNotEmpty()) { lock.withLock { withContext(Dispatchers.IO) { draw(plan = false, keep = false) } }; body { syncMonth(owed, now) }; trying("Settling", null) { it.settleChanged() } }
         } finally { _state.update { it.copy(syncing = false) } }
     }
@@ -544,7 +545,7 @@ class RhythmRepository private constructor(private val context: Context) {
         if (reader !in real.mine.readers) return@work null
         val a = _state.value.a?.takeIf { !sampleMode } ?: real.analyse()
         when (what) {
-            Shared.NORMAL -> a.snapshot?.baseline?.toJson()
+            Shared.NORMAL -> a.snapshot?.baseline?.copy(supersedes = null)?.toJson()
             Shared.LINKS -> JSON.encodeToString(kotlinx.serialization.builtins.ListSerializer(ai.ebbflow.rhythm.LinkView.serializer()), a.linkViews.filter { it.explainedBy == null && !it.aside && !it.a.startsWith("app.") && !it.b.startsWith("app.") })
             else -> null
         }
@@ -618,13 +619,13 @@ class RhythmRepository private constructor(private val context: Context) {
     suspend fun restore(open: () -> InputStream, passphrase: CharArray?): RepoImport.Summary = work { l ->
         check(!sampleMode) { "Leave samples first" }
         // Before, not after: a restore that is cut off must not open on Welcome with a record behind it.
-        val fresh = !started(); prefs.edit().putBoolean(K_STARTED, true).commit()
+        val read = l.store.counts().keys; val fresh = !started(); prefs.edit().putBoolean(K_STARTED, true).commit()
         val summary = runCatching { plain(open(), passphrase).use { l.restore(it.asByteSource(), off().flatMapTo(HashSet(), SourceIds::srcs)) } }.getOrElse { if (fresh) prefs.edit().remove(K_STARTED).apply(); throw it }
         // A beta record names the app and not the device. Reading the last month again replaces those rows.
         // What was stopped stays stopped, and can be read again under Sources like any other.
-        val halted = summary.stopped.map { SourceIds.idOf(it) ?: "src:$it" }
+        val halted = summary.stopped.map { SourceIds.idOf(it) ?: "src:$it" } + summary.off.filter { id -> SourceIds.srcs(id).let { s -> s.isNotEmpty() && s.none(read::contains) } }
         HealthConnectSource.Kind.entries.forEach { unmark(prefs, it) }
-        prefs.edit().putStringSet(K_OFF, off() + halted).apply()
+        prefs.edit().putStringSet(K_OFF, off() + halted).apply(); if (SourceIds.PHONE in halted) PhoneWatcher.stop(context)
         l.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC)
         summary
     }

@@ -52,6 +52,11 @@ object StoreContract {
         s.settle(listOf(d0), told); assertEquals(told, s.settled()); s.settle(listOf(d0), emptyList()); assertEquals(emptyList(), s.settled())
         s.putLabels(mapOf("k" to "One")); s.putLabels(mapOf("k" to "Two")); assertEquals(mapOf("k" to "Two"), s.labels())
         s.putText("n", "text"); assertEquals("text", s.text("n")); s.putText("n", null); assertNull(s.text("n"))
+        val normals = listOf("weight.kg", "steps").map { SignalNormal(it, it, "kg", Category.ACTIVITY, DailyRollup.LAST, NormalStatus.OK, 28, 1.0, 70.0, 69.0, 71.0, 0.5) }
+        fun file(id: String, at: String, over: String?) = BaselineFile(id = id, at = "${at}T10:00:00Z", ver = BaselineFile.Version("t"), window = BaselineFile.Window("2026-01-01", at, 28), minDays = 14, supersedes = over, signals = normals)
+        s.keepBaseline(file("one", "2026-01-28", null)); s.keepBaseline(file("two", "2026-02-04", "one")); s.thinBaselines(listOf("weight.kg"))
+        val thin = s.baselines(); assertEquals(listOf("2026-02-04", "2026-01-28"), thin.map { it.window.until }); assertEquals(true, thin.all { f -> f.signals.map { it.key } == listOf("steps") && f.id != "one" && f.id != "two" }); assertEquals(thin[1].id, thin[0].supersedes)
+        s.dropBaselines(thin.map { it.id }); assertEquals(emptyList(), s.baselines())
         s.insert(listOf(of("weight.kg", 0, 8, 70.0, "import:t"))); assertEquals(1, s.drop(listOf("weight.kg"))); assertEquals(emptyList(), s.between(d0, d0 + 2).filter { it.key == "weight.kg" })
         s.clear(); assertNull(s.span()); assertEquals(emptyMap(), s.labels())
     }

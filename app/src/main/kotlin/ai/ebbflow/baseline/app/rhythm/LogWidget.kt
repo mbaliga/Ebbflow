@@ -52,7 +52,7 @@ class LogWidget : AppWidgetProvider() {
             // Made-up samples stay in the app: on the home screen they would pass for the person's own day.
             v.setTextViewText(R.id.headline, if (s.sample) "Samples are on" else s.a?.views?.today()?.outside ?: s.firstLook?.outside?.ifEmpty { null } ?: context.getString(R.string.app_name))
             v.setOnClickPendingIntent(R.id.headline, Reminders.open(context, MainActivity.TODAY))
-            val rows = s.habits?.rows.orEmpty().takeIf { !s.sample }.orEmpty().filter { it.how != HabitHow.AUTOMATIC && it.key !in Signals.SENSITIVE }.take(ROWS.size)
+            val rows = s.habits?.rows.orEmpty().takeIf { !s.sample }.orEmpty().filter { it.how != HabitHow.AUTOMATIC && it.key !in Signals.SENSITIVE && it.key !in s.a?.mine?.mixed.orEmpty() }.take(ROWS.size)
             ROWS.forEachIndexed { i, id ->
                 val r = rows.getOrNull(i); v.setViewVisibility(id, if (r == null) View.GONE else View.VISIBLE); if (r == null) return@forEachIndexed
                 val text = r.texts.getOrNull(s.habits!!.today)?.takeIf { r.how != HabitHow.DONE }
