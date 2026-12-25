@@ -129,7 +129,8 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     fun scrub() = run("PRAGMA wal_checkpoint(TRUNCATE)")
 
     /** Every device that recorded something, as its own name has it. */
-    fun devices(): List<SourceRef> = all("SELECT DISTINCT src, app, device, kind FROM obs WHERE body = 1 AND $LIVE") {
+    fun devices(): List<SourceRef> = refs("WHERE body = 1 AND $LIVE")
+    private fun refs(where: String): List<SourceRef> = all("SELECT DISTINCT src, app, device, kind FROM obs $where") {
         val app = getString(2); val device = getString(3)
         SourceRef(app ?: device ?: getString(1), device.takeIf { app != null }, kindOf(getString(4)) ?: DeviceKind.UNKNOWN)
     }.distinct()
@@ -137,7 +138,14 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     /** Sources the person took out, and how many readings of each are still here. */
     fun takenOut() = all("SELECT src, COUNT(*) FROM obs WHERE retracted_by = '${Reconcile.BY_PERSON}' AND src <> 'me' GROUP BY src ORDER BY src") { getString(1) to getLong(2) }.toMap()
     /** Deletes what was taken out, for good. */
-    fun forget(src: String) = change("DELETE FROM obs WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it) }
+    fun forget(src: String) = together {
+        change("DELETE FROM obs WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it) }
+        // Every normal kept so far may hold what it said. The next look makes a new one, from what is left.
+        run("DELETE FROM baselines"); val left = refs("").map { it.deviceId }.toSet()
+        change("DELETE FROM labels WHERE key = ?", labels().keys.filter { it !in left }) { setString(1, it) }
+    }
+    /** Readings the person took out count again: these, and no others of their source. */
+    fun resume(ids: Collection<String>) = change("UPDATE obs SET retracted = NULL, retracted_by = NULL WHERE id = ? AND retracted_by = '${Reconcile.BY_PERSON}'", ids) { setString(1, it) }
 
     /** How many readings of a signal are here, withdrawn ones too. */
     fun held(key: String): Int = one("SELECT COUNT(*) FROM obs WHERE key = ?", key) { getInt(1) } ?: 0

@@ -126,7 +126,8 @@ class Core(
         "habit" -> habit(a)
         "habit.on" -> view().habitOn(a.text("id"), a.day("day") ?: ledger.today()) ?: throw CannotRead("gone")
         "habit.days" -> view().habitDays(a.text("id")) ?: throw CannotRead("gone")
-        "habit.again" -> mine { m -> m.copy(habits = m.habits.map { if (it.id == a.text("id")) it.copy(ended = null) else it }) }
+        "habit.again" -> mine { m -> m.copy(habits = m.habits.map { if (it.id == a.text("id")) goesOn(it) else it }) }
+        "habit.forget" -> { forgetHabit(a.text("id")); changed() }
         "habit.end" -> { mine { m -> m.copy(habits = m.habits.map { if (it.id == a.text("id")) it.copy(ended = ledger.today().toString()) else it }) } }
         "mark" -> mark(a)
         "mark.open" -> mine { m -> m.copy(marks = m.marks.map { if (it.id == a.text("id")) it.copy(until = null) else it }) }
@@ -265,10 +266,25 @@ class Core(
         val id = old?.id ?: ("h-" + key.removePrefix(Habits.PREFIX).filter { it.isLetterOrDigit() || it == '-' }).let { i -> if (ledger.mine.habits.none { it.id == i }) i else i + "-" + UUID.randomUUID().toString().take(4) }
         if (key in Signals.SENSITIVE && key !in ledger.mine.open) select(key, true)
         val h = Habit(id, key, label, how, step = a.number("step") ?: old?.step ?: 1.0, daysAWeek = a.number("daysAWeek")?.toInt()?.takeIf { it in 1..7 }, at = old?.at, within = old?.within ?: 60,
-            since = old?.since ?: ledger.today().toString())
+            since = old?.let(::goesOn)?.since ?: ledger.today().toString())
         mine { m -> m.copy(names = m.names - key, habits = m.habits.filter { it.id != id }.let { l -> val at = m.habits.indexOfFirst { it.id == id }; if (at < 0) l + h else l.toMutableList().apply { add(at, h) } }) }
         ledger.chosen?.let { ledger.chosen = it + key }
         return changed()
+    }
+
+    /** Started again: the days it was stopped were not missed. */
+    private fun goesOn(h: Habit) = if (h.ended == null || h.ended == ledger.today().toString()) h.copy(ended = null) else h.copy(ended = null, since = ledger.today().toString())
+
+    /** A stopped habit goes for good. What was written down for it goes too, unless it is a signal others record as well. */
+    private fun forgetHabit(id: String) {
+        val h = ledger.mine.habits.firstOrNull { it.id == id && !it.active } ?: throw CannotRead("gone"); val key = h.key
+        val alone = key.startsWith(Habits.PREFIX) && ledger.mine.habits.none { it.id != id && it.key == key }
+        store.together {
+            ledger.change { m -> m.copy(habits = m.habits - h).let { if (!alone) it else it.copy(names = it.names - key, hidden = it.hidden - key, merged = it.merged.filterNot { (k, v) -> k == key || v == key },
+                tests = it.tests.filterNot { t -> t.from == key || t.result == key }, words = it.words.filterNot { w -> w.a == key || w.b == key || w.reason == key }) } }
+            if (alone) { store.drop(listOf(key)); ledger.chosen?.let { ledger.chosen = it - key }; store.putText(SEEN, store.text(SEEN)?.split('\n')?.minus(key)?.joinToString("\n")) }
+        }
+        back = null; scrub()
     }
 
     private fun log(a: JsonObject): JsonElement {
@@ -364,10 +380,9 @@ class Core(
                 if (read.readings.isEmpty()) throw CannotRead("empty")
                 skipped = read.skipped
                 val names = read.readings.mapNotNull { o -> o.device?.let { SourceRef.of(o).deviceId to it } }.toMap()
-                // Bringing a file in again is a yes to what was taken out before.
+                // Bringing a file in again is a yes to what is in it, and not to all that was ever taken out.
                 val src = read.readings.first().src; val again = src in own.takenOut()
-                if (again) own.resumeSource(src)
-                own.together { ledger.addNewest(read.readings, names) }
+                own.together { if (again) own.resume(read.readings.map { it.id }); ledger.addNewest(read.readings, names) }
                 if (again) ledger.settleAll() else ledger.settleChanged()
                 span = read.readings.minOf { it.atMs }..read.readings.maxOf { it.atMs }
             }

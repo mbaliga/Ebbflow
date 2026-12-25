@@ -46,5 +46,5 @@ Page {
             Row2 { enabled: false; opacity: 1; text: modelData.label; under: modelData.days + ", " + qsTr("%1 of %2").arg(modelData.seen).arg(modelData.of) }
             Row { spacing: Ui.dp(26); Word { text: qsTr("Keep"); onClicked: window.change("found", { id: modelData.id, keep: true }) } Word { quiet: true; text: qsTr("Not a habit"); onClicked: window.act("found", { id: modelData.id }, qsTr("Not a habit")) } } } }
     Section { visible: page.d && page.d.ended.length > 0; text: qsTr("Stopped") }
-    Repeater { model: page.d ? page.d.ended : []; Row2 { text: modelData.label; value: qsTr("Start again"); onClicked: window.act("habit.again", { id: modelData.id }, modelData.label) } }
+    Repeater { model: page.d ? page.d.ended : []; Row2 { text: modelData.label; value: ">"; onClicked: window.choose(modelData.label, [{ id: "again", label: qsTr("Start again") }, { id: "forget", label: qsTr("Delete for good") }], function(id) { if (id === "again") window.act("habit.again", { id: modelData.id }, modelData.label); else window.change("habit.forget", { id: modelData.id }) }) } }
 }

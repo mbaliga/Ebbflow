@@ -37,11 +37,14 @@ class Collect(
     private val slots = HashMap<Slot, Sum>()
     private val done = LinkedHashMap<String, Observation>()
 
+    /** Values nobody can have measured, and times that can't be. */
+    var refused = 0; private set
     private fun real(at: Long) = at in EARLIEST..now + DAY_MS
 
     /** Part of an amount, counted into the quarter hours it spans. */
     fun amount(ref: SourceRef, key: String, at: Long, until: Long, value: Double, zone: String = here.id) {
-        if (value <= 0 || !value.isFinite() || !real(at) || until < at) return
+        if (value == 0.0) return
+        if (value < 0 || !value.isFinite() || !real(at) || until < at) { refused++; return }
         val length = until - at
         if (length > LONG_MS) { put(key, at, until, value, UNITS.getValue(key), Resolution.SAMPLE, ref, zone); return }
         var t = at
@@ -53,8 +56,7 @@ class Collect(
     }
 
     fun level(ref: SourceRef, key: String, at: Long, value: Double, zone: String = here.id) {
-        if (!value.isFinite() || !real(at)) return
-        if (key == Signals.HEART_RATE.key && value !in 25.0..240.0) return
+        if (!value.isFinite() || !real(at) || (key == Signals.HEART_RATE.key && value !in 25.0..240.0)) { refused++; return }
         add(ref, key, Math.floorDiv(at, QUARTER_MS), value, zone)
     }
 
@@ -64,7 +66,7 @@ class Collect(
 
     /** One value that stands on its own: a morning's resting heart rate. */
     fun once(ref: SourceRef, key: String, at: Long, value: Double, res: Resolution = Resolution.SESSION, zone: String = here.id) {
-        if (value.isFinite() && real(at)) put(key, at, null, value, UNITS.getValue(key), res, ref, zone)
+        if (value.isFinite() && real(at)) put(key, at, null, value, UNITS.getValue(key), res, ref, zone) else refused++
     }
 
     fun workout(ref: SourceRef, activity: String, at: Long, until: Long, zone: String = here.id) {

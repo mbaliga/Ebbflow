@@ -369,6 +369,27 @@ class CoreTest {
         Door(home, cache).use { d -> assertTrue(d.said("hello").toString(), "ok" in d.said("hello").jsonObject); assertEquals("unknown", d.said("afresh")["no"].text) }
     }
 
+    @Test fun `a corrected file does not bring back the wrong one that was taken out`() {
+        fun csv(text: String) = File(folder.newFolder(), "t.csv").apply { writeText("signal,start,end,value,device,kind\n$text") }
+        core().use { c -> c.ask("bring", """{"file":"${csv("steps,2026-12-22T09:00,2026-12-22T09:15,20000,W,watch")}"}"""); c.ask("remove", """{"src":"import:table"}""")
+            val said = c.ask("bring", """{"file":"${csv("steps,2026-12-22T10:00,2026-12-22T10:15,4000,W,watch\nsteps,2026-12-22T11:00,2026-12-22T11:15,-5,W,watch\nhr,1926-12-22T11:00,,60,W,watch")}"}""")
+            assertEquals("1", said["added"].text); assertEquals("2", said["skipped"].text)
+            assertEquals(4000.0, c.ask("day", """{"day":"2026-12-22"}""").list("signals").single()["value"].jsonPrimitive.double, 0.01); assertEquals("1", c.ask("sources").list("out").single()["n"].text) }
+    }
+
+    @Test fun `deleted for good is gone from every file`() {
+        val home = folder.newFolder(); core(home).use { c -> c.ask("bring", """{"file":"${table().path}"}"""); c.ask("day"); c.ask("remove", """{"src":"import:table"}"""); c.ask("forget", """{"src":"import:table"}""")
+            c.ask("habit", """{"label":"Therapy"}"""); val h = c.ask("habits").list("habits").single(); c.ask("log", """{"key":"${h["key"].text}","value":1}"""); c.ask("day"); c.ask("habit.end", """{"id":"${h["id"].text}"}"""); c.ask("habit.forget", """{"id":"${h["id"].text}"}""")
+            java.util.zip.ZipFile(c.ask("export")["file"].text).use { z -> for (e in z.entries()) { val t = z.getInputStream(e).readBytes().decodeToString(); for (w in listOf("Watch A", "watch-a", "herapy", "hr.resting")) assertFalse("$w in ${e.name}", w in t && !e.name.endsWith(".md") && "schema" !in e.name) } } }
+        val raw = home.listFiles()!!.filter { it.name.startsWith("record.db") }.joinToString("") { it.readText(Charsets.ISO_8859_1) }
+        for (w in listOf("Watch A", "herapy", "hr.resting")) assertFalse(w, w in raw)
+    }
+
+    @Test fun `days a habit was stopped were not missed`() {
+        core().use { c -> c.ask("habit", """{"label":"Walk far"}"""); val id = c.ask("habits").list("habits").single()["id"].text; now = Instant.parse("2026-12-26T06:00:00Z"); c.ask("habit.end", """{"id":"$id"}""")
+            now = Instant.parse("2027-01-20T06:00:00Z"); c.ask("hello"); c.ask("habit.again", """{"id":"$id"}"""); val h = c.ask("habits").list("habits").single(); assertEquals("0", h["seen28"].text); now = Instant.parse("2026-12-23T11:30:00Z") }
+    }
+
     @Test fun `a row that makes no sense is left out`() {
         val home = folder.newFolder(); core(home).use { it.ask("bring", """{"file":"${table().path}"}""") }
         java.sql.DriverManager.getConnection("jdbc:sqlite:${File(home, "record.db")}").use { c -> c.createStatement().use { it.executeUpdate("UPDATE obs SET class = 'x' WHERE at = (SELECT max(at) FROM obs)"); it.executeUpdate("UPDATE obs SET kind = 'y' WHERE at = (SELECT min(at) FROM obs)") } }

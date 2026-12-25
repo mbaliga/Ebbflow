@@ -121,7 +121,7 @@ internal class PlainTable(private val into: Collect) {
             }
         }
         for ((ref, rows) in sleeps) Collect.sleeps(rows).forEach { (s, stages) -> into.sleep(ref, s.start, s.end, stages) }
-        return skipped
+        return skipped + into.refused
     }
 
     private fun moment(text: String): Pair<Long, String>? {
