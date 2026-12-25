@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
     /** Where a reminder, the widget or the tile leads. */
     private fun follow(intent: Intent?) {
         val to = intent?.getStringExtra(OPEN) ?: return; intent.removeExtra(OPEN)
-        when { to == EVENING -> { vm.home(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) } }
+        when { to.startsWith(EVENING) -> { vm.home(); vm.eveningDay = to.substringAfter(':', "").toLongOrNull(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
             } }
 
             EbbflowTheme { Ground {
-                Shell(s, act, room, { vm.room.value = it }, pages, evening, { vm.evening.value = false }) {
+                Shell(s, act, room, { vm.room.value = it }, pages, evening, { vm.evening.value = false }, vm.eveningDay) {
                     val eeg by recorder.state.collectAsStateWithLifecycle()
                     RecorderPage(eeg, { if (BluetoothPermissions.allGranted(this@MainActivity)) recorder.start() else bluetooth.launch(BluetoothPermissions.required()) }, recorder::stop) { vm.back(); vm.sync() }
                 }

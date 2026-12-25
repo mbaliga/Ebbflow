@@ -16,7 +16,7 @@ also starts phone state, which can be stopped alone.
 
 - **Health Connect:** steps, distance, floors, active energy, workouts, heart rate, resting heart rate,
   heart rate variability, breathing rate, blood oxygen, skin temperature, sleep, water, caffeine (the only
-  thing read from food records) and mindfulness, with the device and app each came from. **Weight and
+  thing kept from food records) and mindfulness, with the device and app each came from. **Weight and
   periods** are off until you turn each on. While one is off, Ebbflow doesn't ask Health Connect for it, even if
   Android would allow it. If you allow it separately, Ebbflow also reads while it is
   closed, or up to two years back. It never writes to Health Connect.
@@ -47,7 +47,9 @@ backup folder is synced by another app, the locked file goes where that app send
 Stop a source under Settings > Sources, or switch off something under Settings > Sensitive, and nothing more is
 read. What is already here is hidden: it leaves your rhythm, normal, graph and every export, and comes back if you
 switch it on again. A locked backup keeps a stopped source's readings, and what you wrote down yourself for
-something that is off; never what a source said about it. Settings > Sensitive can delete what it kept, for good. Settings > Delete everything wipes the phone's copy at once. So does
+something that is off; never what a source said about it. Settings > Sensitive can delete what it kept, for good. A reading that is deleted in Health Connect, or that
+you clear yourself, counts nowhere any more; it stays in the phone's database, and in a locked backup, marked as taken
+back. Settings > Delete everything wipes the phone's copy at once. So does
 uninstalling. Access can also be removed in Health Connect, in Usage Access and in each app's permissions.
 
 ## Made-up samples

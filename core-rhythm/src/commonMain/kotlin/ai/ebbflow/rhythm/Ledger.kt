@@ -240,7 +240,8 @@ class Ledger(
         val today = today()
         val span = store.span()
         val light = m.latitude?.takeIf { span != null }?.let { mapOf(Signals.DAY_LENGTH.key to Daylight.table(it, dayOf(span!!.first), today)) }.orEmpty()
-        return DayTable.of(body, DayTable(merged(plain, m) + light, totals.associate { it.key to it.unit }), body.mapNotNullTo(HashSet()) { r -> r.day.takeIf { it != today } })
+        val table = DayTable.of(body, DayTable(merged(plain, m) + light, totals.associate { it.key to it.unit }), body.mapNotNullTo(HashSet()) { r -> r.day.takeIf { it != today } })
+        return listOf("exercise.minutes").fold(table) { t, k -> store.text(BLIND + k)?.toLongOrNull()?.let { t.withoutZeros(k, dayOf(it)) } ?: t }
     }
 
     /** Signals the person joined are one: the one that stays wins where both have a day. */
@@ -259,6 +260,26 @@ class Ledger(
             plain.chunked(200).flatMap { store.plainReadings(it, from.toEpochDay(), until.toEpochDay()) }
     }
 
+    /** Readings of a signal that was joined to another count as that one, on days it has none of its own: as the days do. */
+    private fun joined(rows: List<Observation>): List<Observation> {
+        val m = mine.merged; if (m.isEmpty()) return rows
+        val own = rows.filter { it.key in m.values }.mapTo(HashSet()) { it.key to Series.localDate(it) }
+        return rows.mapNotNull { o -> val stays = m[o.key]; if (stays == null) o else if (stays to Series.localDate(o) in own) null else o.copy(key = stays) }
+    }
+
+    // How far each source has told today.
+
+    /** [src] was read up to [ms]. A count is next to other days only as far as it was read: an app that was not opened since nine knows nothing of the afternoon.
+     * [body] is true for the source of steps, sleep and heart: what several devices tell and is settled first. */
+    fun readUntil(src: String, ms: Long, body: Boolean = false) { store.putText(UNTIL + src, "$ms"); if (body) store.putText(UNTIL + Resolver.SRC, "$ms") }
+    private fun hourOf(rows: List<Observation>, hour: Int, today: LocalDate, z: TimeZone): Int {
+        val told = rows.mapTo(HashSet()) { it.src }.map { src -> store.text(UNTIL + src)?.toLongOrNull()?.let { ms -> if (localDay(ms, z) < today) 0 else localTime(ms, z).hour } ?: hour }
+        return minOf(hour, told.maxOrNull() ?: hour)
+    }
+
+    /** Since when workouts are not asked for any more. A day without one is then not a day without a workout. */
+    fun blind(key: String, on: Boolean) { val was = store.text(BLIND + key); if (on && was == null) store.putText(BLIND + key, "${today().toEpochDay()}") else if (!on && was != null) store.putText(BLIND + key, null) }
+
     fun analyse(): Analysis {
         val z = zone(); val today = today(); val at = clock()
         if (!opened) opening = store.opening()
@@ -268,7 +289,7 @@ class Ledger(
         val available = available(table.keys)
         val selected = selected(available)
         val history = store.baselines(); val previous = history.firstOrNull()
-        val recent = hours(selected, today.minusWeeks(Perspective.WEEKS), today)
+        val recent = joined(hours(selected + mine.merged.filterValues { it in selected }.keys, today.minusWeeks(Perspective.WEEKS), today))
         val snapshot = if (selected.isEmpty()) null else engine.analyse(table, recent, selected, today, z, at, previous)
         var baselines = history
         if (snapshot != null && snapshot.baseline.signals.isNotEmpty() && engine.needsNewBaseline(previous, snapshot.baseline.signals.map { it.key }, today)) {
@@ -277,6 +298,7 @@ class Ledger(
             baselines = listOf(snapshot.baseline) + history.filter { it.id != snapshot.baseline.id }
         }
         val byKey = recent.groupBy { it.key }; val hour = localTime(at.toEpochMilliseconds(), z).hour
+        val far = byKey.mapValues { (_, r) -> hourOf(r.filter { Series.localDate(it) > today.minusDays(7) }, hour, today, z) }
         val counts = store.counts()
         val month = today.minusDays(89)
         return Analysis(
@@ -286,11 +308,11 @@ class Ledger(
             sources = SourceGraph.of(settled.values.flatMap { d -> d.values.filter { it.day >= month } },
                 plainSources.filterNot { it.key.startsWith(Signals.APP_MINUTES_PREFIX) || mine.off(it.key) }.map { Triple(it.key, it.src, it.days) }),
             rules = rules, mine = mine, labels = store.labels(), available = available, selected = selected, baselines = baselines,
-            soFar = selected.filter { k -> Signals.kindOf(k).rollup != DailyRollup.LAST && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour, Signals.kindOf(k).rollup == DailyRollup.SUM) },
-            soon = selected.filter { k -> Signals.kindOf(k).rollup == DailyRollup.SUM && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour + 1, true) },
+            hourOf = far, soFar = selected.filter { k -> Signals.kindOf(k).rollup != DailyRollup.LAST && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), far[k] ?: hour, Signals.kindOf(k).rollup == DailyRollup.SUM) },
+            soon = selected.filter { k -> Signals.kindOf(k).rollup == DailyRollup.SUM && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), (far[k] ?: hour) + 1, true) },
             hours = byKey,
             hits = Habits.hits(mine) { k -> hours(k, today.minusWeeks(HabitsView.STEADY_WEEKS + 1), today) },
-            kept = plainSources.filter { mine.off(it.key) }.groupBy { it.key }.mapValues { (_, s) -> s.maxOf { it.days } },
+            kept = store.daysOf(Signals.SENSITIVE.filter(mine::off)),
         )
     }
 
@@ -405,6 +427,8 @@ class Ledger(
         /** Names of the ledger's texts in the store. */
         const val RULES = "rules"
         const val SELECTED = "selected"
+        private const val UNTIL = "until:"
+        private const val BLIND = "blind:"
         private const val DIRTY = "unsettled"
         private const val UNSELECTED = "unselected"
         const val MINE = "mine"
@@ -431,6 +455,8 @@ class Analysis(
     val baselines: List<BaselineFile>,
     /** Each recent day up to the hour it is now: counts so far, levels over the same hours. A day without a reading by then is missing. */
     val soFar: Map<String, Map<LocalDate, Double>> = emptyMap(),
+    /** The hour up to which each signal was read today. */
+    val hourOf: Map<String, Int> = emptyMap(),
     /** Counts up to the end of the hour it is now: what is only low because this hour is still going is not low. */
     val soon: Map<String, Map<LocalDate, Double>> = emptyMap(),
     private val hours: Map<String, List<Observation>> = emptyMap(),
@@ -462,7 +488,7 @@ class Analysis(
     val testViews: List<TestView> by lazy { tests.map { TestView.of(it, this) }.reversed() }
 
     /** A link's step, with a test of it counted. */
-    fun stepOf(f: LinkFinding): Step = if (tests.any { it.verdict == Verdict.LIKELY && it.test.from == f.a && it.test.result == f.b }) Step.E5 else f.step
+    fun stepOf(f: LinkFinding): Step = if (tests.any { it.verdict == Verdict.LIKELY && it.test.from == f.a && it.test.result == f.b && it.test.lag == f.lag }) Step.E5 else f.step
 
     fun labelOf(key: String): String = if (key.startsWith("kind:")) key.removePrefix("kind:").let { id -> mine.allKinds().firstOrNull { it.id == id }?.label ?: id } else mine.names[key] ?: labels[key] ?: Signals.kindOf(key).label
 }

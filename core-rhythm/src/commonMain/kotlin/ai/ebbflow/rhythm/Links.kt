@@ -239,7 +239,7 @@ data class LinkView(
             val x = a.labelOf(f.a); val y = a.labelOf(f.b)
             val ux = Signals.kindOf(f.a, a.days.unit(f.a)).unit; val uy = Signals.kindOf(f.b, a.days.unit(f.b)).unit
             val word = a.mine.words.lastOrNull { it.about(f.a, f.b) }
-            val test = tests.lastOrNull { it.test.from == f.a && it.test.result == f.b }
+            val test = tests.lastOrNull { it.test.from == f.a && it.test.result == f.b && it.test.lag == f.lag }
             val caused = test?.verdict == Verdict.LIKELY
             val step = if (caused) Step.E5 else f.step
             val per = f.size?.let { Say.size(f.a, it.per, ux) }; val effect = f.size?.let { Say.size(f.b, it.b, uy) }

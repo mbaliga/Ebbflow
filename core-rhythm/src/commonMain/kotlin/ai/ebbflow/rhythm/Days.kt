@@ -34,6 +34,9 @@ class DayTable(
 
     fun unit(key: String): String = units[key] ?: "value"
 
+    /** From [from] on, a zero of [key] says nothing: nobody was asked. */
+    fun withoutZeros(key: String, from: LocalDate): DayTable = if (key !in values) this else DayTable(values.mapValues { (k, v) -> if (k == key) v.filter { it.key < from || it.value != 0.0 } else v }, units, shifts)
+
     fun only(keys: Collection<String>): DayTable = DayTable(values.filterKeys { it in keys }, units, shifts.filterKeys { it in keys })
 
     /**

@@ -4,6 +4,8 @@ import ai.ebbflow.baseline.app.R
 import ai.ebbflow.baseline.app.ui.MainActivity
 import ai.ebbflow.rhythm.Analysis
 import ai.ebbflow.rhythm.dayOf
+import ai.ebbflow.rhythm.localDay
+import ai.ebbflow.rhythm.toEpochDay
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.Nudge
@@ -71,14 +73,14 @@ object Reminders {
         context.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
-    internal fun show(context: Context, kind: Nudge.Kind, id: String, title: String, tap: Boolean) {
+    internal fun show(context: Context, kind: Nudge.Kind, id: String, title: String, day: Long, tap: Boolean) {
         if (!allowed(context)) return
         val notes = context.getSystemService(NotificationManager::class.java)
         notes.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.reminders), NotificationManager.IMPORTANCE_DEFAULT))
-        val to = when (kind) { Nudge.Kind.TEST -> MainActivity.TEST + id; else -> MainActivity.EVENING }
+        val to = when (kind) { Nudge.Kind.TEST -> MainActivity.TEST + id; else -> "${MainActivity.EVENING}:$day" }
         val b = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_cell).setContentTitle(title).setAutoCancel(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setTimeoutAfter(6 * 3_600_000L).setContentIntent(open(context, to))
-        if (tap) b.addAction(0, context.getString(R.string.done), Logger.intent(context, id))
+        if (tap) b.addAction(0, context.getString(R.string.done), Logger.intent(context, id, day))
         notes.notify(tag(kind, id), 1, b.build())
     }
 
@@ -93,7 +95,7 @@ class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     override suspend fun doWork(): Result {
         // The person's own record, also while samples show. A habit may have happened, or been changed, since this was set.
         val a = RhythmRepository.get(applicationContext).own() ?: return Result.success(); val now = System.currentTimeMillis()
-        Reminders.due(a, inputData.getLong("at", now), now).forEach { n -> Reminders.show(applicationContext, n.kind, n.id, n.title, n.kind == Nudge.Kind.HABIT && a.mine.habits.any { it.id == n.id && it.how == HabitHow.DONE }) }
+        Reminders.due(a, inputData.getLong("at", now), now).forEach { n -> Reminders.show(applicationContext, n.kind, n.id, n.title, localDay(n.atMs, TimeZone.currentSystemDefault()).toEpochDay(), n.kind == Nudge.Kind.HABIT && a.mine.habits.any { it.id == n.id && it.how == HabitHow.DONE }) }
         Reminders.goOn(applicationContext, a, now)
         return Result.success()
     }
@@ -102,10 +104,10 @@ class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 /** One tap, from a reminder or the widget: writes a habit down without opening the app. */
 class Logger : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val id = intent.getStringExtra(HABIT) ?: return; val wait = goAsync(); val app = context.applicationContext
+        val id = intent.getStringExtra(HABIT) ?: return; val day = intent.getLongExtra(DAY, 0L).takeIf { it > 0 }?.let(::dayOf); val wait = goAsync(); val app = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                RhythmRepository.get(app).tap(id)
+                RhythmRepository.get(app).tap(id, day)
                 app.getSystemService(NotificationManager::class.java).cancel(Reminders.tag(Nudge.Kind.HABIT, id), 1)
             } finally { wait.finish() }
         }
@@ -113,7 +115,9 @@ class Logger : BroadcastReceiver() {
 
     companion object {
         private const val HABIT = "habit"
-        fun intent(context: Context, habit: String): PendingIntent = PendingIntent.getBroadcast(context, habit.hashCode(),
-            Intent(context, Logger::class.java).setData(Uri.parse("ebbflow:log/$habit")).putExtra(HABIT, habit), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        private const val DAY = "day"
+        /** [day] is the day it is about. Without one: the day it is pressed on. */
+        fun intent(context: Context, habit: String, day: Long = 0L): PendingIntent = PendingIntent.getBroadcast(context, habit.hashCode(),
+            Intent(context, Logger::class.java).setData(Uri.parse("ebbflow:log/$habit/$day")).putExtra(HABIT, habit).putExtra(DAY, day), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

@@ -55,7 +55,7 @@ fun LinkPage(s: Scene, act: Acts, at: Place.Link) {
             LinkWord.Say.NO -> Line("You said it can't be", { word(null, told = "Back in") }, value = "Undo", go = false)
             else -> {
                 l.reason?.let { Line("Your reason: $it", { word(null, told = "Reason removed") }, value = "Remove", go = false) }
-                if (l.test != null) Line("Your test", { act.go(Place.Test(l.test!!)) }) else Line("Test it", { act.go(Place.NewTest(l.a, l.b)) })
+                if (l.test != null) Line("Your test", { act.go(Place.Test(l.test!!)) }) else Line("Test it", { act.go(Place.NewTest(l.a, l.b, l.lag)) })
                 Line("There's another reason", { why = !why }, go = false)
                 if (why) { val keys = a.views.main().filter { it != l.a && it != l.b }.take(12); val kinds = a.mine.allKinds().filter { k -> a.mine.marks.any { it.kind == k.id } || k.id == "training" }
                     Words(kinds.map { it.label } + keys.map { a.labelOf(it) }, -1, { i -> why = false; word(LinkWord.Say.REASON, if (i < kinds.size) "kind:${kinds[i].id}" else keys[i - kinds.size], "Counted in") }) }
@@ -109,7 +109,7 @@ fun NewTestPage(s: Scene, act: Acts, at: Place.NewTest) {
     val days = SelfTests.LENGTHS[length]; val least = remember(a, r, days) { r?.let { SelfTests.couldNotice(a.days, it, days, a.today.minusOne()) } }
     Page("New test", act::back, tip = "Never test medicine, fasting or losing sleep.", foot = {
         Do("Start tomorrow", {
-            val t = SelfTest("t${a.today.toEpochDays()}-${kotlin.random.Random.nextInt(1_000_000)}", change, if (own == null) idea?.from else at.from, r!!, SelfTests.lag(r), a.today.plusDays(1).toString(), SelfTests.plan(days), remind = if (remind) 9 * 60 else null)
+            val t = SelfTest("t${a.today.toEpochDays()}-${kotlin.random.Random.nextInt(1_000_000)}", change, if (own == null) idea?.from else at.from, r!!, maxOf(SelfTests.lag(r), at.lag?.takeIf { r == at.result && (own != null || idea?.from == at.from) } ?: 0), a.today.plusDays(1).toString(), SelfTests.plan(days), remind = if (remind) 9 * 60 else null)
             act.change("Starts tomorrow") { m -> m.copy(tests = m.tests + t) }; if (remind) act.remind(); act.back()
         }, enabled = change.isNotBlank() && !refused && r != null)
     }) {

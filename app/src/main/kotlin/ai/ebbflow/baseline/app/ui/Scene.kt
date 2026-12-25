@@ -22,7 +22,7 @@ sealed interface Place {
     data class Measure(val key: String, val day: Long) : Place
     data class Link(val a: String, val b: String, val lag: Int) : Place
     data class Test(val id: String) : Place
-    data class NewTest(val from: String? = null, val result: String? = null) : Place
+    data class NewTest(val from: String? = null, val result: String? = null, /** The link's own: 1 when the second thing comes a day later. */ val lag: Int? = null) : Place
     data class EditHabit(val id: String?) : Place
     data class Days(val day: Long, val until: Long? = null, val mark: String? = null) : Place
     data class Thing(val id: String) : Place

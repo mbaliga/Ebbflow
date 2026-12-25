@@ -24,6 +24,7 @@ class RoomRecordStore(private val db: AppDatabase) : RecordStore {
     override fun withdrawSource(src: String, atMs: Long): Int = dao.retractSource(src, atMs)
 
     override fun resumeSource(src: String): Int = dao.resumeSource(src)
+    override fun daysOf(keys: Collection<String>) = if (keys.isEmpty()) emptyMap() else dao.daysOf(keys.toList()).associate { it.src to it.n.toInt() }
     override fun drop(keys: Collection<String>): Int {
         dao.baselines().forEach { row -> runCatching { BaselineFile.parse(row.json) }.getOrNull()?.let { f -> val less = f.without(keys); if (less !== f) dao.putBaseline(row.copy(json = less.toJson())) } }
         return keys.chunked(SOME).sumOf(dao::drop)

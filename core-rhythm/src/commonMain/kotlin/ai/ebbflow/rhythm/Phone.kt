@@ -100,7 +100,7 @@ object PhoneStates {
         val to = day.atMs(14, 0, zone)
         val used = Spans.union(on.filter { it.end > from && it.start < to && it.length >= 60_000 })
         if (used.size < 2) return null
-        val longest = used.zipWithNext { a, b -> Span(a.end, b.start) }.maxBy { it.length }
+        val longest = used.zipWithNext { a, b -> Span(a.end, b.start) }.filter { localDay(it.end, zone) == day }.maxByOrNull { it.length } ?: return null
         if (longest.length < HOUR) return null
         return Observation.of(Signals.PHONE_REST.key, longest.end, longest.length / 60_000.0, "min", Resolution.DAY, SRC, zone.id, algo = ALGO, app = OWN, deviceKind = DeviceKind.PHONE)
     }

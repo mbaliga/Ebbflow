@@ -24,6 +24,9 @@ interface RecordStore {
     /** Removes every reading of [keys] for good, and those signals from every kept Baseline. How many readings there were. */
     fun drop(keys: Collection<String>): Int
 
+    /** On how many days there is anything of each of [keys], withdrawn or not: what [drop] would remove. */
+    fun daysOf(keys: Collection<String>): Map<String, Int>
+
     /** Every reading of whole days, withdrawn ones too, oldest first. */
     fun between(from: Long, until: Long): List<Observation>
     fun ofSource(src: String, from: Long, until: Long): List<Observation>
@@ -99,6 +102,7 @@ class MemoryStore : RecordStore {
     override fun withdraw(ids: List<String>, atMs: Long, by: String) = ids.forEach { id -> rows[id]?.let { rows[id] = it.copy(retractedAtMs = atMs, retractedBy = by) } }
     override fun withdrawSource(src: String, atMs: Long): Int = rows.values.filter { it.src == src && it.isActive }.also { l -> withdraw(l.map { it.id }, atMs, Reconcile.BY_PERSON) }.size
     override fun resumeSource(src: String): Int = rows.values.filter { it.src == src && it.retractedBy == Reconcile.BY_PERSON }.onEach { rows[it.id] = it.copy(retractedAtMs = null, retractedBy = null) }.size
+    override fun daysOf(keys: Collection<String>) = rows.values.filter { it.key in keys }.groupBy { it.key }.mapValues { (_, l) -> l.map(::day).distinct().size }
     override fun drop(keys: Collection<String>): Int {
         files.values.toList().forEach { files[it.id] = it.without(keys) }
         val gone = rows.values.filter { it.key in keys }; gone.forEach { rows.remove(it.id) }; return gone.size
