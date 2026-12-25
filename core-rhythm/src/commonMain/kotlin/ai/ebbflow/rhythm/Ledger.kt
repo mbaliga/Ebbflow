@@ -22,9 +22,13 @@ class Ledger(
     private val engine = RhythmEngine(appVersion)
     private val dirty = HashSet<LocalDate>()
 
+    /** What was read at once when the record was opened. Dropped after the first look, because readings change. */
+    private var opening: RecordStore.Opening? = null
+    private var opened = false
+
     /** Settled days by signal, in step with the store. */
     private val settled: HashMap<String, HashMap<LocalDate, Resolved>> by lazy {
-        HashMap<String, HashMap<LocalDate, Resolved>>().also { all -> store.settled().forEach { all.getOrPut(it.key) { HashMap() }[it.day] = it } }
+        HashMap<String, HashMap<LocalDate, Resolved>>().also { all -> opened = true; (opening?.settled ?: store.settled()).forEach { all.getOrPut(it.key) { HashMap() }[it.day] = it } }
     }
 
     fun today(): LocalDate = localDay(clock().toEpochMilliseconds(), zone())
@@ -184,13 +188,14 @@ class Ledger(
     fun habits(a: Analysis): HabitsView = HabitsView.of(a, findHabits(a), a.testViews)
 
     /** One value per signal per day. */
-    fun table(): DayTable {
+    fun table(): DayTable = table(store.plainDays(), store.plainSources())
+
+    private fun table(totals: List<RecordStore.DayTotal>, sources: List<RecordStore.KeySource>): DayTable {
         val m = mine; Habits.declare(m)
         // The person was there to write a habit down on every day since they began to keep it.
         val covered = store.coverage().mapValues { (_, d) -> d.map(::dayOf) } +
             (Mine.ME to (m.habits.minOfOrNull { it.since }?.let { (LocalDate.parse(it).toEpochDay() until today().toEpochDay()).map(::dayOf) } ?: emptyList()))
-        val srcs = store.plainSources().groupBy({ it.key }, { it.src })
-        val totals = store.plainDays()
+        val srcs = sources.groupBy({ it.key }, { it.src })
         val plain = totals.groupBy { it.key }.mapValues { (key, rows) ->
             val rollup = Signals.kindOf(key).rollup
             DayTable.withZeros(key, rows.associate { r -> dayOf(r.day) to when (rollup) { DailyRollup.SUM -> r.sum; DailyRollup.MEAN -> r.mean; DailyRollup.LAST -> r.last } },
@@ -221,7 +226,10 @@ class Ledger(
 
     fun analyse(): Analysis {
         val z = zone(); val today = today(); val at = clock()
-        val table = table()
+        if (!opened) opening = store.opening()
+        val plainSources = opening?.sources ?: store.plainSources()
+        val table = table(opening?.days ?: store.plainDays(), plainSources)
+        opening = null
         val available = available(table.keys)
         val selected = selected(available)
         val history = store.baselines(); val previous = history.firstOrNull()
@@ -240,7 +248,7 @@ class Ledger(
             resolved = settled.mapValues { it.value.toMap() },
             readings = counts.values.sum(), counts = counts,
             sources = SourceGraph.of(settled.values.flatMap { d -> d.values.filter { it.day >= month } },
-                store.plainSources().filterNot { it.key.startsWith(Signals.APP_MINUTES_PREFIX) }.map { Triple(it.key, it.src, it.days) }),
+                plainSources.filterNot { it.key.startsWith(Signals.APP_MINUTES_PREFIX) }.map { Triple(it.key, it.src, it.days) }),
             rules = rules, mine = mine, labels = store.labels(), available = available, selected = selected, baselines = baselines,
             soFar = selected.filter { k -> Signals.kindOf(k).rollup != DailyRollup.LAST && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour, Signals.kindOf(k).rollup == DailyRollup.SUM) },
             hours = byKey,

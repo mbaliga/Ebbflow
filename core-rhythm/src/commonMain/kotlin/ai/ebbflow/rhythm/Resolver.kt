@@ -3,6 +3,7 @@ package ai.ebbflow.rhythm
 import kotlin.math.roundToLong
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.math.abs
@@ -71,7 +72,7 @@ data class Resolved(
     @Serializable
     data class Stretch(val at: Long, val until: Long, val device: String, val why: Why)
 
-    val day: LocalDate get() = LocalDate.parse(dayText)
+    @Transient val day: LocalDate = LocalDate.parse(dayText)
     val provisional: Boolean get() = stretches.any { it.why == Why.PROVISIONAL }
 
     /** The settled hours as readings, for the hours of the day in a normal and for "by this time" comparisons. */
@@ -167,15 +168,15 @@ class Resolver(private val order: SourceOrder) {
             val p = c.piece
             taken.put(c.copy(piece = p.copy(why = order.why(key, day, p.ref, on.filterValues { Spans.meet(it, listOf(p.span)).isNotEmpty() }.keys))))
         }
-        val used = taken.values.filter { !it.quiet && dayOf(it.piece) == day }.map { it.piece }
+        val used = taken.values.filter { !it.quiet && day.has(it.piece) }.map { it.piece }
         if (used.isEmpty()) {
-            val zero = rows.firstOrNull { Series.localDate(it) == day } ?: return null
+            val zero = rows.firstOrNull { day.has(it) } ?: return null
             return told(key, day, listOf(Piece(Span(zero.atMs, zero.untilMs ?: zero.atMs), 0.0, SourceRef.of(zero), zero.zone)), emptyList(), Rule.TIME_SLICES, zero.unit)
         }
         val copies = copies(ranked, bySource)
-        val claims = taken.values.filter { dayOf(it.piece) == day }
+        val claims = taken.values.filter { day.has(it.piece) }
         val others = laid.filterKeys { ref -> ref !in used.mapTo(HashSet()) { it.ref } || used.any { it.ref.deviceId != ref.deviceId } }.mapNotNull { (ref, own) ->
-            val mine = own.filter { dayOf(it) == day }
+            val mine = own.filter { day.has(it) }
             if (mine.isEmpty()) return@mapNotNull null
             val notMine = claims.filter { it.piece.ref != ref }
             val on = Spans.union(mine.map { it.span }, STILL_ON_MS)
@@ -185,7 +186,7 @@ class Resolver(private val order: SourceOrder) {
             Resolved.Other(ref.deviceId, ref.app, ref.kind, minutes(shared), inside(mine, shared), inside(notMine.map { it.piece }, shared), same)
         }
         // Each counted about as much, yet hardly ever at the same time: the walks are the same and a clock is off.
-        val totals = laid.filterKeys { it !in copies }.entries.groupBy({ it.key.deviceId }, { e -> e.value.filter { dayOf(it) == day } })
+        val totals = laid.filterKeys { it !in copies }.entries.groupBy({ it.key.deviceId }, { e -> e.value.filter { day.has(it) } })
             .mapValues { (_, l) -> l.maxOf { ps -> ps.sumOf { it.value } } }.filterValues { it > 0 }
         val total = used.sumOf { it.value }
         val clocks = totals.size >= 2 && totals.values.sortedDescending().let { (a, b) -> b > 0.8 * a && total > 1.6 * a }
@@ -250,7 +251,7 @@ class Resolver(private val order: SourceOrder) {
     // Levels: heart rate through the day.
 
     private fun sensor(key: String, rows: List<Observation>, day: LocalDate, windows: List<Window>): Told? {
-        val today = rows.filter { Series.localDate(it) == day }
+        val today = rows.filter { day.has(it) }
         if (today.isEmpty()) return null
         val bySource = today.groupBy { SourceRef.of(it) }
         fun span(o: Observation) = Span(o.atMs, maxOf(o.untilMs ?: o.atMs, o.atMs + 1))
@@ -262,9 +263,10 @@ class Resolver(private val order: SourceOrder) {
         val led = mutableListOf<Piece>()
         fun claim(ref: SourceRef, own: List<Observation>, why: Why?) {
             val mine = own.filter { o -> held.none { it.overlaps(span(o)) } }
+            val whys = HashMap<Set<SourceRef>, Why>() // the same devices, the same reason, all day long
             for (o in mine) {
                 val rivals = on.filter { (r, spans) -> r != ref && Spans.meet(spans, listOf(span(o))).isNotEmpty() }.keys
-                led += Piece(span(o), o.value, ref, o.zone, why = why ?: order.why(key, day, ref, rivals))
+                led += Piece(span(o), o.value, ref, o.zone, why = why ?: whys.getOrPut(rivals) { order.why(key, day, ref, rivals) })
             }
             held = Spans.union(held + Spans.union(mine.map(::span), SENSOR_GAP_MS))
         }
@@ -289,7 +291,7 @@ class Resolver(private val order: SourceOrder) {
     }
 
     private fun wholeDay(key: String, rows: List<Observation>, day: LocalDate): Told? {
-        val bySource = rows.filter { Series.localDate(it) == day }.groupBy { SourceRef.of(it) }
+        val bySource = rows.filter { day.has(it) }.groupBy { SourceRef.of(it) }
         if (bySource.isEmpty()) return null
         fun of(own: List<Observation>) = Series.daily(own, key).values.first()
         val ref = order.rank(key, day, bySource.keys).first()
@@ -305,9 +307,9 @@ class Resolver(private val order: SourceOrder) {
     // Workouts and nights: whole, from one device.
 
     private fun workouts(key: String, rows: List<Observation>, day: LocalDate): Told? {
-        val groups = grouped(rows.filter { (it.untilMs ?: it.atMs) > it.atMs }) { Span(it.atMs, it.untilMs!!) }.filter { g -> Series.localDate(g.minBy { it.atMs }) == day }
+        val groups = grouped(rows.filter { (it.untilMs ?: it.atMs) > it.atMs }) { Span(it.atMs, it.untilMs!!) }.filter { g -> day.has(g.minBy { it.atMs }) }
         if (groups.isEmpty()) {
-            val zero = rows.firstOrNull { Series.localDate(it) == day } ?: return null
+            val zero = rows.firstOrNull { day.has(it) } ?: return null
             return wholeDay(key, rows, day).takeIf { zero.untilMs == null }
         }
         val pieces = mutableListOf<Piece>(); val others = mutableListOf<Resolved.Other>()
@@ -383,19 +385,22 @@ class Resolver(private val order: SourceOrder) {
         }
         return Told(Resolved(key, day.toString(), round(settled), unit, certainty, rule, parts,
             others.map { it.copy(sharedMin = round(it.sharedMin), theirs = round(it.theirs), ours = round(it.ours)) }.sortedByDescending { it.sharedMin },
-            clocks, stretches, order.rules.measure(key).overlap, hours(pieces, rule, kind.rollup)), pieces)
+            clocks, stretches, order.rules.measure(key).overlap, hours(day, pieces, rule, kind.rollup)), pieces)
     }
 
-    private fun hours(pieces: List<Piece>, rule: Rule, rollup: DailyRollup): List<Double?> {
+    private fun hours(day: LocalDate, pieces: List<Piece>, rule: Rule, rollup: DailyRollup): List<Double?> {
         if (rule == Rule.WHOLE_NIGHT || rule == Rule.WHOLE_DAY) return emptyList()
         val sum = DoubleArray(24); val n = IntArray(24)
         for (p in pieces) {
             var t = p.span.start
             while (t < p.span.end) {
-                val at = localTime(t, Zones.of(p.zone))
-                val end = minOf(p.span.end, t - (at.minute * 60_000L + at.second * 1000L + at.nanosecond / 1_000_000) + 3_600_000L)
-                sum[at.hour] += if (rollup == DailyRollup.SUM) p.value * (end - t) / p.span.length else p.value
-                n[at.hour]++; t = end
+                val whole = spanOf(day, p.zone); val hour: Int; val into: Long
+                // On a day without a clock change the hour is plain arithmetic.
+                if (whole.length == 24 * HOUR_MS && t >= whole.start && t < whole.end) { hour = ((t - whole.start) / HOUR_MS).toInt(); into = (t - whole.start) % HOUR_MS }
+                else { val at = localTime(t, Zones.of(p.zone)); hour = at.hour; into = at.minute * 60_000L + at.second * 1000L + at.nanosecond / 1_000_000 }
+                val end = minOf(p.span.end, t - into + HOUR_MS)
+                sum[hour] += if (rollup == DailyRollup.SUM) p.value * (end - t) / p.span.length else p.value
+                n[hour]++; t = end
             }
         }
         return List(24) { h -> if (n[h] == 0) null else round(if (rollup == DailyRollup.SUM) sum[h] else sum[h] / n[h]) }
@@ -427,7 +432,17 @@ class Resolver(private val order: SourceOrder) {
         if (of.length == 0L) 0.0 else (minOf(of.end, within.end) - maxOf(of.start, within.start)).coerceAtLeast(0).toDouble() / of.length
     private fun inside(pieces: List<Piece>, shared: List<Span>) = pieces.sumOf { p -> p.value * shared.sumOf { share(p.span, it) } }
     private fun minutes(spans: List<Span>) = Spans.union(spans).sumOf { it.length } / MINUTE
-    private fun dayOf(p: Piece): LocalDate = localDay(p.span.start, Zones.of(p.zone))
+
+    /** Where the day being settled begins and ends, by zone. Asking a zone for every reading is the slow part, above all on an iPhone. */
+    private var spansOf: LocalDate? = null
+    private val spans = HashMap<String, Span>()
+    private fun spanOf(day: LocalDate, zone: String): Span {
+        if (spansOf != day) { spans.clear(); spansOf = day }
+        return spans.getOrPut(zone) { day.span(Zones.of(zone)) }
+    }
+    private fun LocalDate.has(ms: Long, zone: String): Boolean = spanOf(this, zone).let { ms >= it.start && ms < it.end }
+    private fun LocalDate.has(o: Observation) = has(o.atMs, o.zone)
+    private fun LocalDate.has(p: Piece) = has(p.span.start, p.zone)
     private fun round(x: Double) = (x * 100).roundToLong() / 100.0
 
     companion object {
@@ -435,6 +450,7 @@ class Resolver(private val order: SourceOrder) {
         const val ALGO = "resolve/2"
         const val SRC = "ebbflow:resolve"
         private const val MINUTE = 60_000.0
+        private const val HOUR_MS = 3_600_000L
         private const val DAY_MIN = 1440.0
         private const val STILL_ON_MS = 10L * 60_000
         private const val SENSOR_GAP_MS = 30L * 60_000

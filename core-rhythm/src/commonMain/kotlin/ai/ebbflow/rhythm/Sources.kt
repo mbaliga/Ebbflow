@@ -27,13 +27,17 @@ enum class DeviceKind {
 data class SourceRef(val app: String, val device: String?, val kind: DeviceKind) {
     /** The same for every app that names the same device, so a watch seen twice is still one watch. */
     val deviceId: String = when {
-        device != null -> "device:" + plain(device)
+        device != null -> idOf(device)
         kind == DeviceKind.PHONE -> "device:phone"
         else -> "app:$app"
     }
     val id: String get() = "$app>$deviceId"
 
     companion object {
+        /** Ids by device name, made once: a record names the same few devices many thousands of times. */
+        @kotlin.concurrent.Volatile private var ids: Map<String, String> = emptyMap()
+        private fun idOf(name: String): String = ids[name] ?: ("device:" + plain(name)).also { ids = ids + (name to it) }
+
         /** `Pixel Watch 3` as `pixel-watch-3`. */
         private fun plain(name: String): String = buildString {
             for (c in name.lowercase()) if (c in 'a'..'z' || c in '0'..'9') append(c) else if (isNotEmpty() && last() != '-') append('-')

@@ -50,7 +50,7 @@ class ViewsTest {
         val v = l.analyse().views
         assertTrue(v.likeness.days(monday, Like(Like.By.WEEKDAY)).none { it == monday.minusDays(7) })
         assertEquals(Like(Like.By.KIND, "ill"), v.likeness.choices(monday.minusDays(7)).first())
-        assertEquals("Ill", v.today(monday.minusDays(7)).kinds.single().label)
+        assertEquals("Illness", v.today(monday.minusDays(7)).kinds.single().label)
     }
 
     @Test fun fewDaysSayNothing() {

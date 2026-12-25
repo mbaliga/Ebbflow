@@ -15,12 +15,16 @@ object Stats {
     const val MEAN_AD_TO_SD = 1.2533
 
     fun median(values: List<Double>): Double = quantile(values, 0.5)
+    private fun median(values: DoubleArray): Double = quantile(values, 0.5)
 
     /** Linear-interpolated quantile (type 7, the R and NumPy default). */
-    fun quantile(values: List<Double>, q: Double): Double {
-        require(values.isNotEmpty()) { "quantile of nothing" }
+    fun quantile(values: List<Double>, q: Double): Double = quantile(values.toDoubleArray(), q)
+
+    /** Sorts [sorted] in place: plain numbers, because change finding asks for thousands of medians. */
+    private fun quantile(sorted: DoubleArray, q: Double): Double {
+        require(sorted.isNotEmpty()) { "quantile of nothing" }
         require(q in 0.0..1.0)
-        val sorted = values.sorted()
+        sorted.sort()
         val pos = q * (sorted.size - 1)
         val lo = pos.toInt()
         val hi = minOf(lo + 1, sorted.size - 1)
@@ -29,7 +33,7 @@ object Stats {
 
     fun mad(values: List<Double>): Double {
         val m = median(values)
-        return median(values.map { abs(it - m) })
+        return median(DoubleArray(values.size) { abs(values[it] - m) })
     }
 
     /**

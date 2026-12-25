@@ -312,7 +312,9 @@ class RhythmRepository private constructor(private val context: Context) {
     suspend fun putBack(rows: List<Observation>) = work { it.unretract(rows) }
 
     /** One day as lines across time. [key] limits the device lines to one signal. */
-    suspend fun lines(day: LocalDate, key: String? = null): DayLines = work(redraw = false) { it.lines(day, key) }
+    suspend fun lines(day: LocalDate, key: String? = null): DayLines =
+        // Only reads, so it need not wait behind a sync. If the record is swapped meanwhile, it waits its turn.
+        withContext(Dispatchers.IO) { runCatching { ledger.lines(day, key) }.getOrNull() } ?: work(redraw = false) { it.lines(day, key) }
 
     private var graph: Pair<Analysis, LifeGraph>? = null
     suspend fun graph(a: Analysis): LifeGraph = graph?.takeIf { it.first === a }?.second ?: withContext(Dispatchers.Default) { LifeGraph.of(a).also { graph = a to it } }

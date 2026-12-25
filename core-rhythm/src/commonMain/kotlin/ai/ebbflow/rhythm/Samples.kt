@@ -126,6 +126,7 @@ object SampleRecord {
             lastSleep = sleep
 
             // Phone: hourly, heaviest in the evening; falls when the practice habit starts.
+            val looks = ArrayList<Span>()
             var lateScreen = 0.0
             if (keep()) {
                 val scale = if (newHabit) 0.6 else 1.0
@@ -140,6 +141,7 @@ object SampleRecord {
                     if (h >= 22) lateScreen += minutes
                     val look = at(day, h, 5); val on = (minutes.roundToInt() + 2).coerceAtMost(50)
                     out += by(obs("phone.screen.minutes", "min", Resolution.SAMPLE, look, on.toDouble(), look + on * 60_000L), OWN)
+                    looks += Span(look, look + on * 60_000L)
                     repeat(1 + rnd.nextInt(0, 4)) { u -> out += by(obs("phone.unlocks", "count", Resolution.SAMPLE, at(day, h, 5 + u * 11), 1.0), OWN) }
                     val app = APPS[(h + i) % APPS.size].first
                     out += obs(app, "min", Resolution.SAMPLE, at(day, h), (minutes * 0.6).roundToInt().coerceAtLeast(1).toDouble(), at(day, h, 59))
@@ -153,7 +155,6 @@ object SampleRecord {
                 }
             }
             if (keep()) {
-                val looks = out.filter { it.key == "phone.screen.minutes" && it.atMs >= at(day, 4) }.map { Span(it.atMs, it.untilMs!!) }
                 Evenings.rows(looks, day, zone).forEach { o -> out += by(obs(o.key, o.unit, o.res, o.atMs, o.value), OWN) }
                 fun state(key: String, from: Int, to: Int, looked: Boolean) = (from until to).forEach { h ->
                     out += by(obs(key, "min", Resolution.SAMPLE, at(day, h), 60.0, at(day, h) + 3_600_000L), OWN).copy(edgeMs = if (looked) 450_000L else null)
