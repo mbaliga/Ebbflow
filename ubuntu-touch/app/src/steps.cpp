@@ -69,12 +69,15 @@ void Steps::told(quint32 count)
     set("ready");
     QSettings s; const qint64 now = QDateTime::currentMSecsSinceEpoch(), then = s.value("steps/at").toLongLong(), boot = started();
     const quint32 before = s.value("steps/count").toUInt(); const bool same = then > 0 && qAbs(s.value("steps/boot").toLongLong() - boot) < 120 && count >= before;
-    if (same && count == before) return; // the next steps count from here on, and until then nothing is known to have happened
+    if (same && count == before) { s.setValue("steps/still", now); return; }
+    // Steps are of the time since the last look that found none, unless nobody walks that fast: the chip can speak late.
+    qint64 since = then; const qint64 still = s.value("steps/still").toLongLong();
+    if (same && still > then && still < now && count - before <= (now - still) / 1000 * 3) since = still;
     m_at = now; m_count = count; m_boot = boot;
     // Started again since the last look: the chip counts from there, so the whole count is new.
     const bool again = !same && then > 0 && boot * 1000 > then && boot * 1000 < now;
     if (!same && !again) return kept(true);
-    m_told = true; emit walked(same ? then : boot * 1000, now, int(same ? count - before : count));
+    m_told = true; emit walked(same ? since : boot * 1000, now, int(same ? count - before : count));
 }
 
 void Steps::kept(bool done)

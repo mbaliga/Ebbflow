@@ -233,7 +233,7 @@ class CoreTest {
         val backup = File(c.ask("export")["file"].text).copyTo(File(folder.newFolder(), "c.zip")); c.ask("bring", """{"file":"$backup"}""")
         assertEquals("import:phone-steps", c.ask("sources").list("out").single()["src"].text)
         c.ask("putback", """{"src":"import:phone-steps"}"""); assertEquals(1200.0, c.ask("day").list("signals").single()["value"].jsonPrimitive.double, 1.0); assertEquals(0, c.ask("sources").list("out").size)
-        c.ask("remove", """{"src":"import:phone-steps"}"""); c.ask("forget", """{"src":"import:phone-steps"}"""); assertEquals(0, c.ask("sources").list("out").size); assertTrue(c.ask("hello")["empty"].jsonPrimitive.boolean)
+        c.ask("remove", """{"src":"import:phone-steps"}"""); c.ask("forget", """{"src":"import:phone-steps"}"""); assertEquals("nothing is left, and the phone may still be counted again", "0", c.ask("sources").list("out").single()["n"].text); assertTrue(c.ask("hello")["empty"].jsonPrimitive.boolean)
     }
 
     @Test fun `after midnight today is the new day, and a tick lands on it`() = core().use { c ->
@@ -307,6 +307,29 @@ class CoreTest {
     @Test fun `nothing is left lying about once a file was sent`() {
         val home = folder.newFolder(); val cache = File(home, "cache").apply { mkdirs() }
         Door(home, cache).use { d -> val f = File(Json.parseToJsonElement(d.answer("""{"id":1,"op":"export"}"""))["ok"]["file"].text); assertTrue(f.exists()); d.answer("""{"id":2,"op":"sent"}"""); assertFalse(f.exists()) }
+    }
+
+    @Test fun `what arrives after a choice is shown too, and what was turned off stays off`() {
+        core().use { c -> c.ask("habit", """{"label":"Mood","key":"mood","how":"scale"}"""); c.ask("bring", """{"file":"${table().path}"}""")
+            val on = c.ask("signals").list("signals"); assertTrue(on.toString(), on.any { it["key"].text == "steps" } && on.all { it["on"].jsonPrimitive.boolean })
+            c.ask("select", """{"key":"steps","on":false}"""); c.ask("bring", """{"file":"${table().path}"}""")
+            assertFalse(c.ask("signals").list("signals").single { it["key"].text == "steps" }["on"].jsonPrimitive.boolean) }
+    }
+
+    @Test fun `phone steps that were taken out stay out`() {
+        core().use { c -> val t = now.toEpochMilliseconds(); fun walk(ago: Int) = c.ask("steps", """{"from":${t - ago * 60_000L},"until":${t - (ago - 5) * 60_000L},"n":200}""")
+            walk(60); c.ask("remove", """{"src":"${Core.STEPS_SRC}"}"""); walk(50); c.ask("sources").let { assertEquals(0, it.list("files").size); assertEquals("1", it.list("out").single()["n"].text) }
+            c.ask("forget", """{"src":"${Core.STEPS_SRC}"}"""); walk(40); c.ask("sources").let { assertEquals(0, it.list("files").size); assertEquals("0", it.list("out").single()["n"].text) }
+            c.ask("putback", """{"src":"${Core.STEPS_SRC}"}"""); walk(30); c.ask("sources").let { assertEquals(1, it.list("files").size); assertEquals(0, it.list("out").size) } }
+    }
+
+    @Test fun `damage that only a page meets has a way out too`() {
+        for (at in listOf("settled", "obs_src", "baselines")) { val home = folder.newFolder(); val cache = File(home, "cache").apply { mkdirs() }; core(home).use { it.ask("bring", """{"file":"${table().path}"}"""); it.ask("day") }
+            java.sql.DriverManager.getConnection("jdbc:sqlite:${File(home, "record.db")}").use { c -> c.createStatement().use { s -> val (page, size) = s.executeQuery("SELECT rootpage, (SELECT page_size FROM pragma_page_size) FROM sqlite_master WHERE name = '$at'").use { it.next(); it.getLong(1) to it.getLong(2) }
+                java.io.RandomAccessFile(File(home, "record.db"), "rw").use { f -> f.seek((page - 1) * size); f.write(ByteArray(size.toInt()) { 0x55 }) } } }
+            Door(home, cache).use { d -> fun say(op: String) = Json.parseToJsonElement(d.answer("""{"id":1,"op":"$op"}"""))
+                say("hello")
+                assertEquals(at, "damaged", say("sources")["no"].text); assertEquals(at, "damaged", say("hello")["no"].text); assertTrue(File(say("raw")["ok"]["file"].text).exists()); say("afresh"); assertTrue(say("hello")["ok"]["empty"].jsonPrimitive.boolean) } }
     }
 
     @Test fun `a broken sample never stands before the person's own record`() {

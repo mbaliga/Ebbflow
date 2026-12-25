@@ -16,9 +16,9 @@ Window {
     readonly property var tabs: [{ page: "Today", name: qsTr("Today") }, { page: "Time", name: qsTr("Time") }, { page: "Habits", name: qsTr("Habits") }, { page: "Graph", name: qsTr("Graph") }]
     property string day: ""      // the day being looked at, in every room; empty is today
 
-    function ask(op, args, then) { Core.ask(op, args || {}, function(ok, no) { if (no) say(Ui.trouble(no)); else if (then) then(ok) }) }
+    function ask(op, args, then) { Core.ask(op, args || {}, function(ok, no) { if (no) { say(Ui.trouble(no)); if (no === "damaged") greet() } else if (then) then(ok) }) }
     function change(op, args, then) { if (op !== "undo") toast.open = false; ask(op, args, function(ok) { greet(function() { if (then) then(ok) }) }) }
-    function greet(then) { Core.ask("hello", { zone: Phone.zone(), h24: Qt.locale().timeFormat(Locale.ShortFormat).toLowerCase().indexOf("ap") < 0 }, function(h, no) { if (no) { if (ready) say(Ui.trouble(no)); else stuck = no; return } stuck = ""; hello = h; ready = true; stamp += 1; if (then) then() }) }
+    function greet(then) { Core.ask("hello", { zone: Phone.zone(), h24: Qt.locale().timeFormat(Locale.ShortFormat).toLowerCase().indexOf("ap") < 0 }, function(h, no) { if (no) { if (ready && no !== "damaged") say(Ui.trouble(no)); else { ready = false; stuck = no } return } stuck = ""; hello = h; ready = true; stamp += 1; if (then) then() }) }
     function push(page, props) { pages.append({ page: page, props: JSON.stringify(props || {}) }) }
     function pop() { if (sheet.open) sheet.open = false; else if (pages.count) pages.remove(pages.count - 1) }
     function home(i) { pages.clear(); if (tab !== i) { tab = i; if (sound.item) sound.item.play(i); if (tick.item) tick.item.play() } }
@@ -64,9 +64,9 @@ Window {
         property var queue: [] // one file at a time; the others wait
         function take(file) { if (file) { queue = queue.concat([file]); next() } }
         function next() { if (busy || given || !queue.length) return; var f = queue[0]; queue = queue.slice(1); given = f; kind = ""; result = null
-            Core.ask("look", { file: f }, function(x, no) { if (given !== f) return; if (no) { window.say(Ui.trouble(no)); given = ""; return next() } kind = x.kind; if (kind !== "locked") bring("") }) }
-        function bring(pass) { busy = qsTr("Reading"); Core.ask("bring", { file: given, pass: pass || undefined }, function(ok, no) { busy = ""
-            if (no) { window.say(Ui.trouble(no)); if (no !== "pass") { given = ""; kind = ""; next() } return }
+            Core.ask("look", { file: f }, function(x, no) { if (given !== f) return; if (no) { window.say(Ui.trouble(no)); given = ""; window.greet(); return next() } kind = x.kind; if (kind !== "locked") bring("") }) }
+        function bring(pass) { if (kind === "locked" && !pass) return; busy = qsTr("Reading"); Core.ask("bring", { file: given, pass: pass || undefined }, function(ok, no) { busy = ""
+            if (no) { window.say(Ui.trouble(no)); if (no !== "pass") { Core.ask("letgo", { file: given }, function() {}); given = ""; kind = ""; if (no === "damaged") window.greet(); next() } return }
             result = ok; given = ""; kind = ""; window.greet(function() { if (!shown()) window.say(Ui.readings(ok.added)); next() }) }) }
         function write(op, args) { if (busy) return; busy = op === "backup" ? qsTr("Locking") : qsTr("Writing"); Core.ask(op, args, function(ok, no) { busy = ""; if (no) window.say(Ui.trouble(no)); else window.send(ok.file, op === "backup"); next() }) }
         function drop() { if (busy) return; if (given) Core.ask("letgo", { file: given }, function() {}); given = ""; kind = ""; result = null; next() }
@@ -144,7 +144,7 @@ Window {
             anchors.fill: parent; property string path: ""; property bool backup: false; property var picked: null
             onLoaded: {
                 if (item.hasOwnProperty("path")) item.path = path
-                item.done.connect(function(file) { if (picked) { var then = picked; picked = null; source = ""; if (file) then(file) } else if (!file) source = "" })
+                item.done.connect(function(file) { if (picked) { var then = picked; picked = null; source = ""; if (file) then(file) } else if (!file) { source = ""; Core.ask("sent", {}, function() {}) } })
                 // The other app has the file, or turned it down. Until then it is only on its way.
                 if (item.over) item.over.connect(function(kept) { source = ""; Core.ask("sent", {}, function() {}); if (!kept) window.say(qsTr("Not saved")); else if (backup) window.change("backed") })
             }

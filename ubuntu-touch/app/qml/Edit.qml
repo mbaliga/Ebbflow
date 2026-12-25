@@ -9,7 +9,7 @@ Page {
     property var d: null
     title: name || (d ? d.label : "")
     function reload() { window.ask("thing", { key: key }, function(x) { if (!page) return; d = x }) }
-    Field { id: field; hint: page.title; onAccepted: keep.clicked() }
+    Field { id: field; hint: page.title; onAccepted: if (keep.enabled) keep.clicked() }
     Item { width: 1; height: Ui.dp(16) }
     Row { spacing: Ui.dp(26)
         Word { id: keep; strong: true; text: qsTr("Keep"); enabled: field.text.trim() !== ""; onClicked: window.act("rename", { key: page.key, name: field.text }, field.text, 1) }

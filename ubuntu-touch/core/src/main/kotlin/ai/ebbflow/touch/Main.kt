@@ -47,7 +47,10 @@ internal class Door(private val home: File, private val cache: File, private val
     private var core: Core? = null
     private var trouble: String? = null   // why the last greeting failed
 
-    fun answer(line: String): String {
+    /** On a full phone things fail in many ways, and the person needs to know the one reason. */
+    fun answer(line: String): String = tried(line).let { if (it.length < 200 && it.endsWith("\"no\":\"broken\"}") && home.usableSpace < 100_000) it.replace("\"broken\"}", "\"full\"}") else it }
+
+    private fun tried(line: String): String {
         val q = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull(); val op = q?.get("op")?.let { it as? JsonPrimitive }?.contentOrNull
         fun said(what: String, v: JsonElement) = buildJsonObject { put("id", q?.get("id") ?: JsonPrimitive(0)); put(what, v) }.toString()
         if (trouble != null && op == "raw") return try { said("ok", buildJsonObject { put("file", raw().path) }) } catch (e: Exception) { said("no", JsonPrimitive(Core.codeOf(e))) }
@@ -58,7 +61,11 @@ internal class Door(private val home: File, private val cache: File, private val
             val code = Core.codeOf(e); if (code == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
             trouble = code; return said("no", JsonPrimitive(code))
         }
-        return answer(open, line).also { if (op == "hello") trouble = (Json.parseToJsonElement(it).jsonObject["no"] as? JsonPrimitive)?.contentOrNull }
+        if (op == "hello" && trouble == "damaged" && !open.whole()) return said("no", JsonPrimitive("damaged"))
+        val said = answer(open, line); val no = if (said.length > 200) null else (Json.parseToJsonElement(said).jsonObject["no"] as? JsonPrimitive)?.contentOrNull
+        // "Damaged" can be about a file that was brought in. Only a record that is not whole itself has to be saved or begun again.
+        if (op == "hello") trouble = no else if (no == "damaged" && !open.whole()) trouble = no
+        return said
     }
 
     private fun parts() = listOf("", "-wal", "-shm").map { File(home, "record.db$it") }.filter { it.exists() }
@@ -68,7 +75,7 @@ internal class Door(private val home: File, private val cache: File, private val
     private fun raw(): File {
         shut(); val here = parts(); if (here.isEmpty()) throw java.io.FileNotFoundException()
         if (here.none { it.name.endsWith("-wal") && it.length() > 0 }) return here.first()
-        val zip = File(File(cache, "out").apply { mkdirs() }, "ebbflow-record.zip")
+        val zip = File(File(cache, "out").apply { deleteRecursively(); mkdirs() }, "ebbflow-record.zip")
         ZipOutputStream(zip.outputStream().buffered()).use { z -> here.forEach { f -> z.putNextEntry(ZipEntry(f.name)); f.inputStream().use { it.copyTo(z) } } }
         return zip
     }

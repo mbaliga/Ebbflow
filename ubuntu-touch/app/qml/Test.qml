@@ -8,7 +8,7 @@ Page {
     property var t: null
     title: t ? t.title : ""
     under: t ? t.result : ""
-    function reload() { window.ask("test", { id: id }, function(x) { if (!page) return; t = x }) }
+    function reload() { Core.ask("test", { id: id }, function(x, no) { if (!page) return; if (!no) t = x; else if (no !== "gone") window.say(Ui.trouble(no)) }) }
     readonly property bool going: t !== null && t.verdict === "running"
     T { width: parent.width; visible: text !== ""; size: 40; text: page.t && page.t.effect ? page.t.effect : "" }
     T { width: parent.width; size: page.t && page.t.effect ? 18 : 28; text: page.t ? page.t.word : "" }

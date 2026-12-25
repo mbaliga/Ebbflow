@@ -328,7 +328,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
             put("devices", buildJsonArray { a.sources.behind(k).forEach { add(JsonPrimitive(it.from)) } })
         } } })
         put("files", buildJsonArray { a.counts.filterKeys { it != Mine.ME }.entries.sortedByDescending { it.value }.forEach { (src, n) -> addJsonObject { put("src", src); put("n", n) } } })
-        put("out", buildJsonArray { store.takenOut().forEach { (src, n) -> addJsonObject { put("src", src); put("n", n) } } })
+        put("out", buildJsonArray { (store.takenOut().let { if (store.text(Core.NO_STEPS) == null || Core.STEPS_SRC in it) it else it + (Core.STEPS_SRC to 0L) }).forEach { (src, n) -> addJsonObject { put("src", src); put("n", n) } } })
     }
 
     fun preview(rules: SourceRules): JsonElement = buildJsonObject {

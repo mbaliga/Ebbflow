@@ -87,11 +87,17 @@ class Core(
 
     /** The analysis is worked out once and again only after something changed or the hour did. */
     private fun view(): Views {
-        val a = worked?.takeIf { it.today == ledger.today() && it.hour == hour() } ?: ledger.run { settleChanged(); analyse() }.also { worked = it }
+        val a = worked?.takeIf { it.today == ledger.today() && it.hour == hour() } ?: ledger.run { settleChanged(); analyse().let { if (greet(it)) analyse() else it } }.also { worked = it }
         return Views(ledger, a, store, zone())
     }
     private fun hour() = java.time.Instant.ofEpochMilli(now()).atZone(ZoneId.of(zone().id)).hour
     private fun now() = clock().toEpochMilliseconds()
+    /** A signal never seen before is shown, also when the person has chosen among the ones there were. */
+    private fun greet(a: Analysis): Boolean {
+        val on = ledger.chosen ?: return false; val seen = store.text(SEEN)?.split('\n')?.toSet(); val new = a.available - seen.orEmpty(); if (new.isEmpty()) return false
+        store.putText(SEEN, (seen.orEmpty() + new).joinToString("\n")); if (seen == null || on.containsAll(new)) return false
+        ledger.chosen = on + new; return true
+    }
     private fun changed(): JsonElement { worked = null; return DONE }
     /** What takes the last change back, for the window's "Undo". One step, once. */
     private var back: (() -> Unit)? = null
@@ -111,9 +117,9 @@ class Core(
         "sources" -> view().sources()
         "preview" -> view().preview(JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")))
         "rules" -> { ledger.rules = JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")); changed() }
-        "select" -> { ledger.analyseFirst(); select(a.text("key"), a.flag("on")); changed() }
-        "remove" -> { val src = a.text("src"); ledger.withdraw(listOf(src)); back = { ledger.resume(listOf(src)) }; changed() }
-        "putback" -> { ledger.resume(listOf(a.text("src"))); changed() }
+        "select" -> { select(a.text("key"), a.flag("on")); changed() }
+        "remove" -> { val src = a.text("src"); ledger.withdraw(listOf(src)); if (src == STEPS_SRC) store.putText(NO_STEPS, "1"); back = { putBack(src) }; changed() }
+        "putback" -> { putBack(a.text("src")); changed() }
         "forget" -> { store.forget(a.text("src")); scrub(); changed() }
         "undo" -> { (back ?: throw CannotRead("gone"))(); back = null; declareHabits(); changed() }
 
@@ -152,6 +158,9 @@ class Core(
         "erase" -> { store.clear(); back = null; listOf(cache, incoming).forEach { d -> d.listFiles()?.forEach { it.deleteRecursively() } }; ledger = Ledger(store, "ebbflow-touch $version", zone, clock); changed() }
         else -> throw CannotRead("unknown")
     }
+
+    /** Whether the record's file is whole. A look at all of it, so only after something in it could not be read. */
+    fun whole(): Boolean = own.whole()
 
     private fun hello(a: JsonObject): JsonElement {
         // Java keeps the zone it started in. The window knows when the phone has moved.
@@ -199,9 +208,9 @@ class Core(
         l.cover(Mine.ME, since, today.minusDays(1))
     }
 
-    private fun Ledger.analyseFirst() { if (chosen == null) chosen = view().analysis.selected }
 
     private fun select(key: String, on: Boolean) {
+        if (ledger.chosen == null) view().analysis.let { ledger.chosen = it.selected; store.putText(SEEN, it.available.joinToString("\n")) }
         ledger.select(key, on)
         if (on) ledger.change { it.copy(hidden = it.hidden - key) }
         if (key !in Signals.SENSITIVE) return
@@ -210,6 +219,7 @@ class Core(
         store.together { hush { it.copy(open = it.open - key) }; ledger.dropKept(key) }
         scrub(); back = null
     }
+    private fun putBack(src: String) { ledger.resume(listOf(src)); if (src == STEPS_SRC) store.putText(NO_STEPS, null) }
     /** Nothing the person made is about a signal that is off. */
     private fun hush(by: (Mine) -> Mine = { it }) = ledger.change { was -> by(was).let { m -> m.forOthers().copy(notHabits = m.notHabits.filterTo(HashSet()) { id -> Signals.SENSITIVE.none { it in id && m.off(it) } }) } }
     /** After something was deleted for good: nothing of it is left beside the record either. */
@@ -317,14 +327,16 @@ class Core(
         val from = a.getValue("from").jsonPrimitive.longOrNull ?: throw CannotRead("unknown"); val until = a.getValue("until").jsonPrimitive.longOrNull ?: throw CannotRead("unknown")
         val n = a.number("n") ?: 0.0
         if (until <= from || until > now() + 60_000 || n < 0 || n > (until - from) / 1000.0 * 5) throw CannotRead("unlikely")
+        if (own.text(NO_STEPS) != null || STEPS_SRC in own.takenOut()) return DONE // the person does not want them
         val ledger = if (sample == null) ledger else Ledger(own, "ebbflow-touch $version", zone, clock)
-val z = zone(); var t = from
+        val z = zone(); var t = from
         val rows = buildList { while (t < until) {
             val end = minOf(until, dayAt(t, z).plusDays(1).atMs(0, 0, z))
             add(Observation.of("steps", t, n * (end - t) / (until - from), "count", Resolution.SAMPLE, STEPS_SRC, z.id, untilMs = end, algo = "step-counter/1", app = "ubuntu-touch", deviceKind = DeviceKind.PHONE)); t = end
         } }
         ledger.add(rows)
-        if (sample != null) { ledger.settleChanged(); return DONE }
+        ledger.settleChanged() // now: no page may ask for it before the window closes
+        if (sample != null) return DONE
         return changed()
     }
 
@@ -376,7 +388,7 @@ val z = zone(); var t = from
         open().use { RepoImport().read(it) }
         val held = Signals.SENSITIVE.filter { own.held(it) > 0 }.toSet()
         return own.together {
-            val sum = open().use { ledger.restore(it.asByteSource(), own.takenOut().keys) }
+            val sum = open().use { ledger.restore(it.asByteSource(), own.takenOut().keys + listOfNotNull(own.text(NO_STEPS)?.let { STEPS_SRC })) }
             // On this phone off is not kept either, also when the person wrote it down somewhere else.
             val mine = Signals.SENSITIVE.filter { it !in held && ledger.mine.off(it) && own.held(it) > 0 }
             own.drop(mine); hush(); (sum.leftOut.keys + mine).toSortedSet() to sum
@@ -400,6 +412,7 @@ val z = zone(); var t = from
 
     companion object {
         private const val SAMPLE = "touch.sample"; private const val BACKED = "touch.backed"; private const val OPENED = "touch.opened"; private const val MADE = "touch.made"
+        private const val SEEN = "touch.seen"; internal const val NO_STEPS = "touch.steps.out"
         private const val DAY_MS = 86_400_000L
         const val STEPS_SRC = "import:phone-steps"
         const val MIN_PASS = 12

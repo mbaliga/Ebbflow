@@ -43,7 +43,10 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     override fun <T> together(work: () -> T): T {
         if (depth > 0) return work()
         db.autoCommit = false; depth++
-        try { return work().also { db.commit() } } catch (e: Throwable) { db.rollback(); throw e } finally { depth--; db.autoCommit = true }
+        try { return work().also { db.commit() } } catch (e: Throwable) {
+            // On a full phone SQLite has already gone back by itself. What went wrong first is what counts.
+            runCatching { db.rollback() }; throw e
+        } finally { depth--; try { db.autoCommit = true } catch (_: java.sql.SQLException) {} }
     }
 
     override fun insert(rows: List<Observation>) = write("INSERT OR IGNORE", rows)
@@ -130,6 +133,8 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     fun takenOut() = all("SELECT src, COUNT(*) FROM obs WHERE retracted_by = '${Reconcile.BY_PERSON}' AND src <> 'me' GROUP BY src ORDER BY src") { getString(1) to getLong(2) }.toMap()
     /** Deletes what was taken out, for good. */
     fun forget(src: String) = change("DELETE FROM obs WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it) }
+
+    fun whole(): Boolean = try { one("PRAGMA quick_check(1)") { getString(1) } == "ok" } catch (e: java.sql.SQLException) { false }
 
     /** How many readings of a signal are here, withdrawn ones too. */
     fun held(key: String): Int = one("SELECT COUNT(*) FROM obs WHERE key = ?", key) { getInt(1) } ?: 0
