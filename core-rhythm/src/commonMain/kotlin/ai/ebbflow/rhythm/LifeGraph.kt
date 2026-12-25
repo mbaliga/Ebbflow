@@ -55,7 +55,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
             }
             for (h in a.mine.habits) if (h.key in nodes && !h.key.startsWith(Habits.PREFIX) && h.at != null) {
                 val id = "habit:${h.id}"; nodes[id] = LifeNode(id, Thing.BEHAVIOUR, h.label, Category.PRACTICE)
-                edges += LifeEdge(id, h.key, Relation.MEASURED_BY); born[id] = LocalDate.parse(h.since); h.ended?.let { gone[id] = LocalDate.parse(it) }
+                edges += LifeEdge(id, h.key, Relation.MEASURED_BY); born[id] = LocalDate.parse(h.first); h.ended?.let { gone[id] = LocalDate.parse(it) }
             }
             val changes = a.snapshot?.changes.orEmpty()
             for (m in a.mine.marks) {
