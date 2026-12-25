@@ -11,6 +11,7 @@ import ai.ebbflow.rhythm.Resolution
 import ai.ebbflow.rhythm.Resolved
 import ai.ebbflow.rhythm.Resolver
 import ai.ebbflow.rhythm.Series
+import ai.ebbflow.rhythm.SourceGraph
 import ai.ebbflow.rhythm.SourceRef
 import ai.ebbflow.rhythm.toEpochDay
 import kotlinx.serialization.json.Json
@@ -92,9 +93,15 @@ class SqlStore(private val db: Sql) : RecordStore {
             if (less !== was) db.run("UPDATE baselines SET json = ? WHERE id = ?", listOf(listOf(less.toJson(), id)))
         }
     }
+    private fun nodes(where: String, args: List<Any?>) = db.all("SELECT DISTINCT app, device, kind FROM observations$where", args) { r ->
+        r.text(0)?.let { app -> listOf(SourceGraph.appNode(app), SourceRef(app, r.text(1), r.text(2)?.let { k -> DeviceKind.entries.firstOrNull { it.name == k } } ?: DeviceKind.UNKNOWN).deviceId) }.orEmpty()
+    }.flatten()
     override fun drop(keys: Collection<String>): Int = together {
-        thinBaselines(keys)
-        keys.distinct().chunked(500).sumOf { some -> db.run("DELETE FROM observations WHERE key IN (${marks(some.size)})", listOf(some)); db.changed() }
+        thinBaselines(keys); val some = keys.distinct().chunked(500)
+        // The names of apps and devices that told of nothing else go too: a name can say as much as a reading.
+        val told = some.flatMap { nodes(" WHERE key IN (${marks(it.size)})", it) }.toSet()
+        some.sumOf { k -> db.run("DELETE FROM observations WHERE key IN (${marks(k.size)})", listOf(k)); db.changed() }
+            .also { val left = if (told.isEmpty()) emptySet() else nodes("", emptyList()).toSet(); (told - left).forEach { db.run("DELETE FROM labels WHERE key = ?", listOf(listOf(it))) } }
     }
 
     private fun rows(where: String, args: List<Any?>) = db.all("SELECT $COLUMNS FROM observations WHERE $where ORDER BY at", args, ::observation)

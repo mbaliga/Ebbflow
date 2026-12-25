@@ -40,13 +40,14 @@ private struct DeleteSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var copy: URL?
     @State private var working = false
+    @State private var full = false
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Delete everything?").font(.title2).fontWeight(.medium)
             Text("All readings, habits, tests and rules on this iPhone. Health and your backups stay.").fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let copy { ShareLink(item: copy) { Text("Save the export").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large) }
-            else { Button { working = true; Task { copy = await model.export(); working = false } } label: { Text(working ? "Exporting" : "Export first").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large).disabled(working) }
+            else { Button { working = true; Task { copy = await model.export(); working = false; full = copy == nil } } label: { Text(working ? "Exporting" : full ? "No room to export" : "Export first").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large).disabled(working) }
             Button(role: .destructive) { Task { await model.deleteEverything(); dismiss() } } label: { Text("Delete").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large)
             Button("Cancel") { dismiss() }.frame(maxWidth: .infinity, minHeight: 44)
         }
@@ -219,7 +220,7 @@ struct PrivacyScreen: View {
     var body: some View {
         List {
             Section { row("iphone", "Stays on this iPhone"); row("wifi.slash", "No network"); row("person.slash", "No account"); row("icloud.slash", "Not in iCloud") }
-            if !model.healthStopped { Section("Reads from Health") { Text(reads.joined(separator: ", ")).font(.subheadline) } }
+            if model.healthAsked { Section("Reads from Health") { Text(reads.joined(separator: ", ")).font(.subheadline) } }
         }
         .task(id: model.turn) { reads = await model.reads() }
         .navigationTitle("Privacy").navigationBarTitleDisplayMode(.inline)

@@ -27,6 +27,11 @@ struct HealthReader {
         return try encode(r.newAnchor)
     }
 
+    /// Whether Health has, and tells, anything at all of this kind.
+    func has(_ t: HealthTypes) async -> Bool {
+        !((try? await HKSampleQueryDescriptor(predicates: [.sample(type: t.sampleType)], sortDescriptors: [], limit: 1).result(for: store)) ?? []).isEmpty
+    }
+
     /// The earliest reading that was added since [mark], and whether one was deleted: Health says that a reading is gone, not when it was.
     func since(_ t: HealthTypes, _ mark: Data) async throws -> Since {
         guard var anchor = try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: mark) else { throw CocoaError(.coderReadCorrupt) }

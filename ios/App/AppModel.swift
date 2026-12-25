@@ -85,7 +85,8 @@ final class AppModel {
         let job = Task {
             let read = await engine.sync(health: health) { await AppModel.shared.show() }
             if read, health == asked { lastSync = .now; UserDefaults.standard.set(lastSync, forKey: "synced") }
-            await engine.backUp(always: false)
+            // A backup takes a while, so what came in is shown before it.
+            await show(); await engine.backUp(always: false)
             // Before anyone who waited goes on, so the next look can start.
             running = nil; syncing = false
         }
@@ -99,6 +100,7 @@ final class AppModel {
     func comeBack() async { NSTimeZone.resetSystemTimeZone(); if ready { await show() }; await sync(again: true) }
 
     private func show() async {
+        await engine.takeTaps()
         sample = await engine.sample; empty = await engine.empty; healthStopped = await engine.healthStopped; backup = Backup.state
         turn += 1
         if !sample {
@@ -212,7 +214,7 @@ final class AppModel {
         forgetUndo(); await engine.halt()
         for k in ["started", "health", "synced"] { UserDefaults.standard.removeObject(forKey: k) }
         started = false; healthAsked = false; lastSync = nil; listen()
-        Backup.stop(); Inbox.empty(); FocusLog.empty(); Glance.erase()
+        Backup.stop(); Inbox.empty(); FocusLog.empty(); Glance.erase(); Reminders.clear()
         if !(await engine.deleteEverything()) { say("Not everything could be deleted. Delete the app to be sure.") }
         await openRecord(); await show()
     }

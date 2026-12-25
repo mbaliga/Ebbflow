@@ -5,11 +5,14 @@ import UserNotifications
 enum Reminders {
     static func allowed() async -> Bool { (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false }
 
+    /// Nothing of a record that is gone stays on the lock screen.
+    static func clear() { let c = UNUserNotificationCenter.current(); c.removeAllPendingNotificationRequests(); c.removeAllDeliveredNotifications() }
+
     /// False when there is something to remind of and the iPhone may not.
     static func plan(_ list: [Reminder]) async -> Bool {
         let center = UNUserNotificationCenter.current()
-        guard await center.notificationSettings().authorizationStatus == .authorized else { return list.isEmpty }
         center.removeAllPendingNotificationRequests()
+        guard await center.notificationSettings().authorizationStatus == .authorized else { return list.isEmpty }
         for r in list.prefix(60) {
             let c = UNMutableNotificationContent(); c.title = r.text; c.sound = .default
             let at = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: Date(ms: r.at))

@@ -132,8 +132,8 @@ class DeskTest {
 
     @Test fun `deleted for good leaves nothing in the file`() {
         val f = java.io.File.createTempFile("ebb", ".sqlite"); val d = desk(SqlStore(JdbcSql(f.path).also { it.all("PRAGMA journal_mode=WAL") { } })).month()
-        fun held() = listOf(f, java.io.File(f.path + "-wal")).any { it.exists() && "secretscale" in it.readBytes().toString(Charsets.ISO_8859_1) }
-        val b = Batch(); repeat(300) { b.reading("weight.kg", now - it * 86_400_000L - 3_600_000, 0, 70.0 + it / 100.0, "kg", "sample", "secretscale", "", "", "phone", zone.id, "hk-raw/1") }
+        fun held() = listOf(f, java.io.File(f.path + "-wal")).any { it.exists() && it.readBytes().toString(Charsets.ISO_8859_1).contains("secretscale", ignoreCase = true) }
+        val b = Batch(); repeat(300) { b.reading("weight.kg", now - it * 86_400_000L - 3_600_000, 0, 70.0 + it / 100.0, "kg", "sample", "secretscale", "Secretscale", "", "phone", zone.id, "hk-raw/1") }
         d.choose("weight.kg", true); d.follow(b, now - 400 * 86_400_000L, now, "weight.kg", false); d.settle(); assertTrue(held())
         d.choose("weight.kg", false); assertTrue(held()); d.dropKept("weight.kg"); assertFalse(d.takeMissed())
         assertEquals(null, d.note("wipe")); assertFalse(held()); f.delete()

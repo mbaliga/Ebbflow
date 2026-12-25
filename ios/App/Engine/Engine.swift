@@ -30,6 +30,7 @@ actor Engine {
     /// False when the iPhone has not been unlocked since it started: the record cannot be read then.
     @discardableResult func open() -> Bool {
         if record != nil { return true }
+        let file = Self.folder.appendingPathComponent("ebbflow.sqlite").path, made = !FileManager.default.fileExists(atPath: file)
         do {
             var folder = Self.folder
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
@@ -37,11 +38,14 @@ actor Engine {
             var away = URLResourceValues(); away.isExcludedFromBackup = true
             try folder.setResourceValues(away)
             Desk.companion.clock24(on: Clock.h24)
-            let file = folder.appendingPathComponent("ebbflow.sqlite").path, made = !FileManager.default.fileExists(atPath: file)
             record = try Desk.companion.open(path: file, version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
             isNew = made; sweep()
             return true
-        } catch { return false }
+        } catch {
+            // Half a new file must not pass for a record that was there.
+            if made { for end in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file + end) } }
+            return false
+        }
     }
 
     // MARK: Asking and telling
@@ -89,12 +93,16 @@ actor Engine {
     private var turn = 0
     private var reading = 0
 
+    /// What was logged on a widget or by voice. What can't be written now, on a full iPhone, waits.
+    func takeTaps() {
+        guard let record else { return }
+        for l in Inbox.waiting() { do { try record.tap(key: l.key, value: l.value, at: l.at.ms); Inbox.done(l) } catch { break } }
+    }
+
     /// False when Health was asked and could not be read. What was read is worked out [partly] on the way, last night before last year.
     @discardableResult func sync(health: Bool, partly: @Sendable () async -> Void) async -> Bool {
         guard self.open(), let record else { return false }
-        reading = turn
-        // What can't be written now, on a full iPhone, waits.
-        for l in Inbox.waiting() { do { try record.tap(key: l.key, value: l.value, at: l.at.ms); Inbox.done(l) } catch { break } }
+        reading = turn; takeTaps()
         // While Focus is stopped its stretches wait in the log, and come in when it is read again.
         let events = FocusLog.events()
         if let first = events.first, !record.focusStopped {
@@ -134,7 +142,9 @@ actor Engine {
     /// Everything new since the last look, however long ago that was, and the last two days again, because their readings still grow.
     /// What is new but older than three months is left to the walk through older days. A kind that was never read gives back where Health stands now.
     private func recent(_ t: HealthTypes, _ record: Desk) async throws -> Data? {
-        let name = "hk.mark.\(t.id)", near = Self.ago(90)
+        let name = "hk.mark.\(t.id)", near = Self.ago(90), any = "hk.any.\(t.id)"
+        // Health answers a kind it may not tell with nothing. Once it tells, that kind is read from the start.
+        if record.note(name: any) == nil, await reader.has(t) { guard reading == turn else { throw CancellationError() }; unmark(t); try keep(record, any, "1") }
         guard let text = record.note(name: name), let mark = Data(base64Encoded: text) else {
             let mark = try await reader.mark(t)
             try await read(t, from: Self.ago(2), until: .now, record)
@@ -216,7 +226,7 @@ actor Engine {
 
     /// Looks through all of Health again, for an app that has just brought old readings in.
     func readAgain() { turn += 1; HealthTypes.all.forEach(unmark) }
-    private func unmark(_ t: HealthTypes) { for n in ["mark", "back", "at"] { try? record?.keep(name: "hk.\(n).\(t.id)", text: nil) } }
+    private func unmark(_ t: HealthTypes) { for n in ["mark", "back", "at", "any"] { try? record?.keep(name: "hk.\(n).\(t.id)", text: nil) } }
     func firstAllowed() async -> Date? { await reader.firstAllowed(allowed) }
 
     /// A sync under way writes nothing more: what it was asked for is no longer wanted.

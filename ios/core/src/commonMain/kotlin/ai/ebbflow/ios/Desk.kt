@@ -404,7 +404,10 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
         private fun <T> json(of: KSerializer<T>, v: T): String = JSON.encodeToString(of, v)
 
         @Throws(Exception::class)
-        fun open(path: String, version: String): Desk = of(SqlStore(sqlAt(path)), false, version)
+        fun open(path: String, version: String): Desk = of(SqlStore(sqlAt(path)), false, version).also { d ->
+            // A damaged file is found out here, where the app can say so, and not on the first screen.
+            try { d.empty; d.a() } catch (e: Exception) { d.close(); throw e }
+        }
 
         /** Made-up days to look around in. Kept in memory only. */
         fun sample(): Desk = of(SqlStore(sqlAt(":memory:")), true).also { it.fill() }
