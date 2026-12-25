@@ -30,7 +30,7 @@ fun main(args: Array<String>) {
     System.setOut(System.err)
     val home = File(args.getOrElse(0) { "." }).apply { mkdirs() }
     val cache = File(args.getOrElse(1) { "$home/tmp" }).apply { mkdirs() }
-    Door(home, cache, args.getOrNull(2)?.let(::File)).use { door ->
+    Door(home, cache).use { door ->
         val asked = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
         while (true) {
             val line = asked.readLine() ?: break
@@ -43,7 +43,7 @@ fun main(args: Array<String>) {
  * Opens the record at the first question, and tries again at the next when it could not: a full phone can be emptied.
  * While it does not open, a person can still take its file along, or start over.
  */
-internal class Door(private val home: File, private val cache: File, private val incoming: File? = null) : AutoCloseable {
+internal class Door(private val home: File, private val cache: File) : AutoCloseable {
     private var core: Core? = null
     private var trouble: String? = null   // why the last greeting failed
 
@@ -54,20 +54,24 @@ internal class Door(private val home: File, private val cache: File, private val
         val q = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull(); val op = q?.get("op")?.let { it as? JsonPrimitive }?.contentOrNull
         fun said(what: String, v: JsonElement) = buildJsonObject { put("id", q?.get("id") ?: JsonPrimitive(0)); put(what, v) }.toString()
         if (trouble != null && op == "raw") return try { said("ok", buildJsonObject { put("file", raw().path) }) } catch (e: Exception) { said("no", JsonPrimitive(Core.codeOf(e))) }
-        if (trouble == "damaged" && op == "afresh") { shut(); parts().forEach { it.delete() }; trouble = null; return said("ok", JsonObject(emptyMap())) }
+        if (trouble == "damaged" && op == "afresh" && core?.whole() != true) { shut(); parts().forEach { it.delete() }; trouble = null; return said("ok", JsonObject(emptyMap())) }
         // The other app has its copy, or did not want one.
         if (op == "sent") { File(cache, "out").deleteRecursively(); return said("ok", JsonObject(emptyMap())) }
-        val open = core ?: try { (if (incoming == null) Core(home, cache) else Core(home, cache, incoming)).also { core = it } } catch (e: Exception) {
-            val code = Core.codeOf(e); if (code == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
+        val open = core ?: try { Core(home, cache).also { core = it } } catch (e: Exception) {
+            val code = if (e is IllegalArgumentException) "damaged" else Core.codeOf(e); if (code == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
             trouble = code; return said("no", JsonPrimitive(code))
         }
         if (op == "hello" && trouble == "damaged" && !open.whole()) return said("no", JsonPrimitive("damaged"))
-        val said = answer(open, line); val no = if (said.length > 200) null else (Json.parseToJsonElement(said).jsonObject["no"] as? JsonPrimitive)?.contentOrNull
-        // "Damaged" can be about a file that was brought in. Only a record that is not whole itself has to be saved or begun again.
-        if (op == "hello") trouble = no else if (no == "damaged" && !open.whole()) trouble = no
-        return said
+        val said = answer(open, line); val no = no(said)
+        if (op == "hello") trouble = no?.takeIf { it != "damaged" }
+        if (no != "damaged" && no != "broken") return said
+        // That can be about a file that was brought in, or about the sample. Only a record that is not whole itself has to be saved or begun again.
+        if (!open.whole()) { trouble = "damaged"; return said("no", JsonPrimitive("damaged")) }
+        if (op == "look" || op == "bring" || !open.leaveSample()) return said
+        return answer(open, line)
     }
 
+    private fun no(said: String) = if (said.length > 200) null else (Json.parseToJsonElement(said).jsonObject["no"] as? JsonPrimitive)?.contentOrNull
     private fun parts() = listOf("", "-wal", "-shm").map { File(home, "record.db$it") }.filter { it.exists() }
     private fun shut() { runCatching { core?.close() }; core = null }
 
@@ -92,6 +96,7 @@ internal fun answer(core: Core, line: String): String {
     } catch (e: Exception) {
         val code = Core.codeOf(e)
         if (code == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
+        if (e is java.sql.SQLException) runCatching { core.afterFailure() }
         buildJsonObject { put("id", id); put("no", code) }
     } catch (e: OutOfMemoryError) {
         buildJsonObject { put("id", id); put("no", "toobig") }

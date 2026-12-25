@@ -6,19 +6,21 @@ Page {
     property string given: ""    // a file already handed over
     readonly property string kind: desk.kind
     readonly property string busy: desk.busy
-    readonly property var result: desk.result
     title: qsTr("Files")
     onGivenChanged: if (given) desk.take(given)
     Component.onDestruction: desk.drop()
     readonly property var names: ({ ebbflow: "Ebbflow", locked: "Ebbflow", gadgetbridge: "Gadgetbridge", amazfish: "Amazfish", apple: "Apple Health", fitbit: "Fitbit", samsung: "Samsung Health", table: "CSV" })
 
     T { visible: page.busy !== ""; width: parent.width; text: page.busy; size: 24; topPadding: Ui.dp(20); bottomPadding: Ui.dp(20); SequentialAnimation on opacity { running: page.busy !== ""; loops: Animation.Infinite; NumberAnimation { to: .35; duration: 700 } NumberAnimation { to: 1; duration: 700 } } }
-    Column { visible: page.result !== null; width: parent.width
-        T { width: parent.width; size: 32; text: page.result ? Ui.readings(page.result.added) : "" }
-        T { width: parent.width; soft: true; bottomPadding: Ui.dp(14); text: page.result ? page.names[page.result.kind] + "   " + (page.result.from || "") + " – " + (page.result.until || "") + (page.result.skipped > 0 ? "   " + (page.result.skipped === 1 ? qsTr("1 line left out") : qsTr("%1 lines left out").arg(Ui.count(page.result.skipped))) : "") : "" }
-        T { visible: text !== ""; width: parent.width; color: Ui.warn; bottomPadding: Ui.dp(14); text: page.result && page.result.left.length ? qsTr("Off, so left out: %1").arg(page.result.left.join(", ")) : "" }
-        Word { visible: page.result !== null && page.result.left.length > 0; text: qsTr("Signals"); onClicked: window.push("Signals", {}) }
-        Word { strong: true; text: qsTr("See it"); onClicked: window.home(0) } }
+    Repeater { model: desk.results
+        Column { width: parent.width
+            readonly property var r: modelData
+            T { width: parent.width; size: r.no ? 20 : 32; text: r.no || Ui.added(r.added) }
+            T { visible: text !== ""; width: parent.width; soft: true; text: r.no ? "" : page.names[r.kind] + "   " + (r.from || "") + " – " + (r.until || "") + (r.skipped > 0 ? "   " + (r.skipped === 1 ? qsTr("1 line left out") : qsTr("%1 lines left out").arg(Ui.count(r.skipped))) : "") }
+            Item { width: 1; height: Ui.dp(14) }
+            T { visible: text !== ""; width: parent.width; color: Ui.warn; bottomPadding: Ui.dp(14); text: r.left && r.left.length ? qsTr("Off, so left out: %1").arg(r.left.join(", ")) : "" }
+            Word { visible: r.left ? r.left.length > 0 : false; text: qsTr("Signals"); onClicked: window.push("Signals", {}) } } }
+    Word { visible: desk.results.some(function(r) { return !r.no }); strong: true; text: qsTr("See it"); onClicked: window.home(0) }
 
     Column { visible: page.kind === "locked" && page.busy === ""; width: parent.width; spacing: Ui.dp(12)
         Field { id: word; hidden: true; hint: qsTr("Passphrase"); onAccepted: desk.bring(text) }
@@ -26,7 +28,7 @@ Page {
 
     Column { visible: page.kind === "" && page.busy === ""; width: parent.width; spacing: Ui.dp(4)
         Section { text: qsTr("In") }
-        Word { text: qsTr("Open a file"); size: 20; onClicked: window.pick(function(f) { desk.take(f) }) }
+        Word { text: qsTr("Open a file"); size: 20; onClicked: window.pick(function(f, t) { desk.take(f, t) }) }
         Repeater { model: [
             ["Ebbflow", qsTr("A backup or export from any phone")],
             ["Gadgetbridge", qsTr("Data management  >  Export data")],

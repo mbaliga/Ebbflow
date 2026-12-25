@@ -96,7 +96,12 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     override fun counts() = all("SELECT src, COUNT(*) FROM obs WHERE retracted IS NULL GROUP BY src") { getString(1) to getLong(2) }.toMap()
     override fun latestAt(src: String): Long? = one("SELECT MAX(at) FROM obs WHERE src = ?", src) { val a = getLong(1); if (wasNull()) null else a }
 
-    override fun settled() = all("SELECT told FROM settled ORDER BY day, key") { JSON.decodeFromString(Resolved.serializer(), getString(1)) }
+    /** Set when the settled days could not be read: they are to be worked out again. */
+    var lost = false
+    /** Worked out from the readings, so when a line of it can't be read all of it is worked out again. */
+    override fun settled() = try { all("SELECT told FROM settled ORDER BY day, key") { JSON.decodeFromString(Resolved.serializer(), getString(1)) } } catch (e: IllegalArgumentException) {
+        together { run("DELETE FROM settled"); putText("settled.algo", null) }; lost = true; emptyList()
+    }
     override fun settle(days: Collection<Long>, rows: List<Resolved>) = together {
         change("DELETE FROM settled WHERE day = ?", days) { setLong(1, it) }
         change("INSERT OR REPLACE INTO settled (key, day, told) VALUES (?, ?, ?)", rows) { setString(1, it.key); setLong(2, it.day.toEpochDay()); setString(3, JSON.encodeToString(Resolved.serializer(), it)) }
@@ -106,7 +111,7 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     override fun coverage(): Map<String, Collection<Long>> = all("SELECT src, day FROM coverage") { getString(1) to getLong(2) }.groupBy({ it.first }, { it.second })
 
     override fun keepBaseline(file: BaselineFile) = change("INSERT OR IGNORE INTO baselines (id, until, file) VALUES (?, ?, ?)", listOf(file)) { setString(1, it.id); setString(2, it.window.until); setString(3, it.toJson()) }
-    override fun baselines() = all("SELECT file FROM baselines ORDER BY until DESC, rowid DESC") { BaselineFile.parse(getString(1)) }
+    override fun baselines() = all("SELECT file FROM baselines ORDER BY until DESC, rowid DESC") { runCatching { BaselineFile.parse(getString(1)) }.getOrNull() }.filterNotNull()
 
     override fun putLabels(labels: Map<String, String>) = change("INSERT OR REPLACE INTO labels (key, label) VALUES (?, ?)", labels.entries) { setString(1, it.key); setString(2, it.value) }
     override fun labels() = all("SELECT key, label FROM labels") { getString(1) to getString(2) }.toMap()

@@ -22,8 +22,8 @@ void call(QObject *who, const QString &path, const char *face, const char *metho
     QObject::connect(w, &QDBusPendingCallWatcher::finished, who, [w, then] { w->deleteLater(); if (then) then(w->reply()); });
 }
 
-/// When the phone started, in seconds. The same for every look until it starts again.
-qint64 started() { timespec t {}; clock_gettime(CLOCK_BOOTTIME, &t); return QDateTime::currentSecsSinceEpoch() - t.tv_sec; }
+/// Seconds since the phone started. No change of the clock touches it.
+qint64 upSince() { timespec t {}; clock_gettime(CLOCK_BOOTTIME, &t); return t.tv_sec; }
 }
 
 Steps::Steps(QObject *parent) : QObject(parent)
@@ -67,21 +67,26 @@ void Steps::told(quint32 count)
 {
     if (count == 0) return; // the service says nothing before the chip has spoken
     set("ready");
-    QSettings s; const qint64 now = QDateTime::currentMSecsSinceEpoch(), then = s.value("steps/at").toLongLong(), boot = started();
-    const quint32 before = s.value("steps/count").toUInt(); const bool same = then > 0 && qAbs(s.value("steps/boot").toLongLong() - boot) < 120 && count >= before;
-    if (same && count == before) { s.setValue("steps/still", now); return; }
+    QSettings s; const qint64 now = QDateTime::currentMSecsSinceEpoch(), up = upSince(), started = now - up * 1000;
+    const qint64 then = s.value("steps/at").toLongLong(), upThen = s.value("steps/up").toLongLong(); const quint32 before = s.value("steps/count").toUInt();
+    // Still the same start when the chip and the time since the start both went on, and the last look was after that start by the clock.
+    // A clock that was set back or a little forward does not matter.
+    const bool same = then > 0 && upThen > 0 && up >= upThen && count >= before && started < then + 120000;
+    m_at = now; m_up = up; m_count = count; m_boot = same ? s.value("steps/boot").toString() : QString::number(started);
+    if (!same) {
+        // Started again since the last look: the chip counts from there, so the whole count is new. At the very first look nothing is.
+        if (then <= 0 || started >= now) return kept(true);
+        m_told = true; emit walked(started, now, int(count), m_boot, count); return;
+    }
+    if (count == before) { s.setValue("steps/still", up); return; }
     // Steps are of the time since the last look that found none, unless nobody walks that fast: the chip can speak late.
-    qint64 since = then; const qint64 still = s.value("steps/still").toLongLong();
-    if (same && still > then && still < now && count - before <= (now - still) / 1000 * 3) since = still;
-    m_at = now; m_count = count; m_boot = boot;
-    // Started again since the last look: the chip counts from there, so the whole count is new.
-    const bool again = !same && then > 0 && boot * 1000 > then && boot * 1000 < now;
-    if (!same && !again) return kept(true);
-    m_told = true; emit walked(same ? since : boot * 1000, now, int(same ? count - before : count));
+    qint64 since = upThen; const qint64 still = s.value("steps/still").toLongLong();
+    if (still > upThen && still < up && count - before <= (up - still) * 3) since = still;
+    m_told = true; emit walked(started + since * 1000, now, int(count - before), m_boot, count);
 }
 
 void Steps::kept(bool done)
 {
     m_told = false; if (!done) return;
-    QSettings s; s.setValue("steps/at", m_at); s.setValue("steps/count", m_count); s.setValue("steps/boot", m_boot);
+    QSettings s; s.setValue("steps/at", m_at); s.setValue("steps/up", m_up); s.setValue("steps/count", m_count); s.setValue("steps/boot", m_boot);
 }

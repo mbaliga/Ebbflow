@@ -26,7 +26,7 @@ class CoreTest {
     @get:Rule val folder = TemporaryFolder()
     private val zone = TimeZone.of("Asia/Kolkata")
     private var now = Instant.parse("2026-12-23T11:30:00Z") // five in the afternoon, a Wednesday
-    private fun core(home: File = folder.newFolder()) = Core(home, File(home, "cache").apply { mkdirs() }, File(home, "HubIncoming"), { zone }, { now })
+    private fun core(home: File = folder.newFolder()) = Core(home, File(home, "cache").apply { mkdirs() }, { zone }, { now })
     private fun Core.ask(op: String, args: String = "{}") = ask(op, Json.parseToJsonElement(args).jsonObject)
     private operator fun JsonElement.get(k: String) = jsonObject.getValue(k)
     private fun JsonElement.list(k: String) = this[k].jsonArray.toList()
@@ -276,11 +276,10 @@ class CoreTest {
         c.ask("hide", """{"key":"habit.tea","on":true}"""); c.ask("select", """{"key":"habit.tea","on":true}"""); assertFalse(c.ask("thing", """{"key":"habit.tea"}""")["hidden"].jsonPrimitive.boolean)
     }
 
-    @Test fun `a file handed over is let go once it was read, and nothing deleted is left in the record`() {
-        val home = folder.newFolder(); val hub = File(home, "HubIncoming/7").apply { mkdirs() }; val file = table().copyTo(File(hub, "table.csv"))
+    @Test fun `nothing deleted is left in the record`() {
+        val home = folder.newFolder()
         core(home).use { c ->
-            c.ask("bring", """{"file":"$file"}"""); assertFalse(hub.exists())
-            val outside = table(); c.ask("bring", """{"file":"$outside"}"""); assertTrue("only what the phone put there", outside.exists())
+            c.ask("bring", """{"file":"${table().path}"}""")
             c.ask("habit", """{"label":"Mood","key":"mood","how":"scale"}"""); c.ask("log", """{"key":"mood","value":4}"""); c.ask("select", """{"key":"mood","on":false}""")
         }
         val raw = home.listFiles()!!.filter { it.name.startsWith("record.db") }.joinToString("") { it.readText(Charsets.ISO_8859_1) }
@@ -330,6 +329,40 @@ class CoreTest {
             Door(home, cache).use { d -> fun say(op: String) = Json.parseToJsonElement(d.answer("""{"id":1,"op":"$op"}"""))
                 say("hello")
                 assertEquals(at, "damaged", say("sources")["no"].text); assertEquals(at, "damaged", say("hello")["no"].text); assertTrue(File(say("raw")["ok"]["file"].text).exists()); say("afresh"); assertTrue(say("hello")["ok"]["empty"].jsonPrimitive.boolean) } }
+    }
+
+    private fun hurt(db: File, table: String, bytes: ByteArray? = null) = java.sql.DriverManager.getConnection("jdbc:sqlite:$db").use { c -> c.createStatement().use { s ->
+        val (page, size) = s.executeQuery("SELECT rootpage, (SELECT page_size FROM pragma_page_size) FROM sqlite_master WHERE name = '$table'").use { it.next(); it.getLong(1) to it.getLong(2) }
+        java.io.RandomAccessFile(db, "rw").use { f -> f.seek((page - 1) * size); f.write(bytes ?: ByteArray(size.toInt()) { 0x55 }) } } }
+    private fun Door.said(op: String, args: String = "{}") = Json.parseToJsonElement(answer("""{"id":1,"op":"$op","args":$args}"""))
+
+    @Test fun `a sample that breaks goes, and the record is never offered for it`() {
+        for (at in listOf("obs_day", "settled", "texts")) { val home = folder.newFolder(); val cache = File(home, "cache").apply { mkdirs() }
+            core(home).use { it.ask("habit", """{"label":"Mine"}"""); it.ask("sample", """{"on":true}"""); it.ask("day") }; hurt(File(home, "sample.db"), at)
+            Door(home, cache).use { d -> d.said("hello"); d.said("day"); val h = d.said("hello")["ok"]; assertFalse(at, h["sample"].jsonPrimitive.boolean)
+                assertEquals("unknown", d.said("afresh")["no"].text); assertEquals(at, "Mine", d.said("habits")["ok"].list("habits").single()["label"].text) } }
+    }
+
+    @Test fun `what can be worked out again is, when it can't be read`() {
+        val home = folder.newFolder(); fun day() = core(home).use { it.ask("day", """{"day":"2026-12-22"}""").toString() }
+        core(home).use { it.ask("bring", """{"file":"${table().path}"}""") }; val was = day(); assertTrue(was, "steps" in was)
+        fun sql(vararg all: String) = java.sql.DriverManager.getConnection("jdbc:sqlite:${File(home, "record.db")}").use { c -> c.createStatement().use { s -> all.forEach(s::executeUpdate) } }
+        sql("UPDATE settled SET told = 'x' WHERE day = (SELECT max(day) FROM settled)", "UPDATE baselines SET file = 'x'"); assertEquals(was, day())
+    }
+
+    @Test fun `signals nobody turned off stay on through take out, join and restore`() {
+        core().use { c -> fun on() = c.ask("signals").list("signals").filter { it["on"].jsonPrimitive.boolean }.map { it["key"].text }.toSet()
+            c.ask("bring", """{"file":"${table().path}"}"""); c.ask("select", """{"key":"mood","on":true}"""); c.ask("select", """{"key":"mood","on":false}"""); val all = on(); assertTrue(all.toString(), all.size > 1); val src = c.ask("sources").list("files").single()["src"].text
+            c.ask("remove", """{"src":"$src"}"""); c.ask("select", """{"key":"mood","on":true}"""); c.ask("putback", """{"src":"$src"}"""); assertEquals(all, on() - "mood")
+            val to = all.first(); val key = all.last(); c.ask("join", """{"key":"$key","to":"$to"}"""); c.ask("select", """{"key":"mood","on":false}"""); c.ask("join", """{"key":"$key"}"""); assertEquals(all, on()); c.ask("select", """{"key":"steps","on":false}""")
+            val file = File(c.ask("export")["file"].text).copyTo(File(folder.newFolder(), "e.zip"))
+            core().use { b -> b.ask("bring", """{"file":"${table().path}"}"""); b.ask("bring", """{"file":"$file"}"""); assertTrue(b.ask("signals").list("signals").single { it["key"].text == "steps" }["on"].jsonPrimitive.boolean) } }
+    }
+
+    @Test fun `steps told twice are kept once`() = core().use { c ->
+        val t = now.toEpochMilliseconds(); fun walk(from: Int, until: Int, n: Int, total: Int) = c.ask("steps", """{"from":${t - from * 60_000L},"until":${t - until * 60_000L},"n":$n,"boot":"1000000","total":$total}""")
+        walk(60, 50, 500, 1500); walk(60, 40, 800, 1800); walk(60, 40, 800, 1800); walk(40, 30, 100, 1900)
+        assertEquals(1400.0 - 500 - 0, c.ask("day").list("signals").single()["value"].jsonPrimitive.double, 0.01)
     }
 
     @Test fun `a broken sample never stands before the person's own record`() {

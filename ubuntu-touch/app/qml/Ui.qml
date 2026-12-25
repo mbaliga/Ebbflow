@@ -36,5 +36,6 @@ QtObject {
     }
     function count(n) { var s = String(n); for (var i = s.length - 3; i > 0; i -= 3) s = s.slice(0, i) + "," + s.slice(i); return s }
     function days(n) { return n === 1 ? qsTr("1 day") : qsTr("%1 days").arg(count(n)) }
+    function added(n) { return n > 0 ? readings(n) : qsTr("Nothing new") }
     function readings(n) { return n === 1 ? qsTr("1 reading") : qsTr("%1 readings").arg(count(n)) }
 }

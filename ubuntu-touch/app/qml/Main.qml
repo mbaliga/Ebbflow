@@ -16,9 +16,12 @@ Window {
     readonly property var tabs: [{ page: "Today", name: qsTr("Today") }, { page: "Time", name: qsTr("Time") }, { page: "Habits", name: qsTr("Habits") }, { page: "Graph", name: qsTr("Graph") }]
     property string day: ""      // the day being looked at, in every room; empty is today
 
-    function ask(op, args, then) { Core.ask(op, args || {}, function(ok, no) { if (no) { say(Ui.trouble(no)); if (no === "damaged") greet() } else if (then) then(ok) }) }
+    function ask(op, args, then) { Core.ask(op, args || {}, function(ok, no) { if (no) { say(Ui.trouble(no)); if (no === "damaged") hurt() } else if (then) then(ok) }) }
     function change(op, args, then) { if (op !== "undo") toast.open = false; ask(op, args, function(ok) { greet(function() { if (then) then(ok) }) }) }
     function greet(then) { Core.ask("hello", { zone: Phone.zone(), h24: Qt.locale().timeFormat(Locale.ShortFormat).toLowerCase().indexOf("ap") < 0 }, function(h, no) { if (no) { if (ready && no !== "damaged") say(Ui.trouble(no)); else { ready = false; stuck = no } return } stuck = ""; hello = h; ready = true; stamp += 1; if (then) then() }) }
+    /// Something in the record can't be read. Asking again tells whether it is the record itself, but not over and over.
+    property double hurtAt: 0
+    function hurt() { if (Date.now() - hurtAt > 10000) { hurtAt = Date.now(); greet() } }
     function push(page, props) { pages.append({ page: page, props: JSON.stringify(props || {}) }) }
     function pop() { if (sheet.open) sheet.open = false; else if (pages.count) pages.remove(pages.count - 1) }
     function home(i) { pages.clear(); if (tab !== i) { tab = i; if (sound.item) sound.item.play(i); if (tick.item) tick.item.play() } }
@@ -53,23 +56,27 @@ Window {
         noises(String(Phone.get("sound", "true")) === "true")
     }
     Connections { target: Phone; onChanged: { Ui.phoneDark = Phone.dark; if (Qt.application.state === Qt.ApplicationActive && (ready || stuck)) greet() } }
-    Connections { target: Steps; onWalked: Core.ask("steps", { from: from, until: until, n: count }, function(ok, no) { Steps.kept(!no || no === "unlikely"); if (!no) greet() }) }
+    Connections { target: Steps; onWalked: Core.ask("steps", { from: from, until: until, n: count, boot: boot, total: total }, function(ok, no) { Steps.kept(!no || no === "unlikely"); if (!no) greet() }) }
     // A new hour or a new day while the window stays open.
     Timer { interval: 20000; repeat: true; running: ready && Qt.application.state === Qt.ApplicationActive; property string shown: now(); function now() { return Qt.formatDateTime(new Date(), "yyyy-MM-dd hh") } onTriggered: if (shown !== now()) { shown = now(); greet() } }
     /// The file that is being read or written. It goes on whichever page is shown.
     QtObject {
         id: desk
-        property string given: ""; property string kind: ""; property string busy: ""; property var result: null
+        property string given: ""; property string kind: ""; property string busy: ""; property var results: []
+        property var from: null   // what the phone handed it over with. The phone deletes its copy once that is finished with
+        property var queue: []    // one file at a time; the others wait
         function shown() { return pages.count > 0 && pages.get(pages.count - 1).page === "Files" }
-        property var queue: [] // one file at a time; the others wait
-        function take(file) { if (file) { queue = queue.concat([file]); next() } }
-        function next() { if (busy || given || !queue.length) return; var f = queue[0]; queue = queue.slice(1); given = f; kind = ""; result = null
-            Core.ask("look", { file: f }, function(x, no) { if (given !== f) return; if (no) { window.say(Ui.trouble(no)); given = ""; window.greet(); return next() } kind = x.kind; if (kind !== "locked") bring("") }) }
+        function take(file, transfer) { if (!file) return; if (!busy && !given) results = []; queue = queue.concat([{ file: file, from: transfer || null }]); next() }
+        function next() { if (busy || given || !queue.length) return; var f = queue[0]; queue = queue.slice(1); given = f.file; from = f.from; kind = ""
+            Core.ask("look", { file: f.file }, function(x, no) { if (given !== f.file) return; if (no) return refused(no); kind = x.kind; if (kind !== "locked") bring("") }) }
         function bring(pass) { if (kind === "locked" && !pass) return; busy = qsTr("Reading"); Core.ask("bring", { file: given, pass: pass || undefined }, function(ok, no) { busy = ""
-            if (no) { window.say(Ui.trouble(no)); if (no !== "pass") { Core.ask("letgo", { file: given }, function() {}); given = ""; kind = ""; if (no === "damaged") window.greet(); next() } return }
-            result = ok; given = ""; kind = ""; window.greet(function() { if (!shown()) window.say(Ui.readings(ok.added)); next() }) }) }
+            if (no) { if (no === "pass" && shown()) window.say(Ui.trouble(no)); else refused(no); return }
+            results = results.concat([ok]); free(); window.greet(function() { if (!shown()) window.say(Ui.added(ok.added)); next() }) }) }
+        /// One that can't be read. Among others it is said in the list, or nobody would know which.
+        function refused(no) { if (queue.length || results.length) results = results.concat([{ no: Ui.trouble(no) }]); if (!shown() || !results.length) window.say(Ui.trouble(no)); if (no === "damaged") hurt(); free(); next() }
+        function free() { var t = from; given = ""; kind = ""; from = null; if (t && !queue.some(function(q) { return q.from === t })) t.finalize() }
         function write(op, args) { if (busy) return; busy = op === "backup" ? qsTr("Locking") : qsTr("Writing"); Core.ask(op, args, function(ok, no) { busy = ""; if (no) window.say(Ui.trouble(no)); else window.send(ok.file, op === "backup"); next() }) }
-        function drop() { if (busy) return; if (given) Core.ask("letgo", { file: given }, function() {}); given = ""; kind = ""; result = null; next() }
+        function drop() { results = []; if (busy) return; if (given) free(); next() }
     }
     Loader { id: inbox }
     Loader { id: sound }
@@ -144,7 +151,7 @@ Window {
             anchors.fill: parent; property string path: ""; property bool backup: false; property var picked: null
             onLoaded: {
                 if (item.hasOwnProperty("path")) item.path = path
-                item.done.connect(function(file) { if (picked) { var then = picked; picked = null; source = ""; if (file) then(file) } else if (!file) { source = ""; Core.ask("sent", {}, function() {}) } })
+                item.done.connect(function(file) { if (picked) { var then = picked, t = item.transfer; picked = null; source = ""; if (file) then(file, t) } else if (!file) { source = ""; Core.ask("sent", {}, function() {}) } })
                 // The other app has the file, or turned it down. Until then it is only on its way.
                 if (item.over) item.over.connect(function(kept) { source = ""; Core.ask("sent", {}, function() {}); if (!kept) window.say(qsTr("Not saved")); else if (backup) window.change("backed") })
             }

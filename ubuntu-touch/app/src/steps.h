@@ -20,7 +20,8 @@ public:
 
 signals:
     void stateChanged();
-    void walked(double from, double until, int count);
+    /// [count] steps between two times. [total] is what the chip says since the phone started, and [boot] which start that was.
+    void walked(double from, double until, int count, const QString &boot, double total);
 
 private:
     void set(const QString &state);
@@ -32,5 +33,5 @@ private:
     QTimer m_every;
     int m_session = -1;
     bool m_told = false;           // a stretch is with the record
-    qint64 m_at = 0, m_boot = 0; quint32 m_count = 0; // the look it ends with
+    qint64 m_at = 0, m_up = 0; quint32 m_count = 0; QString m_boot; // the look it ends with
 };

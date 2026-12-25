@@ -36,8 +36,7 @@ void Link::start()
         "-Djava.io.tmpdir=" + cache + "/java", "-Dfile.encoding=UTF-8"};
     if (QFile::exists(own + "/classes.jsa")) args << "-XX:SharedArchiveFile=" + own + "/classes.jsa";
     if (QFile::exists(own + "/native/libsqlitejdbc.so")) args << "-Dorg.sqlite.lib.path=" + own + "/native" << "-Dorg.sqlite.lib.name=libsqlitejdbc.so";
-    args << "-cp" << jars + "/ebbflow-touch.jar" << "ai.ebbflow.touch.MainKt" << data << cache + "/core"
-         << QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/" + PACKAGE + "/HubIncoming"; // where the phone puts files handed over
+    args << "-cp" << jars + "/ebbflow-touch.jar" << "ai.ebbflow.touch.MainKt" << data << cache + "/core";
     m_part.clear();
     m_core.start(qEnvironmentVariable("EBBFLOW_JAVA", own + "/jre/bin/java"), args);
 }

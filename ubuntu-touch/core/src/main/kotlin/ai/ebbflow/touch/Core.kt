@@ -64,8 +64,6 @@ import kotlinx.serialization.json.put
 class Core(
     private val home: File,
     private val cache: File,
-    /** Where the phone puts the files other apps hand over. They are not needed once they were read. */
-    private val incoming: File = File(cache.absoluteFile.parentFile, "HubIncoming"),
     private val zone: () -> TimeZone = { TimeZone.currentSystemDefault() },
     private val clock: () -> Instant = { Clock.System.now() },
 ) : AutoCloseable {
@@ -78,16 +76,14 @@ class Core(
 
     init {
         cache.listFiles()?.forEach { it.deleteRecursively() }
-        // One that was never read and is a day old is not on its way in any more.
-        incoming.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - DAY_MS }?.forEach { it.deleteRecursively() }
         // The sample can always be made again: a broken one is no reason to keep the person from their own record.
-        if (own.text(SAMPLE) != null) try { toSample(true) } catch (e: Exception) { own.putText(SAMPLE, null); toSample(false) }
+        if (own.text(SAMPLE) != null) try { toSample(true) } catch (e: Exception) { leaveSample() }
         declareHabits()
     }
 
     /** The analysis is worked out once and again only after something changed or the hour did. */
     private fun view(): Views {
-        val a = worked?.takeIf { it.today == ledger.today() && it.hour == hour() } ?: ledger.run { settleChanged(); analyse().let { if (greet(it)) analyse() else it } }.also { worked = it }
+        val a = worked?.takeIf { it.today == ledger.today() && it.hour == hour() } ?: ledger.run { settleChanged(); analyse().let { if (this@Core.store.lost) { this@Core.store.lost = false; settleAll(); analyse() } else it }.let { if (greet(it)) analyse() else it } }.also { worked = it }
         return Views(ledger, a, store, zone())
     }
     private fun hour() = java.time.Instant.ofEpochMilli(now()).atZone(ZoneId.of(zone().id)).hour
@@ -148,19 +144,22 @@ class Core(
         "test.remove" -> { val id = a.text("id"); mine { m -> m.copy(tests = m.tests.filterNot { it.id == id }) } }
 
         "steps" -> steps(a)
-        "look" -> File(a.text("file")).let { f -> try { look(f) } catch (e: Exception) { letGo(f); throw e } }
-        "letgo" -> { letGo(File(a.text("file"))); DONE }
-        "bring" -> bring(File(a.text("file")), a.maybe("pass"))
+        "look" -> look(File(a.text("file")))
+        "bring" -> read(File(a.text("file")), a.maybe("pass"))
         "backup" -> write(a.text("pass"))
         "export" -> write(null)
         "backed" -> { own.putText(BACKED, now().toString()); DONE }
         "sample" -> { if (a.flag("on")) own.putText(SAMPLE, "1") else own.putText(SAMPLE, null); toSample(a.flag("on")); changed() }
-        "erase" -> { store.clear(); back = null; listOf(cache, incoming).forEach { d -> d.listFiles()?.forEach { it.deleteRecursively() } }; ledger = Ledger(store, "ebbflow-touch $version", zone, clock); changed() }
+        "erase" -> { store.clear(); back = null; cache.listFiles()?.forEach { it.deleteRecursively() }; ledger = Ledger(store, "ebbflow-touch $version", zone, clock); changed() }
         else -> throw CannotRead("unknown")
     }
 
-    /** Whether the record's file is whole. A look at all of it, so only after something in it could not be read. */
+    /** Whether the person's own record is whole. A look at all of it, so only after something could not be read. */
     fun whole(): Boolean = own.whole()
+    /** The sample is what is broken: it goes, and can be made again. False when it is not showing. */
+    fun leaveSample(): Boolean { if (sample == null && own.text(SAMPLE) == null) return false; own.putText(SAMPLE, null); toSample(false); worked = null; return true }
+    /** After a write that failed: what is in the store counts, and nothing of what was meant to be. */
+    fun afterFailure() { ledger = Ledger(store, "ebbflow-touch $version", zone, clock); worked = null; back = null; declareHabits() }
 
     private fun hello(a: JsonObject): JsonElement {
         // Java keeps the zone it started in. The window knows when the phone has moved.
@@ -211,19 +210,19 @@ class Core(
 
     private fun select(key: String, on: Boolean) {
         if (ledger.chosen == null) view().analysis.let { ledger.chosen = it.selected; store.putText(SEEN, it.available.joinToString("\n")) }
-        ledger.select(key, on)
+        ledger.chosen = ledger.chosen.orEmpty().let { if (on) it + key else it - key }
         if (on) ledger.change { it.copy(hidden = it.hidden - key) }
         if (key !in Signals.SENSITIVE) return
         if (on) { ledger.change { it.copy(open = it.open + key) }; return }
         // Off is not kept either: what was there goes, with the habit it was kept in and the tests that watched it.
-        store.together { hush { it.copy(open = it.open - key) }; ledger.dropKept(key) }
+        store.together { hush { it.copy(open = it.open - key) }; ledger.dropKept(key); store.putText(SEEN, store.text(SEEN)?.split('\n')?.minus(key)?.joinToString("\n")) }
         scrub(); back = null
     }
     private fun putBack(src: String) { ledger.resume(listOf(src)); if (src == STEPS_SRC) store.putText(NO_STEPS, null) }
     /** Nothing the person made is about a signal that is off. */
     private fun hush(by: (Mine) -> Mine = { it }) = ledger.change { was -> by(was).let { m -> m.forOthers().copy(notHabits = m.notHabits.filterTo(HashSet()) { id -> Signals.SENSITIVE.none { it in id && m.off(it) } }) } }
     /** After something was deleted for good: nothing of it is left beside the record either. */
-    private fun scrub() { store.scrub(); File(cache, "out").deleteRecursively() }
+    private fun scrub() { runCatching { store.scrub() }; File(cache, "out").deleteRecursively() }
 
     private fun mine(change: (Mine) -> Mine): JsonElement {
         val was = ledger.change(change); val made = ledger.mine; val of = ledger
@@ -269,7 +268,7 @@ class Core(
         val h = Habit(id, key, label, how, step = a.number("step") ?: old?.step ?: 1.0, daysAWeek = a.number("daysAWeek")?.toInt()?.takeIf { it in 1..7 }, at = old?.at, within = old?.within ?: 60,
             since = old?.since ?: ledger.today().toString())
         mine { m -> m.copy(names = m.names - key, habits = m.habits.filter { it.id != id }.let { l -> val at = m.habits.indexOfFirst { it.id == id }; if (at < 0) l + h else l.toMutableList().apply { add(at, h) } }) }
-        if (ledger.chosen != null) ledger.select(key, true)
+        ledger.chosen?.let { ledger.chosen = it + key }
         return changed()
     }
 
@@ -324,9 +323,14 @@ class Core(
 
     /** Steps between two looks at the phone's own counter. Over a midnight they are shared out by time: a reading belongs to one day. */
     private fun steps(a: JsonObject): JsonElement {
-        val from = a.getValue("from").jsonPrimitive.longOrNull ?: throw CannotRead("unknown"); val until = a.getValue("until").jsonPrimitive.longOrNull ?: throw CannotRead("unknown")
-        val n = a.number("n") ?: 0.0
+        var from = a.getValue("from").jsonPrimitive.longOrNull ?: throw CannotRead("unknown"); val until = a.getValue("until").jsonPrimitive.longOrNull ?: throw CannotRead("unknown")
+        var n = a.number("n") ?: 0.0
         if (until <= from || until > now() + 60_000 || n < 0 || n > (until - from) / 1000.0 * 5) throw CannotRead("unlikely")
+        // The window can close before it hears that a stretch was kept, and tells the same steps again with the next ones.
+        val boot = a.maybe("boot").orEmpty(); val total = a.number("total")?.toLong() ?: 0
+        own.text(TOLD)?.split(' ')?.takeIf { boot != "" && it.size == 3 && kotlin.math.abs(it[0].toLong() - boot.toLong()) < 120_000 && total >= it[1].toLong() && total - n < it[1].toLong() }?.let { (_, had, end) ->
+            n = (total - had.toLong()).toDouble(); if (n == 0.0) return DONE; if (end.toLong() in from until until) from = end.toLong()
+        }
         if (own.text(NO_STEPS) != null || STEPS_SRC in own.takenOut()) return DONE // the person does not want them
         val ledger = if (sample == null) ledger else Ledger(own, "ebbflow-touch $version", zone, clock)
         val z = zone(); var t = from
@@ -334,7 +338,7 @@ class Core(
             val end = minOf(until, dayAt(t, z).plusDays(1).atMs(0, 0, z))
             add(Observation.of("steps", t, n * (end - t) / (until - from), "count", Resolution.SAMPLE, STEPS_SRC, z.id, untilMs = end, algo = "step-counter/1", app = "ubuntu-touch", deviceKind = DeviceKind.PHONE)); t = end
         } }
-        ledger.add(rows)
+        own.together { ledger.add(rows); if (boot != "") own.putText(TOLD, "$boot $total $until") }
         ledger.settleChanged() // now: no page may ask for it before the window closes
         if (sample != null) return DONE
         return changed()
@@ -343,13 +347,6 @@ class Core(
     // Files.
 
     private fun look(file: File): JsonElement = buildJsonObject { put("kind", Files.recognise(file).name.lowercase()) }
-
-    private fun letGo(file: File) { val f = file.canonicalFile; val top = incoming.canonicalFile; if (f != top && f.startsWith(top)) { f.delete(); f.parentFile.takeIf { it != top }?.delete() } }
-
-    private fun bring(file: File, pass: String?): JsonElement {
-        val said = try { read(file, pass) } catch (e: Exception) { if (codeOf(e) !in setOf("locked", "pass", "sample")) letGo(file); throw e }
-        letGo(file); return said
-    }
 
     private fun read(file: File, pass: String?): JsonElement {
         if (sample != null) throw CannotRead("sample")
@@ -386,13 +383,15 @@ class Core(
     /** Reads an export or an opened backup through once, and then keeps it. A sensitive signal that is off here stays out: which ones did. */
     private fun restore(open: () -> InputStream): Pair<Set<String>, RepoImport.Summary> {
         open().use { RepoImport().read(it) }
+        val shown = if (ledger.chosen == null) view().analysis.selected else emptySet() // what shows here goes on showing
         val held = Signals.SENSITIVE.filter { own.held(it) > 0 }.toSet()
         return own.together {
             val sum = open().use { ledger.restore(it.asByteSource(), own.takenOut().keys + listOfNotNull(own.text(NO_STEPS)?.let { STEPS_SRC })) }
             // On this phone off is not kept either, also when the person wrote it down somewhere else.
             val mine = Signals.SENSITIVE.filter { it !in held && ledger.mine.off(it) && own.held(it) > 0 }
-            own.drop(mine); hush(); (sum.leftOut.keys + mine).toSortedSet() to sum
-        }.also { own.scrub(); ledger = Ledger(own, "ebbflow-touch $version", zone, clock) }
+            own.drop(mine); hush(); ledger.chosen?.let { ledger.chosen = it + shown }
+            (sum.leftOut.keys + mine).toSortedSet() to sum
+        }.also { scrub(); ledger = Ledger(own, "ebbflow-touch $version", zone, clock) }
     }
 
     /** The whole record as one file for the window to hand on: locked with [pass], or open. */
@@ -402,7 +401,7 @@ class Core(
         val folder = File(cache, "out").apply { deleteRecursively(); mkdirs() }
         val file = File(folder, "ebbflow-${ledger.today()}.repo.zip" + if (pass != null) ".age" else "")
         val out = file.outputStream().buffered().let { if (pass == null) it else Age.encrypt(it, pass.toCharArray()) }
-        ZipSink(out).use { ledger.export(it, locked = pass != null) }
+        view(); ZipSink(out).use { ledger.export(it, locked = pass != null) }
         // A backup that was never opened is a hope. Open it the way a restore would.
         val sum = file.inputStream().buffered().let { if (pass == null) it else Age.decrypt(it, pass.toCharArray()) }.use { RepoImport().read(it) }
         return buildJsonObject { put("file", file.path); put("readings", sum.readings); put("bytes", file.length()) }
@@ -412,7 +411,7 @@ class Core(
 
     companion object {
         private const val SAMPLE = "touch.sample"; private const val BACKED = "touch.backed"; private const val OPENED = "touch.opened"; private const val MADE = "touch.made"
-        private const val SEEN = "touch.seen"; internal const val NO_STEPS = "touch.steps.out"
+        private const val TOLD = "touch.steps.told"; private const val SEEN = "touch.seen"; internal const val NO_STEPS = "touch.steps.out"
         private const val DAY_MS = 86_400_000L
         const val STEPS_SRC = "import:phone-steps"
         const val MIN_PASS = 12

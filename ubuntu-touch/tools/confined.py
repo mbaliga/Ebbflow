@@ -36,7 +36,7 @@ inside = ["aa-exec", "-p", profile, "--"]
 
 core = subprocess.Popen(inside + [str(app / "core/jre/bin/java"), "-XX:+UseSerialGC", "-Xlog:disable", "-Xlog:all=error:stderr", f"-XX:SharedArchiveFile={app}/core/classes.jsa",
                                   f"-Djava.io.tmpdir={cache}/ebbflow/java", f"-Dorg.sqlite.lib.path={app}/core/native", "-Dorg.sqlite.lib.name=libsqlitejdbc.so", "-cp", f"{app}/core/jars/ebbflow-touch.jar",
-                                  "ai.ebbflow.touch.MainKt", str(data / "ebbflow"), str(cache / "ebbflow/core"), str(cache / "HubIncoming")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                                  "ai.ebbflow.touch.MainKt", str(data / "ebbflow"), str(cache / "ebbflow/core")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 asked = 0
 def ask(op, **args):
     global asked; asked += 1; began = time.time()
@@ -48,7 +48,6 @@ def ask(op, **args):
 assert "ok" in ask("hello")
 assert "no" in ask("look", file=str(secret)), "a file nobody handed over could be read"
 assert "ok" in ask("bring", file=str(handed / "table.csv"))
-assert not (handed / "table.csv").exists(), "a file that was read was not let go"
 for op in ("day", "weeks", "year", "graph", "sources", "habits"): assert "ok" in ask(op), op
 assert "ok" in ask("habit", label="Evening walk", how="done", step=1)
 assert "ok" in ask("export")  # each new file replaces the one before it
