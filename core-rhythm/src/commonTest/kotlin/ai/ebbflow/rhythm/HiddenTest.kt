@@ -129,6 +129,23 @@ class HiddenTest {
         val was = p.l.mine; val days = p.l.analyse().days.days("caffeine.mg"); for (f in listOf(first, mid, zip(p.l, true), zip(p.l, false))) { p.l.restore(BytesIn(f)); assertEquals(was, p.l.mine); assertEquals(days, p.l.analyse().days.days("caffeine.mg")) }
     }
 
+    /** Coffee is written down when there is one, every third day, and something else on another phone. The days between are days without. */
+    @Test fun whoWritesNowAndThenWasThereAllAlong() {
+        val key = "caffeine.mg"; val coffee = Habit("c", key, "Coffee", HabitHow.AMOUNT, since = "${today.minusDays(40)}"); val water = coffee.copy(id = "w", key = "water.ml")
+        fun now(d: Int) = if (d % 3 == 0) listOf(of(key, d, 9, 80.0)) else emptyList()
+        fun days(p: Phone) = p.l.analyse().days.days(key)
+        for (same in listOf(false, true)) {
+            val a = Phone(40); a.l.change { it.adding(coffee) }; a.live(0, ::now); val b = Phone(40); b.l.change { it.adding(if (same) coffee else water) }
+            b.live(0) { d -> if (same) (if (d % 4 == 1) listOf(of(key, d, 12, 80.0)) else emptyList()) else listOf(of("water.ml", d, 8, 250.0)) }
+            val was = days(a); assertTrue(was.count { it.value == 0.0 } > 20); a.l.restore(BytesIn(zip(b.l, true)))
+            assertEquals(was.filter { (d, v) -> v == 0.0 && (!same || (days(b)[d] ?: 0.0) == 0.0) }.keys, days(a).filterValues { it == 0.0 }.keys, "$same")
+        }
+        // The old phone has mood each day, and it is off on the new one: the person was there all the same.
+        val o = Phone(40); o.l.change { it.copy(open = setOf("mood")).adding(coffee) }; o.live(0) { d -> listOf(of("mood", d, 20, 3.0)) + if (d % 10 == 0) listOf(of(key, d, 9, 80.0)) else emptyList() }
+        val n = Phone(30); n.l.change { it.adding(water) }; n.live(0) { d -> if (d % 3 == 0) listOf(of("water.ml", d, 8, 250.0)) else emptyList() }; n.l.restore(BytesIn(zip(o.l, true))); n.l.change { it.copy(open = setOf("mood")) }
+        assertEquals(days(o).filterValues { it == 0.0 }.keys, days(n).filterValues { it == 0.0 }.keys)
+    }
+
     @Test fun aFullPhoneStillOpens() {
         val p = Phone(40).live(0, ::plain); p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null); val steps = p.l.analyse().days.days("steps")
         p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null)
