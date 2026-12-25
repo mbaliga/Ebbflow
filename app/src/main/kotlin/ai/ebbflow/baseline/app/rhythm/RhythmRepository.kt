@@ -217,7 +217,7 @@ class RhythmRepository private constructor(private val context: Context) {
         l.blind("exercise.minutes", HealthConnectSource.Kind.EXERCISE.permission !in grants && grants.isNotEmpty())
         for (kind in HealthConnectSource.Kind.entries) if (kind.permission in grants) runCatching {
             // A sensitive signal that is off is not asked for, whatever Android would allow. On again, it is read from where it stopped.
-            if (kind.sensitive?.let { it !in open } == true) { prefs.edit().remove(K_HC_MARK + kind.name).apply(); return@runCatching }
+            if (kind.sensitive?.let { it !in open } == true) { if (prefs.contains(K_HC_MARK + kind.name)) unmark(prefs, kind); return@runCatching }
             val mark = prefs.getString(K_HC_MARK + kind.name, null)
             if (mark != null && !prefs.contains(K_HC_DONE + kind.name)) prefs.getLong(K_HC_WHOLE, 0L).takeIf { it > 0 }?.let { prefs.edit().putLong(K_HC_DONE + kind.name, localDay(it, zone).toEpochDay()).apply() }
             val next: String; val from: LocalDate
@@ -322,6 +322,8 @@ class RhythmRepository private constructor(private val context: Context) {
         return true
     }
 
+    /** Health Connect is not listened to from here on. What is deleted meanwhile is looked for afterwards ([sweep]). */
+    private fun unmark(p: android.content.SharedPreferences, kind: HealthConnectSource.Kind) = p.edit().remove(K_HC_MARK + kind.name).apply { if (p.contains(K_HC_FIRST + kind.name)) putBoolean(K_HC_GONE + kind.name, true) }.apply()
     private fun dayOfRow(o: Observation) = Series.localDate(o)
     private fun hour(ms: Long): Long { val d = localDay(ms, zone); val s = d.startMs(zone); return s + (ms - s) / HOUR_MS * HOUR_MS }
 
@@ -329,7 +331,7 @@ class RhythmRepository private constructor(private val context: Context) {
     private fun syncUsage(l: Ledger, now: Long): Long? {
         // Never back: on a flight west the clock's hours can start later than the last one that was read.
         val hourNow = maxOf(hour(now), prefs.getLong(K_USAGE, 0L)); val today = l.today()
-        // A new kind of reading is taken from the days Android still holds. Readings already here are left as they are.
+        // A new kind of reading is taken from the days Android still holds. Readings already here are replaced.
         val again = prefs.getInt(K_USAGE_READS, 0) < USAGE_READS
         val last = prefs.getLong(K_USAGE, 0L)
         val kept = localDay(hourNow - USAGE_DAYS * DAY_MS, zone).startMs(zone)
@@ -345,7 +347,8 @@ class RhythmRepository private constructor(private val context: Context) {
         }
         val recent = usage.read(Instant.ofEpochMilli(since), Instant.ofEpochMilli(hourNow))
         if (!recent.read) return null
-        l.add(recent.observations, recent.labels)
+        // Hours that were counted another way before are put right as far back as Android still knows.
+        if (again) l.addNewest(recent.observations, recent.labels) else l.add(recent.observations, recent.labels)
         val first = localDay(since, zone)
         l.cover(UsageSource.SRC, first, today.minusDays(1))
         // An evening is over at four the next morning. A look at the phone before that must not cost the night: it is taken up again.
@@ -487,7 +490,7 @@ class RhythmRepository private constructor(private val context: Context) {
     /** Stops reading one source and hides everything it wrote, until [reconnect]. */
     suspend fun withdraw(id: String): Int = work { _ ->
         realPrefs.edit().putStringSet(K_OFF, off() + id).apply()
-        if (id == SourceIds.HEALTH) realPrefs.edit().apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_MARK + it.name) } }.apply()
+        if (id == SourceIds.HEALTH) HealthConnectSource.Kind.entries.forEach { unmark(realPrefs, it) }
         if (id == SourceIds.PHONE) PhoneWatcher.stop(context)
         real.withdraw(SourceIds.srcs(id))
     }
@@ -515,11 +518,14 @@ class RhythmRepository private constructor(private val context: Context) {
     /** Brings an export or a backup into the record. The same file can be restored twice; choices made on this phone win. */
     suspend fun restore(open: () -> InputStream, passphrase: CharArray?): RepoImport.Summary = work { l ->
         check(!sampleMode) { "Leave samples first" }
-        val summary = plain(open(), passphrase).use { l.restore(it.asByteSource(), off().flatMapTo(HashSet(), SourceIds::srcs)) }
+        // Before, not after: a restore that is cut off must not open on Welcome with a record behind it.
+        val fresh = !started(); prefs.edit().putBoolean(K_STARTED, true).commit()
+        val summary = runCatching { plain(open(), passphrase).use { l.restore(it.asByteSource(), off().flatMapTo(HashSet(), SourceIds::srcs)) } }.getOrElse { if (fresh) prefs.edit().remove(K_STARTED).apply(); throw it }
         // A beta record names the app and not the device. Reading the last month again replaces those rows.
         // What was stopped stays stopped, and can be read again under Sources like any other.
         val halted = summary.stopped.map { SourceIds.idOf(it) ?: "src:$it" }
-        prefs.edit().apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_MARK + it.name) } }.putBoolean(K_STARTED, true).putStringSet(K_OFF, off() + halted).apply()
+        HealthConnectSource.Kind.entries.forEach { unmark(prefs, it) }
+        prefs.edit().putStringSet(K_OFF, off() + halted).apply()
         l.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC)
         summary
     }
@@ -582,7 +588,7 @@ class RhythmRepository private constructor(private val context: Context) {
         /** Android keeps detailed usage events for about a week. */
         private const val USAGE_DAYS = 6L
         /** Goes up when a new kind of reading is taken from Android's log. */
-        private const val USAGE_READS = 2
+        private const val USAGE_READS = 3
         private const val K_USAGE_READS = "usage.reads"
         private const val K_LOOKS = "looks.lastHour"
         private const val K_WATCH = "phone.watch"
