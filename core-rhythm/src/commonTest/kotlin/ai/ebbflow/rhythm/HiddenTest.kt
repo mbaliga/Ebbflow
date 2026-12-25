@@ -99,6 +99,18 @@ class HiddenTest {
         e.l.change { it.copy(open = emptySet()) }; e.l.change { it.copy(open = on) }; e.live(0, ::water); assertEquals(all, zeros(e))
     }
 
+    @Test fun aPhoneThatLayIdleWasNotAsked() {
+        val key = "caffeine.mg"; fun water(d: Int) = listOf(of("water.ml", d, 8, 250.0))
+        fun zeros(p: Phone) = p.l.analyse().days.days(key).filterValues { it == 0.0 }.keys.map { (today.toEpochDay() - it.toEpochDay()).toInt() }
+        fun coffee(from: Int) = Habit("c", key, "Coffee", HabitHow.AMOUNT, since = "${today.minusDays(from)}")
+        // Its nightly backup went on while another phone was used.
+        val old = Phone(40); old.l.change { it.adding(coffee(40)) }; old.live(10) { d -> water(d) + if (d % 3 == 0) listOf(of(key, d, 9, 80.0)) else emptyList() }; val told = zeros(old); assertTrue(told.size > 15); old.day = 0
+        val new = Phone(10); new.l.change { it.adding(Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "${today.minusDays(10)}")) }; new.live(0, ::water); new.l.restore(BytesIn(zip(old.l, true)))
+        assertEquals(told.filter { it > 10 }.toSet(), zeros(new).filter { it != 10 }.toSet())
+        // And the old one in use again.
+        old.l.restore(BytesIn(zip(new.l, true))); assertEquals(told.filter { it > 10 }.toSet(), zeros(old).filter { it != 10 }.toSet())
+    }
+
     @Test fun aFullPhoneStillOpens() {
         val p = Phone(40).live(0, ::plain); p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null); val steps = p.l.analyse().days.days("steps")
         p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null)

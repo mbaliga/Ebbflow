@@ -83,7 +83,7 @@ data class Mine(
                 val same = old.habits.filter { o -> o.id == h.id || (o.active && h.active && o.key == h.key) }
                 // What the backup says about the stretch that goes on here is known here already.
                 val on = h.active && !off(h.key)
-                h.copy(earlier = Habit.tidy(h.earlier + same.flatMap { old.kept(it, today, made, last) }.filterNot { on && it.substringBefore('/') >= h.since }))
+                h.copy(cut = h.cut + same.flatMap { old.kept(it, today, made, last).cut }, earlier = Habit.tidy(h.earlier + same.flatMap { old.kept(it, today, made, last).earlier }.filterNot { on && it.substringBefore('/') >= h.since }))
             } + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) }.map { old.moved(it, off(it.key), today, made, last) },
             notHabits = notHabits + old.notHabits,
             tests = tests + old.tests.filter { o -> tests.none { it.id == o.id } },
@@ -100,16 +100,17 @@ data class Mine(
     fun moved(today: LocalDate, made: LocalDate, last: (String) -> LocalDate?): Mine = copy(habits = habits.map { moved(it, off(it.key), today, made, last) }, readers = emptySet())
 
     /** The stretches in which [h] was kept, as far as a file of these choices knows. */
-    private fun kept(h: Habit, today: LocalDate, made: LocalDate, last: (String) -> LocalDate?): List<String> = when {
-        h.how == HabitHow.AUTOMATIC -> h.stretches("$today")
-        h.active && off(h.key) -> if (h.rested != null) Habit.tidy(h.earlier) else h.stretches(last(h.key)?.toString() ?: h.since)
-        else -> h.stretches("$made")
+    private fun kept(h: Habit, today: LocalDate, made: LocalDate, last: (String) -> LocalDate?): Habit = when {
+        h.how == HabitHow.AUTOMATIC -> h.closed("$today")
+        h.active && off(h.key) -> if (h.rested != null) h else h.closed(last(h.key)?.toString() ?: h.since, cut = true)
+        else -> h.closed("$made", cut = h.active)
     }
 
     /** The days between the backup and now are days nobody knows about, and so are those a signal was off. It is kept again from today. */
     private fun moved(h: Habit, off: Boolean, today: LocalDate, made: LocalDate, last: (String) -> LocalDate?): Habit = when {
         !h.active || h.how == HabitHow.AUTOMATIC || (!off && !off(h.key) && made >= today) -> h
-        else -> h.copy(earlier = kept(h, today, made, last), since = if (off && off(h.key)) h.since else "$today")
+        off && off(h.key) -> kept(h, today, made, last)
+        else -> kept(h, today, made, last).let { it.copy(since = "$today", cut = it.cut + "$today") }
     }
 
     /** The kinds of day in force on [day], the person's order. */
@@ -171,6 +172,8 @@ data class Habit(
     val within: Int = 60,
     /** The stretches it was kept before it was ended and taken up again, each as `from/until`. A day in one of them without it is still a day without it. */
     val earlier: List<String> = emptyList(),
+    /** Days among its stretches' ends that say nothing about whether anyone was there: of a backup, of its restore, or the last day something was known. */
+    val cut: Set<String> = emptySet(),
     /** Remind at [at] on days it has not happened. */
     val remind: Boolean = false,
     /** Set for a habit Ebbflow found and the person kept. */
@@ -183,8 +186,8 @@ data class Habit(
     internal val rested: String? get() = earlier.filter { it.startsWith("$since/") }.map { it.substringAfter('/') }.filter { it > since }.maxOrNull()
     /** The first day it was ever kept. */
     internal val first: String get() = (earlier.map { it.substringBefore('/') } + since).min()
-    /** All its stretches, one that goes on up to [until]. */
-    internal fun stretches(until: String): List<String> = tidy(earlier + "$since/${ended ?: until}")
+    /** With all its stretches in [earlier], one that goes on up to [until]. */
+    internal fun closed(until: String, cut: Boolean = false): Habit = copy(earlier = tidy(earlier + "$since/${ended ?: until}"), cut = if (cut) this.cut + until else this.cut)
     /** It was kept that day, now or in an earlier stretch. */
     fun keptOn(day: LocalDate): Boolean = day.toString().let { d -> (d >= since && (ended == null || d < ended)) || earlier.any { e -> d >= e.substringBefore('/') && d < e.substringAfter('/') } }
 
