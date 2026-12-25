@@ -56,7 +56,7 @@ fun GraphRoom(s: Scene, act: Acts, start: String? = null) {
             val n = picked?.let(graph::node)
             if (n != null) Joined(n, graph, frame, s, act, view)
             else if (view == 0) {
-                val links = remember(a) { a.linkViews.filter { it.explainedBy == null && it.say == null } }
+                val links = remember(a) { a.linkViews.filter { it.explainedBy == null && !it.aside } }
                 if (links.isNotEmpty() && month < 0) { Part("Links", tip = "Two things that move together. Open one to see how sure, or test it."); links.take(8).forEach { LinkLine(it, act) } }
                 val out = remember(a) { a.linkViews.filter { it.explainedBy != null } }
                 if (out.isNotEmpty() && month < 0) { Part("Explained away"); out.take(4).forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, hint = l.explainedBy, go = false) } }

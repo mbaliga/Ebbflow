@@ -22,6 +22,17 @@ rm -f journey/screens.tar
 adb logcat -d -b crash > journey/crash.txt || true
 adb logcat -d '*:W' | tail -n 4000 > journey/logcat-warnings.txt || true
 
+# Back up, uninstall, install, restore: what a person does for every new test build. Nothing may be missing afterwards.
+move() {
+  local run="adb shell am instrument -w -r -e class ai.ebbflow.baseline.app.MoveTest" to="$APP_ID.test/androidx.test.runner.AndroidJUnitRunner"
+  $run#pack "$to" | tee journey/move-pack.txt; grep -qE "^OK \([0-9]+ test" journey/move-pack.txt || return 1
+  mkdir -p moved; for f in backup.age open.zip told.txt; do adb exec-out run-as "$APP_ID" cat "files/move/$f" > "moved/$f"; [ -s "moved/$f" ] || return 1; done
+  adb uninstall "$APP_ID"; adb install "$APP" || return 1; adb shell run-as "$APP_ID" mkdir -p files/move
+  for f in backup.age open.zip told.txt; do adb push "moved/$f" "/data/local/tmp/$f"; adb shell chmod 644 "/data/local/tmp/$f"; adb shell run-as "$APP_ID" cp "/data/local/tmp/$f" "files/move/$f" || return 1; done
+  $run#unpack "$to" | tee journey/move-unpack.txt; grep -qE "^OK \([0-9]+ test" journey/move-unpack.txt
+}
+if move; then echo "move: everything came back" | tee journey/move.txt; MOVE=0; else echo "move: FAILED" | tee journey/move.txt; MOVE=1; fi
+
 # The minified release build has to open and draw too: what R8 removes only shows when it runs. It is signed with a
 # throwaway key here; the real key never comes near this job.
 release() {
@@ -48,4 +59,4 @@ release() {
 n=0; if release > journey/release.txt 2>&1; then echo "release: opens and draws every room" | tee -a journey/release.txt; RELEASE=0; else echo "release: FAILED"; tail -20 journey/release.txt; RELEASE=1; fi
 
 ls -la journey journey/screens 2>/dev/null || true
-[ "$RELEASE" = 0 ] && grep -qE "^OK \([0-9]+ tests\)" journey/instrument.txt
+[ "$RELEASE" = 0 ] && [ "$MOVE" = 0 ] && grep -qE "^OK \([0-9]+ tests\)" journey/instrument.txt

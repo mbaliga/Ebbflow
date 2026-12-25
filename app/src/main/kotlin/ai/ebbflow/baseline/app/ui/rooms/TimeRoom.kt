@@ -93,7 +93,7 @@ private fun DayView(s: Scene, act: Acts, day: Long?, onDay: (Long?) -> Unit) {
                     val others = l.devices.filter { o -> o.device != p.device && o.spans.any { it.start < p.until && it.end > p.at } }
                     if (others.isNotEmpty() || p.why == Why.YOUR_CHOICE) Row {
                         others.take(2).forEach { o -> Word("Use ${s.nameOf(o.device)}", { act.rules(a.rules.copy(stretches = a.rules.stretches.filterNot { it.from < p.until && it.until > p.at && it.key == told.key } + ai.ebbflow.rhythm.StretchChoice(p.at, p.until, o.device, told.key))); picked = null }) }
-                        if (p.why == Why.YOUR_CHOICE) Word("Put back", { act.rules(a.rules.copy(stretches = a.rules.stretches.filterNot { it.from < p.until && it.until > p.at })); picked = null }, strong = false)
+                        if (p.why == Why.YOUR_CHOICE) Word("Put back", { act.rules(a.rules.copy(stretches = a.rules.stretches.filterNot { it.from < p.until && it.until > p.at && (it.key == told.key || it.key == null) })); picked = null }, strong = false)
                     }
                 }
             }

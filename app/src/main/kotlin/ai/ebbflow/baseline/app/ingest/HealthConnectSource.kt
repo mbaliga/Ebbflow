@@ -80,6 +80,8 @@ class HealthConnectSource(private val context: Context) {
         WEIGHT(READ_WEIGHT, WeightRecord::class, { it == Signals.WEIGHT.key }),
         CYCLE(READ_CYCLE, MenstruationFlowRecord::class, { it == Signals.CYCLE.key });
 
+        /** Amounts that a look far back keeps in quarter hours. */
+        val summed: Boolean get() = this == STEPS || this == DISTANCE || this == ENERGY
         /** The sensitive signal it becomes: read only while the person has switched that signal on. */
         val sensitive: String? get() = SENSITIVE.entries.firstOrNull { it.value == permission }?.key
     }
@@ -182,9 +184,10 @@ class HealthConnectSource(private val context: Context) {
             Kind.CAFFEINE -> pages(NutritionRecord::class, range).mapNotNull { r -> r.caffeine?.inMilligrams?.takeIf { it > 0 }?.let { amount(Signals.CAFFEINE.key, r.startTime, r.endTime, r.startZoneOffset, it, "mg", r) } }
             Kind.MINDFUL -> pages(MindfulnessSessionRecord::class, range).map { obs(Signals.MINDFUL.key, it.startTime, it.endTime, it.startZoneOffset, minutes(it.startTime, it.endTime), "min", Resolution.SESSION, it) }
             Kind.WEIGHT -> pages(WeightRecord::class, range).map { obs(Signals.WEIGHT.key, it.time, null, it.zoneOffset, it.weight.inKilograms, "kg", Resolution.SESSION, it) }
-            Kind.CYCLE -> pages(MenstruationFlowRecord::class, range).map { obs(Signals.CYCLE.key, it.time, null, it.zoneOffset, when (it.flow) { MenstruationFlowRecord.FLOW_LIGHT -> 2.0; MenstruationFlowRecord.FLOW_MEDIUM -> 3.0; MenstruationFlowRecord.FLOW_HEAVY -> 4.0; else -> 1.0 }, "of 4", Resolution.SESSION, it) }
+            // Without a strength it says only that there was one: no level is made up for it.
+            Kind.CYCLE -> pages(MenstruationFlowRecord::class, range).filter { it.flow in listOf(MenstruationFlowRecord.FLOW_LIGHT, MenstruationFlowRecord.FLOW_MEDIUM, MenstruationFlowRecord.FLOW_HEAVY) }.map { obs(Signals.CYCLE.key, it.time, null, it.zoneOffset, when (it.flow) { MenstruationFlowRecord.FLOW_LIGHT -> 2.0; MenstruationFlowRecord.FLOW_MEDIUM -> 3.0; else -> 4.0 }, "of 4", Resolution.SESSION, it) }
         }
-        return if (coarse && kind in listOf(Kind.STEPS, Kind.DISTANCE, Kind.ENERGY)) quarters(rows) else rows
+        return if (coarse && kind.summed) quarters(rows) else rows
     }
 
     /** Health Connect's own total for a stretch, which follows the app order set there. Shown beside Ebbflow's number, never used as it. */

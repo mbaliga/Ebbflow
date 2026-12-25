@@ -121,4 +121,32 @@ class KeepTest {
         val rows = PhoneStates.screen(listOf(ScreenEvent(on, ScreenEvent.Type.ON), ScreenEvent(off, ScreenEvent.Type.OFF)), on - 1000, off + 1000, india.id)
         assertEquals(2, rows.size)
     }
+
+    @Test fun aSyncThatWasCutOffIsTakenUpAgain() {
+        val store = MemoryStore(); fun open() = Ledger(store, "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(19, 0, zone)) })
+        val l = open(); l.add(listOf(steps(1, 3000.0))); l.settleChanged(); l.follow(hc, from(2), end, listOf(steps(1, 3000.0), steps(1, 6000.0, 15)))
+        // Closed here, before the day was worked out. The next one opens with nothing new to read.
+        val next = open(); next.follow(hc, from(2), end, listOf(steps(1, 3000.0), steps(1, 6000.0, 15))); next.settleChanged()
+        assertEquals(9000.0, next.analyse().days.days("steps")[today.minusDays(1)])
+    }
+
+    @Test fun aWalkInThisHourIsNotFewSteps() {
+        fun walk(back: Int, hour: Int, minute: Int, n: Double) = Observation.of("steps", today.minusDays(back).atMs(hour, minute, zone), n, "count", Resolution.SAMPLE, hc, zone.id)
+        val l = Ledger(MemoryStore(), "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(8, 50, zone)) })
+        l.add((1..60).flatMap { d -> listOf(walk(d, 8, 5, 4000.0 + d % 7 * 20), walk(d, 7, 0, 100.0 + d % 5), walk(d, 15, 0, 3000.0)) } + walk(0, 8, 5, 4300.0)); l.settleChanged()
+        val v = l.analyse().views; val t = v.today(); assertFalse(t.headline.contains("Few"), t.headline); assertTrue(v.row("steps", today, t.choices[t.chosen].like).off >= 0.0)
+        val still = Ledger(MemoryStore(), "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(12, 10, zone)) }); still.add((1..60).flatMap { d -> listOf(walk(d, 8, 5, 4000.0 + d % 7 * 20)) } + walk(0, 8, 5, 200.0)); still.settleChanged()
+        assertTrue(still.analyse().views.row("steps", today, t.choices[t.chosen].like).off < 0.0)
+    }
+
+    @Test fun theClockThatIsMovedMovesNoFirstLook() {
+        val berlin = TimeZone.of("Europe/Berlin"); val d = LocalDate(2026, 3, 29); val a = d.atMs(7, 0, berlin)
+        val r = Evenings.rows(listOf(Span(a, a + 600_000), Span(d.atMs(23, 0, berlin), d.atMs(23, 30, berlin))), d, berlin)
+        assertEquals(420.0, r.first { it.key == "phone.first" }.value); assertEquals(1410.0, r.first { it.key == "phone.last" }.value)
+    }
+
+    @Test fun aTestOfSomethingThatIsOffIsInNoGraph() {
+        val l = ledger(); l.add((1..40).map(::steps)); l.settleChanged(); l.change { it.copy(tests = listOf(SelfTest("t", "No alcohol", "alcohol.drinks", "steps", 1, today.minusDays(3).toString(), SelfTests.plan(28)))) }
+        assertTrue(LifeGraph.of(l.analyse()).nodes.none { it.id == "test:t" }); l.change { it.copy(open = setOf("alcohol.drinks")) }; assertTrue(LifeGraph.of(l.analyse()).nodes.any { it.id == "test:t" })
+    }
 }

@@ -195,9 +195,9 @@ class RhythmRepository private constructor(private val context: Context) {
         val now = System.currentTimeMillis(); val off = off()
         fun trying(what: String, f: () -> Unit) = runCatching(f).onFailure { Log.w(TAG, "$what skipped: ${it.message}") }
         if (SourceIds.HEALTH !in off) runCatching { syncHealth(l, now, closed) }.onFailure { Log.w(TAG, "Health Connect skipped: ${it.message}") }
-        var themeKnown = false
-        if (SourceIds.USAGE !in off && usage.allowed()) trying("Usage") { themeKnown = syncUsage(l, now) }
-        if (watchesPhone()) trying("Phone state") { syncLooks(l, now, themeKnown) }
+        var themeFrom: Long? = null
+        if (SourceIds.USAGE !in off && usage.allowed()) trying("Usage") { themeFrom = syncUsage(l, now) }
+        if (watchesPhone()) trying("Phone state") { syncLooks(l, now, themeFrom) }
         if (SourceIds.EEG !in off) runCatching {
             val minuteNow = now / EegSource.MINUTE_MS * EegSource.MINUTE_MS
             l.add(eeg.read(prefs.getLong(K_EEG, 0L), minuteNow)); prefs.edit().putLong(K_EEG, minuteNow).apply()
@@ -281,15 +281,18 @@ class RhythmRepository private constructor(private val context: Context) {
         val month = l.today().minusDays(HC_DAYS); val oldest = month.minusDays(HISTORY_DAYS); val until = dayOf(realPrefs.getLong(mark, month.toEpochDay()))
         if (until <= oldest) return false
         val from = maxOf(until.minusDays(30), oldest); val a = from.startMs(zone); val b = until.startMs(zone)
-        l.add(health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b), coarse = true).filter { it.atMs in a until b }); l.settleChanged()
+        // Quarter hours never go beside the readings of a day that was read one by one: the same steps would count twice.
+        val here = if (!kind.summed) emptySet() else l.store.ofSource(HealthConnectSource.SRC, from.toEpochDay(), until.toEpochDay()).filter { kind.owns(it.key) }.mapTo(HashSet(), ::dayOfRow)
+        l.add(health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b), coarse = true).filter { it.atMs in a until b && dayOfRow(it) !in here }); l.settleChanged()
         realPrefs.edit().putLong(mark, from.toEpochDay()).apply()
         return true
     }
 
+    private fun dayOfRow(o: Observation) = Series.localDate(o)
     private fun hour(ms: Long): Long { val d = localDay(ms, zone); val s = d.startMs(zone); return s + (ms - s) / HOUR_MS * HOUR_MS }
 
-    /** Whole clock hours only, so an hour is written once. Returns whether Android's log knew the theme. */
-    private fun syncUsage(l: Ledger, now: Long): Boolean {
+    /** Whole clock hours only, so an hour is written once. Returns from when on Android's log knew the theme. */
+    private fun syncUsage(l: Ledger, now: Long): Long? {
         val hourNow = hour(now); val today = l.today()
         // A new kind of reading is taken from the days Android still holds. Readings already here are left as they are.
         val again = prefs.getInt(K_USAGE_READS, 0) < USAGE_READS
@@ -306,7 +309,7 @@ class RhythmRepository private constructor(private val context: Context) {
             l.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC)
         }
         val recent = usage.read(Instant.ofEpochMilli(since), Instant.ofEpochMilli(hourNow))
-        if (!recent.read) return false
+        if (!recent.read) return null
         l.add(recent.observations, recent.labels)
         val first = localDay(since, zone)
         l.cover(UsageSource.SRC, first, today.minusDays(1))
@@ -323,18 +326,20 @@ class RhythmRepository private constructor(private val context: Context) {
         // Only a day whose evening was looked at can be a day without late use.
         told?.let { l.cover(PhoneStates.SRC, evening, it); prefs.edit().putLong(K_EVENING, it.toEpochDay()).apply() }
         prefs.edit().putLong(K_USAGE, hourNow).putInt(K_USAGE_READS, USAGE_READS).apply()
-        return recent.themeKnown
+        return recent.themeFrom
     }
 
-    private fun syncLooks(l: Ledger, now: Long, themeKnown: Boolean) {
+    private fun syncLooks(l: Ledger, now: Long, themeFrom: Long?) {
         PhoneWatcher.start(context); PhoneWatcher.note(context)
         val hourNow = hour(now); val from = prefs.getLong(K_LOOKS, hourNow - 7 * DAY_MS)
         if (from >= hourNow) return
         val dao = db.rhythmDao()
         val looks = dao.looks(from - 3 * HOUR_MS).map { StateLook(it.atMs, StateLook.Sound.valueOf(it.sound), it.dnd, it.dark, it.seen) }
-        l.add(PhoneStates.looks(looks, from, hourNow, zone.id).filterNot { themeKnown && it.key == Signals.PHONE_DARK.key })
+        // The log's own word on the theme starts at its first change. Before that, the looks are all there is.
+        val (dark, rest) = PhoneStates.looks(looks, from, hourNow, zone.id).partition { it.key == Signals.PHONE_DARK.key }
+        l.add(rest + if (themeFrom == null) dark else PhoneStates.looks(looks, from, maxOf(from, minOf(hourNow, themeFrom)), zone.id).filter { it.key == Signals.PHONE_DARK.key })
         // Half a day of looks is enough to call a state that never showed up a zero.
-        looks.groupingBy { localDay(it.atMs, zone) }.eachCount().filter { it.value >= 24 && it.key < l.today() }.keys.forEach { l.cover(PhoneStates.SRC_LOOKS, it, it) }
+        dao.looks(localDay(from, zone).minusDays(1).startMs(zone)).groupingBy { localDay(it.atMs, zone) }.eachCount().filter { it.value >= 24 && it.key < l.today() }.keys.forEach { l.cover(PhoneStates.SRC_LOOKS, it, it) }
         dao.dropLooks(hourNow - 14 * DAY_MS)
         prefs.edit().putLong(K_LOOKS, hourNow).apply()
     }
@@ -415,7 +420,7 @@ class RhythmRepository private constructor(private val context: Context) {
         val a = _state.value.a?.takeIf { !sampleMode } ?: real.analyse()
         when (what) {
             Shared.NORMAL -> a.snapshot?.baseline?.toJson()
-            Shared.LINKS -> JSON.encodeToString(kotlinx.serialization.builtins.ListSerializer(ai.ebbflow.rhythm.LinkView.serializer()), a.linkViews.filter { it.explainedBy == null && it.say == null && !it.a.startsWith("app.") && !it.b.startsWith("app.") })
+            Shared.LINKS -> JSON.encodeToString(kotlinx.serialization.builtins.ListSerializer(ai.ebbflow.rhythm.LinkView.serializer()), a.linkViews.filter { it.explainedBy == null && !it.aside && !it.a.startsWith("app.") && !it.b.startsWith("app.") })
             else -> null
         }
     }

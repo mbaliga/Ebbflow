@@ -57,7 +57,7 @@ class OffTest {
         old.add((1..5).map(::weight)); old.log(mood, today, 3.0); old.log(reading, today); val file = zip(old, locked = true)
         val here = ledger(); val walk = Habit("w", "habit.w", "Walk", HabitHow.DONE, since = "2026-12-20"); here.change { it.copy(habits = listOf(walk), names = mapOf("steps" to "Steps today")) }
         repeat(2) {
-            val s = here.restore(BytesIn(file)); assertEquals(mapOf("weight.kg" to 5), s.leftOut)
+            val s = here.restore(BytesIn(file)); assertEquals(mapOf("weight.kg" to 5, "mood" to 1), s.leftOut)
             val m = here.mine; assertEquals(listOf("w", "m", "r"), m.habits.map { it.id }); assertEquals(1, m.marks.size); assertEquals(1, m.tests.size); assertEquals("Steps today", m.names["steps"])
             assertTrue(m.open.isEmpty()); assertTrue(m.readers.isEmpty())
         }

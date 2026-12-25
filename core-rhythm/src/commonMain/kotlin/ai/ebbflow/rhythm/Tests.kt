@@ -145,13 +145,18 @@ object SelfTests {
 
     /** Said about a tablet, these make it a medicine and not a screen. */
     private val TAKEN = Regex(" (tablets|(take|taking|skip|skipping|stop|miss|half|halve|double|extra|another|one|two|my) (a |the |my |morning |evening |daily |water |heart |pain |sleeping )*tablet)")
-    private val REFUSED = listOf("medic", "pill", "dose", "drug", "insulin", "inhaler", "antidepress", "treatment", "therapy", "prescri", "supplement", "melatonin",
-        "fast", "skip breakfast", "skip lunch", "skip dinner", "skip meal", "no food", "not eat", "no eating", "eat less", "starv", "calorie", "purge", "no water",
-        "no sleep", "less sleep", "sleep less", "stay awake", "stay up", "all-nighter", "all nighter", "ill", "sick", "smoke", "drink alcohol", "get drunk")
+    private val REFUSED = Regex(" (medic|pills? |doses? |drugs? |insulin|inhaler|antidepress|treatment|therapy|prescri|supplement|melatonin|" +
+        "skip breakfast|skip lunch|skip dinner|skip meal|no food|not eat|no eating|eat less|starv|calorie|purg|no water|" +
+        "no sleep|less sleep|sleep less|stay awake|stay up|all-nighter|all nighter|ill |sick |smoke|drink alcohol|get drunk)")
+    /** Going without food, and not going at a good pace. */
+    private val FASTING = Regex("(?<! walk| walking| run| running| cycle| bike| ride| swim| row| go| very| too| type| work) (fast|fasting|fasts) (?!walk|run|jog|cycl|ride|pace|swim|row|music|interval|typing)")
 
     /** Medicine, treatment, illness, going without food, water or sleep: never offered, and not taken when typed. */
-    fun refuses(change: String): Boolean { val t = " " + change.lowercase().replace(Regex("\\s+"), " ").replace("fast food", "takeaway").replace("fast-food", "takeaway") + " "; return TAKEN.containsMatchIn(t) || !t.trim().startsWith("no smok") && !t.trim().startsWith("no cigar") &&
-        REFUSED.any { w -> t.contains(" $w") && !(w == "ill" && !t.contains(" ill ")) && !(w == "fast" && (t.contains("breakfast") || t.contains("faster"))) } }
+    fun refuses(change: String): Boolean {
+        val t = " " + change.lowercase().replace(Regex("[^\\p{L}\\p{N}'-]+"), " ").trim().replace("fast food", "takeaway").replace("fast-food", "takeaway") + " "
+        if (t.startsWith(" no smok") || t.startsWith(" no cigar")) return false
+        return TAKEN.containsMatchIn(t) || REFUSED.containsMatchIn(t) || FASTING.containsMatchIn(t)
+    }
 }
 
 /** The screen of a test. */

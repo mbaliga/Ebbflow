@@ -40,8 +40,8 @@ fun SettingsPage(s: Scene, act: Acts) = Page("Settings", act::back) {
     Line("Sources", { act.go(Place.Sources) }, value = s.sources.count { it.state == SourceRow.State.ON }.takeIf { it > 0 }?.let { "$it on" })
     Line("Measures", { act.go(Place.Signals) }, value = a?.let { "${it.selected.size}" })
     Line("Sensitive", { act.go(Place.Sensitive) }, value = a?.mine?.open?.size?.takeIf { it > 0 }?.let { "$it on" } ?: "Off")
-    Line("Backup", { act.go(Place.Backup) }, value = if (s.backup.on) s.backup.last ?: "On" else "Off")
-    if (s.readers.isNotEmpty()) Line("Sharing", { act.go(Place.Sharing) }, value = a?.mine?.readers?.size?.takeIf { it > 0 }?.let { "$it on" } ?: "Off")
+    Line("Backup", { act.go(Place.Backup) }, value = if (s.backup.on && s.backup.problem != null) "Not written" else if (s.backup.on) s.backup.last ?: "On" else "Off")
+    if (s.readers.isNotEmpty() && !s.sample) Line("Sharing", { act.go(Place.Sharing) }, value = a?.mine?.readers?.size?.takeIf { it > 0 }?.let { "$it on" } ?: "Off")
     if (a != null) {
         val m = a.mine
         Switch(m.checkin.on, "Evening check-in", { on -> act.change(null) { it.copy(checkin = it.checkin.copy(on = on)) }; if (on) act.remind() })

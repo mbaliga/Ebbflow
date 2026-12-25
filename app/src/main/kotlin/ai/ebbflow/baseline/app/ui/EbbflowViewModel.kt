@@ -1,5 +1,6 @@
 package ai.ebbflow.baseline.app.ui
 
+import ai.ebbflow.baseline.app.ingest.FeedSource
 import ai.ebbflow.baseline.app.ingest.HealthConnectSource
 import ai.ebbflow.baseline.app.rhythm.Backup
 import ai.ebbflow.baseline.app.rhythm.Reminders
@@ -83,7 +84,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         val d = now(day); val was = if (Habits.single(h)) repo.logged(h, d) else emptyList(); val o = repo.log(h, d, value)
         if (h.how == HabitHow.AMOUNT) say(Say.size(h.key, o.value)) { repo.takeBack(o); if (was.isNotEmpty()) repo.putBack(was) }
     }
-    fun unlog(h: Habit, day: LocalDate) = run { val gone = repo.unlog(h, now(day)); if (h.how != HabitHow.DONE) say("Cleared") { repo.putBack(gone) } }
+    fun unlog(h: Habit, day: LocalDate) = run { val gone = repo.unlog(h, now(day)); if (gone.isEmpty()) say("Not written by you") else if (h.how != HabitHow.DONE) say("Cleared") { repo.putBack(gone) } }
     /** What the screen calls today is today, also when midnight passed while it was open. */
     private fun now(day: LocalDate): LocalDate = if (day == repo.state.value.a?.today) repo.today() else day
     fun hush(id: String) = run { repo.hush(id) }
@@ -163,6 +164,8 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         add(SourceRow(SourceIds.PHONE, "Phone state", state(SourceIds.PHONE, repo.watchesPhone()), n(SourceIds.PHONE), "Sound, Do Not Disturb, theme".takeIf { n(SourceIds.PHONE) == 0L }))
         if (n(SourceIds.EEG) > 0 || SourceIds.EEG in s.off) add(SourceRow(SourceIds.EEG, "Headset minutes", state(SourceIds.EEG, true), n(SourceIds.EEG)))
         s.off.filter { it.startsWith("src:") }.forEach { add(SourceRow(it, if (it.endsWith("healthkit")) "Apple Health" else it.substringAfterLast(':'), SourceRow.State.STOPPED, hint = "From your backup")) }
+        // An app that is gone from this phone can still have a past here, stopped with it.
+        s.off.filter { id -> id.startsWith("feed:") && s.feeds.none { it.installedPackage?.let(SourceIds::feed) == id } }.forEach { id -> val pkg = id.removePrefix("feed:"); add(SourceRow(id, FeedSource.PRODUCERS.firstOrNull { pkg in it.packages }?.name ?: pkg.substringAfterLast('.'), SourceRow.State.STOPPED, hint = "Not on this phone")) }
         s.feeds.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L)) }
     }
 
@@ -170,7 +173,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         fun add(id: String, label: String, on: Boolean, hint: String? = null) { if (!on) add(SourceRow(id, label, SourceRow.State.OFF, hint = hint)) }
         val rest = HealthConnectSource.NAMES.filter { it.first !in s.health }
         add(REST, rest.take(3).joinToString(", ") { it.second } + if (rest.size > 3) " and ${rest.size - 3} more" else "", rest.isEmpty(), "Not allowed yet")
-        add(MORE, "Water, breathing, oxygen", s.health.any { it in HealthConnectSource.MORE }, "And floors, skin, caffeine, calm")
+        add(MORE, "Water, breathing, oxygen", repo.healthSource.offered().all { it in s.health || it !in HealthConnectSource.MORE }, "And floors, skin, caffeine, calm")
         if (HealthConnectSource.HISTORY in s.extras) add(HISTORY, "Older than a month", HealthConnectSource.HISTORY in s.health, "Up to two years")
         if (HealthConnectSource.IN_BACKGROUND in s.extras) add(CLOSED, "While Ebbflow is closed", HealthConnectSource.IN_BACKGROUND in s.health)
     }
