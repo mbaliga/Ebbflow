@@ -101,6 +101,12 @@ class Ledger(
         store.withdraw(store.ofSource(hourly, d, d).filter { it.isActive && Series.localDate(it) == day }.map { it.id }, now(), Reconcile.BY_SOURCE)
     }
 
+    /** Takes back what [src] said about [key] from [fromMs] on, where another source now says it better. */
+    fun giveWay(src: String, key: String, fromMs: Long) {
+        val until = store.span()?.last ?: return
+        store.withdraw(store.ofSource(src, localDay(fromMs, zone()).toEpochDay() - 1, until).filter { it.isActive && it.key == key && (it.untilMs ?: it.atMs) > fromMs }.map { it.id }, now(), Reconcile.BY_SOURCE)
+    }
+
     // Settling: which device is believed for which stretch.
 
     var rules: SourceRules
@@ -244,7 +250,7 @@ class Ledger(
         val plain = totals.filterNot { m.off(it.key) }.groupBy { it.key }.mapValues { (key, rows) ->
             val rollup = Signals.kindOf(key).rollup
             DayTable.withZeros(key, rows.associate { r -> dayOf(r.day) to when (rollup) { DailyRollup.SUM -> r.sum; DailyRollup.MEAN -> r.mean; DailyRollup.LAST -> r.last } },
-                srcs[key].orEmpty().flatMapTo(HashSet()) { if (it == Mine.ME) own(key) else covered[it].orEmpty() })
+                srcs[key].orEmpty().flatMapTo(HashSet()) { if (it == Mine.ME) own(key) else if (key in Signals.WRITTEN) emptyList() else covered[it].orEmpty() })
         }
         val body = settled.values.flatMap { it.values }
         val today = today()

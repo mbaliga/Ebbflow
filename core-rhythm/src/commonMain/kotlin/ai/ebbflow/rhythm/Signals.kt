@@ -109,11 +109,13 @@ object Signals {
 
     // What a person logs, or another app writes for them.
     val WATER = SignalKind("water.ml", "Water", "ml", Category.PRACTICE, DailyRollup.SUM)
-    val CAFFEINE = SignalKind("caffeine.mg", "Caffeine", "mg", Category.PRACTICE, DailyRollup.SUM)
-    val ALCOHOL = SignalKind("alcohol.drinks", "Alcohol", "drinks", Category.PRACTICE, DailyRollup.SUM)
-    val SMOKING = SignalKind("smoking.count", "Smoking", "count", Category.PRACTICE, DailyRollup.SUM)
-    val MINDFUL = SignalKind("mindful.minutes", "Mindful time", "min", Category.PRACTICE, DailyRollup.SUM)
-    val READING = SignalKind("reading.minutes", "Reading", "min", Category.PRACTICE, DailyRollup.SUM)
+    val CAFFEINE = SignalKind("caffeine.mg", "Caffeine", "mg", Category.PRACTICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val ALCOHOL = SignalKind("alcohol.drinks", "Alcohol", "drinks", Category.PRACTICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val SMOKING = SignalKind("smoking.count", "Smoking", "count", Category.PRACTICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val MINDFUL = SignalKind("mindful.minutes", "Mindful time", "min", Category.PRACTICE, DailyRollup.SUM, absent = Absent.ZERO)
+    val READING = SignalKind("reading.minutes", "Reading", "min", Category.PRACTICE, DailyRollup.SUM, absent = Absent.ZERO)
+    /** Written down by hand: a day without is a day of none only while the person keeps it as a habit. Water is not among them, for nobody goes a day without. */
+    val WRITTEN: Set<String> = setOf(CAFFEINE, ALCOHOL, SMOKING, MINDFUL, READING).mapTo(HashSet()) { it.key }
     /** One to five, as the person puts it. */
     val MOOD = SignalKind("mood", "Mood", "of 5", Category.MIND, DailyRollup.MEAN)
     val ENERGY = SignalKind("energy.felt", "Energy", "of 5", Category.MIND, DailyRollup.MEAN)

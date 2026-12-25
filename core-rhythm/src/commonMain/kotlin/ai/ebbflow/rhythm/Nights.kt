@@ -45,13 +45,15 @@ data class SleepSession(val span: Span, val ref: SourceRef, val zone: String, va
  * Turns sleep sessions into nights.
  *
  * Sessions that overlap are one sleep, however many devices recorded it, and one of them tells it. Time
- * awake is taken out. The longest sleep that ends on a day is that day's night; shorter ones are naps, and
+ * awake is taken out. Up in the night and back to bed within three hours is the same night, the hours up counted as awake. The longest sleep that ends on a day is that day's night; shorter ones are naps, and
  * a lone short daytime sleep is a nap and never a night.
  */
 object Nights {
     private const val MINUTE = 60_000.0
     private val STAGED = setOf(SleepStage.LIGHT, SleepStage.DEEP, SleepStage.REM)
     private const val JOIN_GAP_MS = 60L * 60_000
+    /** Lying awake for up to three hours, or up with a child, and back to bed: still the same night. */
+    private const val AWAKE_MAX_MS = 3L * 3_600_000
     private const val CARRY_ON_MS = 60L * 60_000
     private const val NAP_MAX_MS = 3L * 3_600_000
 
@@ -99,7 +101,7 @@ object Nights {
             if (groups.isEmpty() || s.span.start > end + JOIN_GAP_MS) groups += mutableListOf(s) else groups.last() += s
             end = maxOf(end, s.span.end)
         }
-        return groups.map { g ->
+        val apart = groups.map { g ->
             val ref = pick(g)
             val by = g.groupBy { it.ref }
             val told = by.getValue(ref).toMutableList()
@@ -116,6 +118,20 @@ object Nights {
             }
             toSleep(told).copy(told = told.sortedBy { it.span.start }, others = by.filterKeys { it != ref }.values.map(::toSleep))
         }
+        return apart.fold(emptyList()) { out, s -> val last = out.lastOrNull(); if (last != null && backToBed(last, s)) out.dropLast(1) + together(last, s) else out + s }
+    }
+
+    private fun backToBed(a: Sleep, b: Sleep): Boolean {
+        val at = localTime(a.span.start, Zones.of(a.zone)).hour
+        return b.span.start - a.span.end <= AWAKE_MAX_MS && (at >= 21 || at < 9) && !isDaytimeNap(a) && !isDaytimeNap(b)
+    }
+
+    private fun together(a: Sleep, b: Sleep): Sleep {
+        val longer = if (b.asleepMin > a.asleepMin) b else a
+        // Another device that slept through what this one split, or split it too, is still one night of that device.
+        val others = (a.others + b.others).groupBy { it.ref }.values.map { own -> own.sortedBy { it.span.start }.reduce(::together) }
+        return Sleep(Span(a.span.start, maxOf(a.span.end, b.span.end)), longer.ref, b.zone, a.asleepMin + b.asleepMin, a.awakeMin + b.awakeMin + (b.span.start - a.span.end).coerceAtLeast(0) / MINUTE,
+            a.deepMin + b.deepMin, a.remMin + b.remMin, a.hasStages && b.hasStages, a.hasAwake && b.hasAwake, a.told + b.told, others)
     }
 
     private fun toSleep(rows: List<SleepSession>): Sleep {

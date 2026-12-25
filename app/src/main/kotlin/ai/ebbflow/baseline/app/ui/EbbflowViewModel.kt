@@ -176,7 +176,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         fun state(id: String, allowed: Boolean) = if (id in s.off) SourceRow.State.STOPPED else if (allowed) SourceRow.State.ON else SourceRow.State.OFF
         fun n(id: String) = s.counts[id] ?: 0L
         // Android and the apps keep the days between; what Ebbflow notes itself has none.
-        fun String?.or(id: String) = if (id in s.off) "Reads the days between too" else this
+        fun String?.or(id: String) = if (id in s.off) (if (id == SourceIds.USAGE) "Reads about the last week too" else "Reads the days between too") else this
         add(SourceRow(SourceIds.HEALTH, "Health Connect", if (s.healthConnect == HealthConnectSource.Status.UNAVAILABLE) SourceRow.State.MISSING else state(SourceIds.HEALTH, s.health.any { it in HealthConnectSource.PERMISSIONS || it in HealthConnectSource.MORE }), n(SourceIds.HEALTH),
             when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; n(SourceIds.HEALTH) > 0 -> null; s.healthOn -> "Nothing in it yet. Switch on Health Connect in your watch's app."; else -> "Sleep, steps, heart, workouts" }.or(SourceIds.HEALTH)))
         add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { n(SourceIds.USAGE) == 0L }.or(SourceIds.USAGE)))

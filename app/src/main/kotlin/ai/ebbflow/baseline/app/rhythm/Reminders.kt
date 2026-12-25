@@ -108,6 +108,9 @@ class Logger : BroadcastReceiver() {
             try {
                 RhythmRepository.get(app).tap(id, day)
                 app.getSystemService(NotificationManager::class.java).cancel(Reminders.tag(Nudge.Kind.HABIT, id), 1)
+            } catch (e: Exception) {
+                // A full phone, most likely. A tap that did not count is said, never swallowed.
+                android.util.Log.w("Reminders", "Not saved: ${e.message}"); Reminders.show(app, Nudge.Kind.HABIT, id, app.getString(R.string.not_saved), day?.toEpochDay() ?: localDay(System.currentTimeMillis(), TimeZone.currentSystemDefault()).toEpochDay(), false)
             } finally { wait.finish() }
         }
     }
