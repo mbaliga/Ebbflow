@@ -128,7 +128,7 @@ fun HabitPage(s: Scene, act: Acts, id: String?) {
     var step by rememberSaveable { mutableIntStateOf((old?.step ?: 1.0).toInt().coerceAtLeast(1)) }; val steps = if (old == null) how == 1 else old.how == HabitHow.AMOUNT && old.key.startsWith(Habits.PREFIX)
     val today = a.today.toString()
     fun save(m: ai.ebbflow.rhythm.Mine): ai.ebbflow.rhythm.Mine {
-        val made = old?.copy(label = name.trim(), daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind || old.at != null) at else null).let { if (steps) it.copy(step = step.toDouble()) else it }
+        val made = old?.copy(label = name.trim(), daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind || old.at != null) at else null)?.let { if (steps) it.copy(step = step.toDouble()) else it }
             ?: Habits.keyFor(name, m.habits.map { it.key }.toSet()).let { k -> Habit("h-" + k.removePrefix(Habits.PREFIX), k, name.trim(), HabitHow.entries[how], if (how == 1) step.toDouble() else 1.0, daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind) at else null, since = today) }
         // One that was ended and is named again goes on as the one it was, with its past.
         val was = if (old == null) m.habits.firstOrNull { !it.active && it.label.equals(made.label, true) && it.how == made.how } else null
