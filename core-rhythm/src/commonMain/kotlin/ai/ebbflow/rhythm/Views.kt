@@ -189,7 +189,8 @@ class Views(private val a: Analysis) {
     fun row(key: String, day: LocalDate, like: Like, before: List<LocalDate> = likeness.days(day, like)): MeasureRow {
         val label = a.labelOf(key); val unit = Signals.kindOf(key, a.days.unit(key)).unit
         val whole = a.days.comparable(key, day)
-        val shown = whole[day]
+        // What it says is what was told; what it is held against is what the usual device would have told.
+        val shown = a.days.days(key)[day]
         // A morning always looks low next to whole days, a pulse as much as a count: the same hours are compared.
         val part = if (day == now) a.soFar[key] else null; val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
         fun off(at: Double?, days: List<Pair<LocalDate, Double>>) = if (at == null || days.size < 5) 0.0 else (at - Stats.median(days.map { it.second })) / Stats.robustSpread(days.map { it.second }, maxOf(abs(at) * 0.02, 1e-6))
@@ -198,16 +199,22 @@ class Views(private val a: Analysis) {
         val dark by lazy { a.withoutHours(key) }
         fun beside(part: Map<LocalDate, Double>) = before.filter { it in whole }.mapNotNull { d -> (part[d] ?: if (sum && d >= a.hoursFrom && d !in dark) 0.0 else null)?.let { d to moved(d, it) } }
         var days = if (part != null) beside(part) else before.mapNotNull { d -> whole[d]?.let { d to it } }
-        var at = if (part != null && shown != null) part[day] ?: if (sum) 0.0 else null else shown
+        var at = if (day !in whole) null else if (part != null && shown != null) (part[day] ?: if (sum) 0.0 else null)?.let { moved(day, it) } else whole[day]
         // A walk in this very hour counts: next to days that had the whole hour, a count that isn't low now isn't low.
-        if (part != null && sum && shown != null && off(at, days) < 0) { val then = beside(a.soon[key].orEmpty()); if (off(shown, then) > off(at, days)) { days = then; at = shown } }
+        if (part != null && sum && shown != null && off(at, days) < 0) { val then = beside(a.soon[key].orEmpty()); val by = whole[day]; if (off(by, then) > off(at, days)) { days = then; at = by } }
         // The last hour a watch handed over may be half an hour. What was low only for that is not low.
-        if (part != null && sum && shown != null && off(at, days) < 0) a.short[key]?.let { s -> val then = beside(s); val by = s[day] ?: 0.0; if (off(by, then) > off(at, days)) { days = then; at = by } }
-        if (key == Signals.HEART_RATE.key && shown != null) a.sameHours(key, day, before.filter { it in whole })?.let { (own, theirs) -> at = own; days = theirs.map { (d, v) -> d to moved(d, v) } }
+        if (part != null && sum && shown != null && off(at, days) < 0) a.short[key]?.let { s -> val then = beside(s); val by = moved(day, s[day] ?: 0.0); if (off(by, then) > off(at, days)) { days = then; at = by } }
+        if (key == Signals.HEART_RATE.key && shown != null) a.sameHours(key, day, before.filter { it in whole })?.let { (own, theirs) -> at = if (own.isNaN() || day !in whole) null else moved(day, own); if (!own.isNaN()) days = theirs.map { (d, v) -> d to moved(d, v) } }
+        // Two devices that never told the same day: a day of the second is held against its other days.
+        if (day !in whole && shown != null && part == null) a.days.device(key, day)?.let { by -> val own = before.filter { a.days.device(key, it) == by }.mapNotNull { d -> raw[d]?.let { d to it } }; if (own.size >= 5) { days = own; at = shown } }
+        // Where most days have none, any amount is much. An ordinary workout is held against workouts.
+        val seldom = sum && at != null && at!! > 0 && days.count { it.second == 0.0 } >= 0.3 * days.size
+        val some = if (!seldom) emptyList() else if (part == null || part[day] == whole[day]) whole.subMap(day.minusDays(120), day).values.filter { it > 0 } else days.filter { it.second > 0 }.map { it.second }
+        val plain = seldom && (some.size < 5 || some.count { it >= at!! } * 8 > some.size)
         val strip = Strip.of(days, at, Signals.kindOf(key).rollup == DailyRollup.SUM)
         // A few steps before eight are more than none, and still nothing to speak of next to a whole day.
-        val small = if (part != null && sum && days.isNotEmpty()) 0.05 * Stats.median(days.map { whole.getValue(it.first) }) else 0.0
-        val place = if (at == null || a.otherDevice(key, day, days.map { it.first })) Place.UNKNOWN else if (small > 0 && abs(at!! - Stats.median(days.map { it.second })) < small) Place.USUAL else place(at!!, days.map { it.second })
+        val small = if (part != null && sum && days.isNotEmpty()) 0.05 * Stats.median(days.map { whole[it.first] ?: it.second }) else 0.0
+        val place = if (at == null || (day == now && key.startsWith("sleep.") && a.nightOpen(before))) Place.UNKNOWN else if (plain) Place.USUAL else if (small > 0 && abs(at!! - Stats.median(days.map { it.second })) < small) Place.USUAL else place(at!!, days.map { it.second })
         val tag = Say.tag(place, days.size, timing(key), Say.isVital(key))
         val off = off(at, days)
         val aloud = listOfNotNull(label, shown?.let { Say.aloud(key, it, unit) } ?: "no reading", tag?.let(Say::inline) ?: "usual".takeIf { place == Place.USUAL },

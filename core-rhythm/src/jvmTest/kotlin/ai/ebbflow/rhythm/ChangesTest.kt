@@ -35,4 +35,26 @@ class ChangesTest {
         val shortRecord = Fixtures.season().filter { Series.localDate(it) < Fixtures.START.plusDays(10) }
         assertTrue(ChangeDetector().detect(shortRecord).isEmpty())
     }
+
+    /** What a life looks like: noisy steps, sleep that varies by three quarters of an hour, workouts on some days. */
+    private fun life(seed: Int, days: Int, steps: (Int) -> Double = { 1.0 }, sleep: (Int) -> Double = { 0.0 }, train: (Int) -> Double = { 0.35 }): DayTable {
+        val r = java.util.Random(seed.toLong()); val d0 = Fixtures.START
+        return DayTable(mapOf("steps" to (0 until days).associate { d0.plusDays(it) to 8000 * steps(it) * kotlin.math.exp(0.33 * r.nextGaussian()) },
+            "sleep.minutes" to (0 until days).associate { d0.plusDays(it) to 440 + sleep(it) + 45 * r.nextGaussian() },
+            "exercise.minutes" to (0 until days).associate { d0.plusDays(it) to if (r.nextDouble() < train(it)) 30 + 20 * r.nextDouble() else 0.0 }))
+    }
+
+    @Test fun realChangesOfAnOrdinarySizeAreFound() {
+        fun found(key: String, dir: Direction, l: (Int) -> DayTable) = (1..40).count { s -> ChangeDetector().detect(l(s), listOf(key)).any { it.direction == dir && it.until >= Fixtures.START.plusDays(100).toString() } }
+        val half = found("steps", Direction.DOWN) { life(it, 142, steps = { d -> if (d < 100) 1.0 else 0.5 }) }
+        val hour = found("sleep.minutes", Direction.DOWN) { life(it, 142, sleep = { d -> if (d < 100) 0.0 else -60.0 }) }
+        val none = found("exercise.minutes", Direction.DOWN) { life(it, 142, train = { d -> if (d < 100) 0.35 else 0.0 }) }
+        println("found of 40: steps halved $half, an hour less sleep $hour, no more workouts $none")
+        assertTrue("steps $half", half >= 34); assertTrue("sleep $hour", hour >= 26); assertTrue("workouts $none", none >= 34)
+    }
+
+    @Test fun aSteadyLifeHasFewMarks() {
+        val n = listOf("steps", "sleep.minutes", "exercise.minutes").associateWith { k -> (1..60).sumOf { ChangeDetector().detect(life(it, 256), listOf(k)).size } / 60.0 }
+        println("marks in 256 steady days: $n"); assertTrue("$n", n.values.all { it <= 0.5 })
+    }
 }

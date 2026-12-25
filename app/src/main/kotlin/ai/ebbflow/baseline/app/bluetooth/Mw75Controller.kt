@@ -111,7 +111,6 @@ class Mw75Controller(
         // Quality summaries are emitted at a low cadence to avoid UI/DB churn.
         val summary = quality.add(packet) ?: return
         val stats = parser.stats
-        val mean = packet.channels.average()
 
         StreamHub.update {
             it.copy(
@@ -136,7 +135,7 @@ class Mw75Controller(
                         usableChannelsFraction = summary.usableChannelsFraction,
                         clippedSamplesFraction = summary.clippedSamplesFraction,
                         flatlineChannelsFraction = summary.flatlineChannelsFraction,
-                        meanUv = mean,
+                        meanUv = 0.0, // An old column. What the signal itself says is never kept.
                     ),
                 )
                 persisted.incrementAndGet()

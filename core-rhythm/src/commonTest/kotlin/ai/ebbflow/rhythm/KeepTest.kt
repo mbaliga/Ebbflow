@@ -108,6 +108,42 @@ class KeepTest {
         val a = l.analyse(); assertEquals(11 / 5.0, a.days.shifts["steps"]!!.single().offset!!, 0.1); assertTrue(a.views.changes(listOf("steps")).isEmpty()); assertFalse(a.views.today().headline.contains("steps"), a.views.today().headline)
     }
 
+    @Test fun aSilentWeekIsNoWeekWithout() {
+        val l = ledger(); val h = Habit("h-caffeine", "caffeine.mg", "Coffee", HabitHow.AMOUNT, since = today.minusDays(56).toString()); l.change { it.adding(h) }
+        for (d in 1..56) if (d !in 10..16) l.log(h, today.minusDays(d), 160.0)
+        val a = l.analyse(); assertTrue(a.days.days("caffeine.mg").none { it.value == 0.0 }); assertTrue(a.views.changes(listOf("caffeine.mg")).isEmpty())
+        // Someone who only writes on Sundays was there all the same.
+        val s = ledger(); val b = Habit("h-read", "reading.minutes", "Reading", HabitHow.AMOUNT, since = today.minusDays(57).toString()); s.change { it.adding(b) }; for (d in 1..57 step 7) s.log(b, today.minusDays(d), 30.0)
+        assertTrue(s.analyse().days.days("reading.minutes").count { it.value == 0.0 } > 40)
+    }
+
+    @Test fun aNightThatIsNotOverIsNotShort() {
+        fun night(back: Int, from: Double, to: Double) = listOf(Observation.of(Nights.SESSION, today.minusDays(back).atMs(0, 0, zone) + (from * 3_600_000).toLong(), (to - from) * 60, "min", Resolution.SESSION, hc, zone.id, untilMs = today.minusDays(back).atMs(0, 0, zone) + (to * 3_600_000).toLong(), device = "W", app = "a", deviceKind = DeviceKind.WATCH))
+        fun at(h: Int, m: Int, last: List<Observation>) = Ledger(MemoryStore(), "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(h, m, zone)) }).apply { add((1..40).flatMap { night(it, -1.0 + it % 4 * 0.1, 7.0 - it % 3 * 0.1) } + last); settleChanged() }.analyse().views.today()
+        assertFalse(at(2, 30, night(0, -1.0, 2.0)).headline.contains("night", true) || at(2, 30, night(0, -1.0, 2.0)).headline.contains("sleep", true))
+        at(9, 0, night(0, -1.0, 4.0)).let { v -> assertTrue(v.rows.single { it.key == "sleep.minutes" }.place in setOf(Place.LOW, Place.LOWEST), "by nine it is over: ${v.headline}") }; at(7, 5, night(0, -1.0, 5.0)).let { v -> assertTrue(v.rows.single { it.key == "sleep.minutes" }.place in setOf(Place.LOW, Place.LOWEST), "and once they are up: ${v.headline}") }
+    }
+
+    @Test fun aWatchLeftAtHomeIsNoLazyDay() {
+        val r = kotlin.random.Random(3); fun of(back: Int, dev: String, kind: DeviceKind, by: Double) = (9..19).map { h -> Observation.of("steps", today.minusDays(back).atMs(h, 0, zone), (600 + (back * 31 + h * 7) % 50) * by, "count", Resolution.SAMPLE, hc, zone.id, untilMs = today.minusDays(back).atMs(h + 1, 0, zone), device = dev, app = "a", deviceKind = kind) }
+        val worn = (0..80).associateWith { it > 2 && r.nextDouble() < 0.65 }
+        val l = ledger(hour = 22); l.add((0..80).flatMap { d -> of(d, "P", DeviceKind.PHONE, 0.65) + if (worn.getValue(d)) of(d, "W", DeviceKind.WATCH, 1.0) else emptyList() }); l.settleChanged()
+        val v = l.analyse().views; for (d in 0..10) assertFalse(v.today(today.minusDays(d)).headline.contains("steps"), "$d ${worn[d]} ${v.today(today.minusDays(d)).headline}")
+        assertTrue(v.changes(listOf("steps")).isEmpty())
+    }
+
+    @Test fun aRunAloneIsNoRacingHeart() {
+        fun beat(back: Int, h: Int, v: Double) = Observation.of("hr", today.minusDays(back).atMs(h, 0, zone), v, "bpm", Resolution.SAMPLE, hc, zone.id, untilMs = today.minusDays(back).atMs(h, 40, zone), device = "W", app = "a", deviceKind = DeviceKind.WATCH)
+        val l = ledger(hour = 21); l.add((1..60).flatMap { d -> (7..21).map { beat(d, it, 68.0 + (d + it) % 5 + if (it == 18) 60 else 0) } } + beat(0, 18, 140.0)); l.settleChanged()
+        assertFalse(l.analyse().views.today().headline.contains("eart rate"), l.analyse().views.today().headline)
+    }
+
+    @Test fun anOrdinaryWorkoutIsNotBig() {
+        fun work(back: Int, min: Double) = Observation.of("exercise.minutes", today.minusDays(back).atMs(18, 0, zone), min, "min", Resolution.SESSION, hc, zone.id, untilMs = today.minusDays(back).atMs(18, 0, zone) + (min * 60_000).toLong(), device = "Pixel Watch", app = "a", deviceKind = DeviceKind.WATCH)
+        fun said(min: Double): String { val l = ledger(hour = 22); l.add((0..80).map { steps(it, 5000.0 + it % 9 * 30) } + (1..80).filter { it % 5 == 1 }.map { work(it, 30.0 + it % 3) } + work(0, min)); l.settleChanged(); return l.analyse().views.today().headline }
+        assertFalse(said(30.0).contains("workout")); assertTrue(said(90.0).contains("Big workout"), said(90.0))
+    }
+
     @Test fun forgettingToWriteIsNoLink() {
         val r = kotlin.random.Random(9); val l = ledger(); val hs = listOf("habit.stretch" to "Stretch", "habit.floss" to "Floss").map { (k, n) -> Habit("own-$n", k, n, HabitHow.DONE, since = today.minusDays(84).toString()) }; hs.forEach { h -> l.change { it.adding(h) } }
         for (d in 1..84) if (r.nextDouble() < 0.7) hs.forEach { if (r.nextDouble() < 0.8) l.log(it, today.minusDays(d)) }
@@ -263,9 +299,9 @@ class KeepTest {
 
     @Test fun aHabitTakenUpAgainKeepsTheDaysItWasMissed() {
         val l = ledger(); val h = Habit("own", "habit.stretch", "Stretch", HabitHow.DONE, since = today.minusDays(28).toString()); l.change { it.copy(habits = listOf(h)) }
-        (0..6).forEach { l.log(h, today.minusDays(28 - it * 2)) }; l.change { m -> m.copy(habits = m.habits.map { it.copy(ended = today.minusDays(10).toString()) }) }
+        (0..6).forEach { l.log(h, today.minusDays(28 - it * 2)) }; l.change { m -> m.copy(habits = m.habits.map { it.copy(ended = today.minusDays(13).toString()) }) }
         val before = l.analyse().days.days("habit.stretch").size; l.change { it.adding(h.copy(since = today.toString())) }
-        assertEquals(18, before); assertEquals(before, l.analyse().days.days("habit.stretch").size); assertEquals(listOf("${today.minusDays(28)}/${today.minusDays(10)}"), l.mine.habits.single().earlier)
+        assertEquals(15, before); assertEquals(before, l.analyse().days.days("habit.stretch").size); assertEquals(listOf("${today.minusDays(28)}/${today.minusDays(13)}"), l.mine.habits.single().earlier)
     }
 
     @Test fun wordsForAScaleAndNoSignOnNothing() {

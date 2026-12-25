@@ -245,10 +245,12 @@ class Ledger(
         val m = mine; Habits.declare(m)
         val covered = store.coverage().mapValues { (_, d) -> d.map(::dayOf) }
         val srcs = sources.groupBy({ it.key }, { it.src })
-        // The person was there to write a habit down on the days between two they wrote anything at all, or changed a habit. More than
-        // a week without a word, and nobody was there: someone who stops writing has not stopped drinking.
+        // The person was there to write a habit down on the days between two they wrote anything at all, or changed a habit. Much longer
+        // without a word than is usual for them, and nobody was there: someone who stops writing has not stopped drinking.
         val there = (totals.filter { srcs[it.key]?.all { s -> s == Mine.ME } == true }.map { it.day } + m.habits.flatMap { listOfNotNull(it.since, it.ended) + it.earlier.flatMap { e -> e.split('/') } }.map { LocalDate.parse(it).toEpochDay() }).distinct().sorted()
-        fun was(day: LocalDate): Boolean { val d = day.toEpochDay(); val at = there.binarySearch(d); if (at >= 0) return true; val next = -at - 1; return next in 1 until there.size && there[next] - there[next - 1] <= MAX_SILENCE }
+        // Someone who writes every day was gone after three silent ones; someone who writes on Sundays was not.
+        val silence = there.zipWithNext { a, b -> (b - a).toDouble() }.takeLast(60).let { g -> if (g.isEmpty()) MIN_SILENCE else (Stats.quantile(g, 0.9) + 1).toLong().coerceIn(MIN_SILENCE, MAX_SILENCE) }
+        fun was(day: LocalDate): Boolean { val d = day.toEpochDay(); val at = there.binarySearch(d); if (at >= 0) return true; val next = -at - 1; return next in 1 until there.size && there[next] - there[next - 1] <= silence }
         fun own(key: String) = m.habits.filter { it.key == key }.flatMap { h -> (LocalDate.parse(h.since).toEpochDay() until (h.ended?.let { LocalDate.parse(it).toEpochDay() } ?: today().toEpochDay())).map(::dayOf) + h.earlier.flatMap { e -> val (from, until) = e.split('/').map(LocalDate::parse); (from.toEpochDay() until until.toEpochDay()).map(::dayOf) } }.filter(::was)
         val plain = totals.filterNot { m.off(it.key) }.groupBy { it.key }.mapValues { (key, rows) ->
             val rollup = Signals.kindOf(key).rollup
@@ -348,7 +350,7 @@ class Ledger(
             hourOf = far, soFar = selected.filter { k -> Signals.kindOf(k).rollup != DailyRollup.LAST && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), far[k] ?: hour, Signals.kindOf(k).rollup == DailyRollup.SUM) },
             soon = selected.filter { k -> Signals.kindOf(k).rollup == DailyRollup.SUM && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), (far[k] ?: hour) + 1, true) },
             short = cut.filterKeys { it in selected && Signals.kindOf(it).rollup == DailyRollup.SUM }.mapValues { (k, h) -> upTo(byKey.getValue(k), h, true) },
-            hours = byKey,
+            hours = byKey, nowMs = at.toEpochMilliseconds(), zone = z,
             hits = Habits.hits(mine) { k -> hours(k, today.minusWeeks(HabitsView.STEADY_WEEKS + 1), today) },
             kept = store.daysOf(Signals.SENSITIVE.filter(mine::off)),
         )
@@ -451,6 +453,8 @@ class Ledger(
                 took.mine?.let { mine = if (own) mine.with(it) else it.copy(readers = emptySet()) }
             }
             latest.forEach { (src, at) -> if (at >= (store.text(HELD + src)?.toLongOrNull() ?: Long.MIN_VALUE)) store.putText(HELD + src, "${at + 1}") }
+            // A backup knows its day up to its last reading. The rest of it is for this phone to read.
+            (latest + listOfNotNull(latest.values.maxOrNull()?.let { Resolver.SRC to it })).forEach { (src, at) -> if (store.text(UNTIL + src) == null) store.putText(UNTIL + src, "$at") }
             s
         }
         settleAll()
@@ -471,7 +475,8 @@ class Ledger(
         private const val DIRTY = "unsettled"
         private const val UNSELECTED = "unselected"
         const val MINE = "mine"
-        /** Days without a word after which the person was not there. */
+        /** Days without a word after which the person was not there: by how they write, and never more than a week. */
+        private const val MIN_SILENCE = 4L
         private const val MAX_SILENCE = 8L
         private const val ALGO = "settled.algo"
         private val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -503,6 +508,7 @@ class Analysis(
     /** The same before the last hour a watch handed over, where it stopped partway through it. */
     val short: Map<String, Map<LocalDate, Double>> = emptyMap(),
     private val hours: Map<String, List<Observation>> = emptyMap(),
+    val nowMs: Long = 0L, val zone: TimeZone = TimeZone.UTC,
     /** Sensitive signals that are off and still have readings on this phone: on how many days. */
     val kept: Map<String, Int> = emptyMap(),
     /** Habits that were found at a time of day: whether each day had one then. */
@@ -514,11 +520,16 @@ class Analysis(
         val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
         return List(24) { h -> own[h]?.let { r -> if (sum) r.sumOf { it.value } else r.map { it.value }.average() } }
     }
-    /** [day] is told by another device than nearly all of [others], and how the two differ is not known yet: a new watch in its first days, or a phone filling in. */
-    internal fun otherDevice(key: String, day: LocalDate, others: List<LocalDate>): Boolean {
-        val told = resolved[key] ?: return false; val lead = told[day]?.leadDevice ?: return false
-        if (!SourceShifts.watched(key) || days.shifts[key].orEmpty().any { it.to == lead && it.offset != null && it.date <= day }) return false
-        return others.count { told[it]?.leadDevice == lead } < minOf(3, others.size)
+    /**
+     * The night that ended today may not be over: it ended a while before this person gets up, less than three hours ago. Up with
+     * a child, or awake: nothing can be said of it yet.
+     */
+    internal fun nightOpen(others: List<LocalDate>): Boolean {
+        val told = resolved["sleep.minutes"] ?: return false; val end = told[today]?.stretches?.maxOfOrNull { it.until } ?: return false
+        if (nowMs - end >= 3 * 3_600_000L) return false
+        val at = localTime(nowMs, zone).let { it.hour * 60 + it.minute }
+        val up = others.mapNotNull { d -> told[d]?.stretches?.maxOfOrNull { it.until }?.let { localTime(it, zone) }?.let { it.hour * 60 + it.minute } }
+        return at < (if (up.size < 3) 6.0 * 60 else Stats.median(up.map { it.toDouble() }) - 30)
     }
     /** From this day on the hours are at hand; of days before it only what the whole day came to. */
     internal val hoursFrom: LocalDate get() = today.minusWeeks(Perspective.WEEKS)
@@ -529,6 +540,8 @@ class Analysis(
         val own = hours[key].orEmpty().filter { it.res != Resolution.DAY }.groupBy { Series.localDate(it) }
         fun of(d: LocalDate) = own[d]?.groupBy { Series.localHour(it) }?.mapValues { (_, r) -> r.map { it.value }.average() }
         val here = of(day) ?: return null
+        // A run and nothing else is not the day.
+        if (here.size < 6) return Double.NaN to emptyList()
         return here.values.average() to others.mapNotNull { d -> of(d)?.filterKeys { it in here }?.takeIf { it.size >= 0.7 * here.size }?.let { d to it.values.average() } }
     }
     val views: Views by lazy { Views(this) }

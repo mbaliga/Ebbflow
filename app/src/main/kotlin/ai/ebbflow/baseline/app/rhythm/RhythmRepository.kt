@@ -256,6 +256,14 @@ class RhythmRepository private constructor(private val context: Context) {
         }
     }
 
+    /** A month at a time, but the heart five days at a time: some watches write a sample a second, and all of it is in memory at once. */
+    private suspend fun readWide(kind: HealthConnectSource.Kind, a: Long, b: Long, coarse: Boolean = false): List<Observation> {
+        if (kind != HealthConnectSource.Kind.HEART) return health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b), coarse = coarse)
+        val out = ArrayList<Observation>(); var at = a
+        while (at < b) { val end = minOf(localDay(at, zone).plusDays(5).startMs(zone), b); out += health.read(kind, Instant.ofEpochMilli(at - 36 * HOUR_MS), Instant.ofEpochMilli(end), coarse = coarse).filter { it.atMs in at until end }; at = end }
+        return out
+    }
+
     /**
      * The days between the last one read and the month that is read anyway: a phone in a drawer, a source that was stopped. Health
      * Connect keeps what came after the permission readable, however old. These days are only added to, never taken from: it may
@@ -265,7 +273,7 @@ class RhythmRepository private constructor(private val context: Context) {
         var day = dayOf(prefs.getLong(K_HC_DONE + kind.name, month.toEpochDay())); val floor = month.minusDays(HISTORY_DAYS); if (day < floor) day = floor
         while (day < month) {
             val until = minOf(day.plusDays(30), month); val a = day.startMs(zone); val b = until.startMs(zone)
-            val rows = runCatching { health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b)) }.getOrElse { Log.w(TAG, "Health Connect ${kind.name} held back $day: ${it.message}"); return day }
+            val rows = runCatching { readWide(kind, a, b) }.getOrElse { Log.w(TAG, "Health Connect ${kind.name} held back $day: ${it.message}"); return day }
             l.add(rows.filter { it.atMs in a until b }); day = until
         }
         return null
@@ -309,7 +317,7 @@ class RhythmRepository private constructor(private val context: Context) {
         if (kept == null || until <= kept.plusDays(1)) { realPrefs.edit().remove(at).putLong(done, today.toEpochDay()).apply(); return false }
         // Days read one by one and days read in quarter hours are each asked for the way they were.
         val from = maxOf(until.minusDays(30), maxOf(oldest, kept.plusDays(1)), if (until > first) first else oldest); val a = from.startMs(zone); val b = until.startMs(zone)
-        l.follow(HealthConnectSource.SRC, a, b, health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b), coarse = until <= first), kind.owns); l.settleChanged()
+        l.follow(HealthConnectSource.SRC, a, b, readWide(kind, a, b, coarse = until <= first), kind.owns); l.settleChanged()
         realPrefs.edit().putLong(at, from.toEpochDay()).apply()
         return true
     }
@@ -324,7 +332,7 @@ class RhythmRepository private constructor(private val context: Context) {
         val from = maxOf(until.minusDays(30), oldest); val a = from.startMs(zone); val b = until.startMs(zone)
         // Quarter hours never go beside the readings of a day that was read one by one: the same steps would count twice.
         val here = if (!kind.summed) emptySet() else l.store.ofSource(HealthConnectSource.SRC, from.toEpochDay(), until.toEpochDay()).filter { kind.owns(it.key) }.mapTo(HashSet(), ::dayOfRow)
-        l.add(health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b), coarse = true).filter { it.atMs in a until b && dayOfRow(it) !in here }); l.settleChanged()
+        l.add(readWide(kind, a, b, coarse = true).filter { it.atMs in a until b && dayOfRow(it) !in here }); l.settleChanged()
         realPrefs.edit().putLong(mark, from.toEpochDay()).apply()
         return true
     }

@@ -83,8 +83,10 @@ fun HabitsRoom(s: Scene, act: Acts) {
 /** What one tap adds, or the words of a scale. */
 @Composable
 private fun LogRow(r: HabitRow, i: Int, onLog: (Double) -> Unit, onClear: () -> Unit) {
-    if (r.how == HabitHow.SCALE) Words(r.scale, r.scale.indexOf(r.texts[i]), { onLog((it + Habits.lowest(r.key)).toDouble()) })
-    else if (Habits.typed(r.key)) Typed(onLog)
+    if (r.how == HabitHow.SCALE || Habits.typed(r.key)) Column {
+        if (r.how == HabitHow.SCALE) Words(r.scale, r.scale.indexOf(r.texts[i]), { onLog((it + Habits.lowest(r.key)).toDouble()) }) else Typed(onLog)
+        if (r.texts[i] != null) Word("Clear", onClear, Modifier.flush(), strong = false)
+    }
     else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         T(r.texts[i] ?: "–", Type.label, Modifier.weight(1f)); listOf(1.0, 2.0).forEach { k -> Word(Say.size(r.key, r.step * k), { onLog(r.step * k) }) }; if (r.texts[i] != null) Word("Clear", onClear, strong = false)
     }
@@ -133,7 +135,8 @@ fun HabitPage(s: Scene, act: Acts, id: String?) {
         // One that was ended and is named again goes on as the one it was, with its past.
         val was = if (old == null) m.habits.firstOrNull { !it.active && it.label.equals(made.label, true) && it.how == made.how } else null
         if (was != null) return m.adding(was.copy(ended = null, since = today)).let { x -> x.copy(habits = x.habits.map { if (it.id == was.id) it.copy(daysAWeek = made.daysAWeek, remind = made.remind, at = made.at) else it }) }
-        return m.copy(habits = if (old == null) m.habits + made else m.habits.map { if (it.id == old.id) made else it })
+        // One name everywhere, also where the graph had given it another.
+        return m.copy(habits = if (old == null) m.habits + made else m.habits.map { if (it.id == old.id) made else it }, names = if (old != null && old.key in m.names) m.names + (old.key to made.label) else m.names)
     }
     Page(old?.label ?: "New habit", act::back, foot = {
         Row(verticalAlignment = Alignment.CenterVertically) {

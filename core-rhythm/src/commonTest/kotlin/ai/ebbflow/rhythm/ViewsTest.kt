@@ -39,7 +39,7 @@ class ViewsTest {
     @Test fun aPulseAtNoonIsComparedWithNoons() {
         fun beat(d: LocalDate, h: Int, v: Double) = Observation.of("hr", d.atMs(h, 0, zone), v, "bpm", Resolution.SAMPLE, "import:x", zone.id, untilMs = d.atMs(h, 15, zone), device = "W", app = "a", deviceKind = DeviceKind.WATCH)
         // Mornings are calm and evenings are not: at noon only the calm half of today is there.
-        val l = ledger(hour = 12).with((0..11).flatMap { w -> val d = monday.minusWeeks(w); (7..11).map { beat(d, it, 60.0 + w % 4 + if (w == 0) 2 else 0) } + if (w > 0) (15..20).map { beat(d, it, 95.0) } else emptyList() })
+        val l = ledger(hour = 12).with((0..11).flatMap { w -> val d = monday.minusWeeks(w); (5..11).map { beat(d, it, 60.0 + w % 4 + if (w == 0) 2 else 0) } + if (w > 0) (15..20).map { beat(d, it, 95.0) } else emptyList() })
         val row = l.analyse().views.today().rows.single { it.key == "hr" }
         assertEquals(Place.USUAL, row.place); assertTrue(row.strip.dots.all { it.v < 65 }); assertEquals(62.0, row.strip.at)
     }
