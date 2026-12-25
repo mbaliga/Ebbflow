@@ -38,13 +38,16 @@ import androidx.compose.ui.unit.dp
 
 /** The whole app: four rooms and the pages on top of them. [recorder] is the one screen that needs the phone itself. */
 @Composable
-fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, pages: List<Place>, evening: Boolean = false, onEvening: () -> Unit = {}, eveningDay: Long? = null, recorder: @Composable () -> Unit = {}) {
+fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, pages: List<Place>, evening: Boolean = false, onEvening: () -> Unit = {}, eveningDay: Long? = null, toToday: Int = 0, recorder: @Composable () -> Unit = {}) {
     var day by rememberSaveable { mutableStateOf<Long?>(null) }; val keep = rememberSaveableStateHolder(); val page = pages.lastOrNull()
+    // The widget speaks of today, and a new day is not the one that was looked at yesterday.
+    var seen by rememberSaveable { mutableStateOf(toToday to 0L) }; val now = s.a?.today?.toEpochDays()?.toLong() ?: 0L
+    LaunchedEffect(toToday, now) { if (now != 0L && (seen.first != toToday || (seen.second != 0L && seen.second != now))) day = null; if (now != 0L) seen = toToday to now }
     // A page that was closed opens fresh the next time, not with what was typed in it.
     var open by rememberSaveable { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(pages) { val now = pages.map { "page:$it" }; (open - now.toSet()).forEach(keep::removeState); open = now }
     when {
-        evening && s.a != null -> Evening(s, act, eveningDay, onEvening)
+        evening && s.a != null && (s.started || s.sample) -> Evening(s, act, eveningDay, onEvening)
         page != null -> keep.SaveableStateProvider("page:$page") { when (page) {
             is Place.Measure -> MeasurePage(s, act, page.key, page.day); is Place.Link -> LinkPage(s, act, page); is Place.Test -> TestPage(s, act, page.id); is Place.NewTest -> NewTestPage(s, act, page)
             is Place.EditHabit -> HabitPage(s, act, page.id); is Place.Days -> DaysPage(s, act, page); is Place.Thing -> ThingPage(s, act, page.id); is Place.Rule -> RulePage(s, act, page.key)

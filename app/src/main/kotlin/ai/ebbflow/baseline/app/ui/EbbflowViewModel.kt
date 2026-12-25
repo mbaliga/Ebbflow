@@ -50,6 +50,8 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     /** The day the evening's questions are about, when a reminder asked them: after midnight that is yesterday. */
     var eveningDay: Long? = null
     val told = MutableStateFlow<Told?>(null)
+    /** Counts the taps from outside that ask for today. */
+    val toToday = MutableStateFlow(0)
 
     private val busy = MutableStateFlow(false)
     private val incoming = MutableStateFlow<Incoming?>(null)
@@ -99,7 +101,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     private fun now(day: LocalDate): LocalDate = if (day == repo.state.value.a?.today) repo.today() else day
     fun hush(id: String) = run { repo.hush(id) }
     fun drop(key: String) = run { repo.dropKept(key); say("Deleted") }
-    fun rules(r: SourceRules) = run { val was = repo.state.value.a?.rules ?: SourceRules(); repo.setRules(r); say("Settled again") { repo.setRules(was) } }
+    fun rules(by: (SourceRules) -> SourceRules) = run { val was = repo.changeRules(by); say("Settled again") { repo.changeRules { was } } }
     fun select(key: String, on: Boolean) = run { repo.select(key, on) }
     fun stop(id: String) = run { repo.withdraw(id); turn.value++; say("Stopped") }
     fun reconnect(id: String) = run { repo.reconnect(id); turn.value++ }

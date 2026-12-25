@@ -83,7 +83,8 @@ interface Acts {
     fun change(say: String?, by: (Mine) -> Mine) {}
     fun log(h: Habit, day: LocalDate, value: Double?) {}
     fun unlog(h: Habit, day: LocalDate) {}
-    fun rules(r: SourceRules) {}
+    /** Worked out from the rules as they are then, not as the screen last saw them. */
+    fun rules(by: (SourceRules) -> SourceRules) {}
     fun select(key: String, on: Boolean) {}
 
     suspend fun lines(day: LocalDate, key: String? = null): DayLines? = null

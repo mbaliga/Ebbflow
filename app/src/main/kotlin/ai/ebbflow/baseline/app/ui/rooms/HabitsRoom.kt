@@ -159,15 +159,18 @@ fun HabitPage(s: Scene, act: Acts, id: String?) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Evening(s: Scene, act: Acts, day: Long?, onDone: () -> Unit) {
+    // Opened to write something down, not asked by a reminder: a second glass is as welcome as the first.
+    val asked = day
     val a = s.a; val date = a?.let { x -> day?.let(::dayOf)?.takeIf { it < x.today && it >= x.today.plusDays(-1) } ?: x.today }
-    val rows = if (a == null || date == null) emptyList() else s.habits?.rows.orEmpty().filter { r -> r.how != HabitHow.AUTOMATIC && a.days.days(r.key)[date].let { it == null || (it == 0.0 && r.how != HabitHow.SCALE) } }
+    val rows = if (a == null || date == null) emptyList() else s.habits?.rows.orEmpty().filter { r -> r.how != HabitHow.AUTOMATIC && (asked == null && r.how != HabitHow.DONE || a.days.days(r.key)[date].let { it == null || (it == 0.0 && r.how != HabitHow.SCALE) }) }
     Page(if (a == null || date == a.today) "Today?" else "Yesterday?", onDone, foot = { Do("Done", onDone) }) {
         if (a == null || date == null) return@Page
         rows.forEach { r ->
             val habit = a.mine.habits.first { it.id == r.id }
-            Part(r.label)
+            Part(r.label); val sofar = a.days.days(r.key)[date]?.takeIf { it > 0 || r.how == HabitHow.SCALE }
+            if (sofar != null && r.how != HabitHow.SCALE) Mid(ai.ebbflow.rhythm.Say.value(r.key, sofar), Type.label)
             when (r.how) {
-                HabitHow.SCALE -> Words(r.scale, -1, { act.log(habit, date, (it + Habits.lowest(r.key)).toDouble()) })
+                HabitHow.SCALE -> Words(r.scale, sofar?.let { it.toInt() - Habits.lowest(r.key) } ?: -1, { act.log(habit, date, (it + Habits.lowest(r.key)).toDouble()) })
                 HabitHow.DONE -> Words(listOf("Yes"), -1, { act.log(habit, date, null) })
                 else -> if (Habits.typed(r.key)) Typed { act.log(habit, date, it) } else FlowRow(Modifier.flush()) { listOf(1.0, 2.0, 3.0).forEach { k -> Word(Say.size(r.key, r.step * k), { act.log(habit, date, r.step * k) }) } }
             }

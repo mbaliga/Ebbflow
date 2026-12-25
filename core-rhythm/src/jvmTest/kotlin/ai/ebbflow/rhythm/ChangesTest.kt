@@ -57,4 +57,14 @@ class ChangesTest {
         val n = listOf("steps", "sleep.minutes", "exercise.minutes").associateWith { k -> (1..60).sumOf { ChangeDetector().detect(life(it, 256), listOf(k)).size } / 60.0 }
         println("marks in 256 steady days: $n"); assertTrue("$n", n.values.all { it <= 0.5 })
     }
+
+    @Test fun aChangeThatLastsIsNotOver() {
+        for (s in 1..20) for ((key, l) in listOf("steps" to life(s, 220, steps = { d -> if (d < 120) 1.0 else 0.4 }), "exercise.minutes" to life(s, 220, train = { d -> if (d < 120) 0.6 else 0.0 }))) {
+            val e = ChangeDetector().detect(l, listOf(key)).filter { it.direction == Direction.DOWN && it.until >= Fixtures.START.plusDays(150).toString() }
+            assertEquals("$s $key $e", 1, e.size); assertEquals("$s $key", Fixtures.START.plusDays(219).toString(), e.single().until)
+        }
+        // A bad fortnight is over when it is over.
+        val dip = ChangeDetector().detect(life(3, 220, steps = { d -> if (d in 120..135) 0.3 else 1.0 }), listOf("steps")).first { it.direction == Direction.DOWN }
+        assertTrue(dip.until, dip.until in Fixtures.START.plusDays(130).toString()..Fixtures.START.plusDays(145).toString())
+    }
 }

@@ -47,13 +47,15 @@ fun SettingsPage(s: Scene, act: Acts) = Page("Settings", act::back) {
         val m = a.mine
         Switch(m.checkin.on, "Evening check-in", { on -> act.change(null) { it.copy(checkin = it.checkin.copy(on = on)) }; if (on) act.remind() })
         if (m.checkin.on) NoReminders(s, act)
+        // It asks about what is written down by hand. With nothing to ask it does not come.
+        if (m.checkin.on && m.habits.none { it.active && it.how != ai.ebbflow.rhythm.HabitHow.AUTOMATIC && !m.off(it.key) } && m.shownTests().none { it.stopped == null && it.last >= a.today }) Line("Needs a habit to ask about", { act.go(Place.EditHabit(null)) }, value = "Add", go = false)
         if (m.checkin.on) Stepper("At", Say.clock(m.checkin.at), { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at - 30).mod(1440))) } }, { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at + 30).mod(1440))) } })
         var asked by rememberSaveable { mutableStateOf(false) }; var typed by rememberSaveable { mutableStateOf("") }
         Switch(m.latitude != null || asked, "Day length", { on -> asked = on && m.latitude == null; if (!on) act.change(null) { it.copy(latitude = null) } }, tip = "Daylight can be the reason two things move together. Only a whole degree of latitude is kept.")
         if (asked && m.latitude == null) { val v = typed.trim().replace('−', '-').toIntOrNull(); Row(verticalAlignment = Alignment.Bottom) { Field(typed, { typed = it.take(3) }, "Your latitude, south with a minus", Modifier.weight(1f), problem = if (typed.length > 1 && v !in -70..70) "-70 to 70" else null); Word("Save", { act.change(null) { it.copy(latitude = v) }; asked = false }, enabled = v != null && v in -70..70) } }
         m.latitude?.let { l -> Stepper("Latitude", if (l >= 0) "$l° N" else "${-l}° S", { act.change(null) { it.copy(latitude = (l - 1).coerceAtLeast(-70)) } }, { act.change(null) { it.copy(latitude = (l + 1).coerceAtMost(70)) } }) }
     }
-    Switch(s.sample, "Made-up samples", { act.samples(it) })
+    Switch(s.sample, "Made-up samples", { act.samples(it) }, hint = if (s.sample) "Your own days wait until you leave" else null)
     Line("Privacy", { act.go(Place.Privacy) })
     Line("Delete everything", { act.go(Place.Delete) })
     Mid("${s.version}   ${Say.HEALTH_LIMIT}", modifier = Modifier.padding(top = 26.dp))
@@ -83,14 +85,14 @@ fun SourcesPage(s: Scene, act: Acts) {
         if (a != null && s.devices.isNotEmpty()) {
             val rules = a.rules
             Part("Who counts first", tip = "When two devices record the same time, the first one here is used. They are never added up.")
-            s.undecided?.let { (x, y) -> T("${s.nameOf(x)} or ${s.nameOf(y)}?", Type.body, Modifier.padding(top = 4.dp)); Row(Modifier.flush()) { listOf(x, y).forEach { d -> Word(s.nameOf(d), { act.rules(rules.leading(d, s.devices.filter { s.kindOf(it) == s.kindOf(d) })) }) } } }
+            s.undecided?.let { (x, y) -> T("${s.nameOf(x)} or ${s.nameOf(y)}?", Type.body, Modifier.padding(top = 4.dp)); Row(Modifier.flush()) { listOf(x, y).forEach { d -> Word(s.nameOf(d), { act.rules { r -> r.leading(d, s.devices.filter { s.kindOf(it) == s.kindOf(d) }) } }) } } }
             val kinds = rules.order.filter { k -> s.devices.any { s.kindOf(it) == k } || k in FIRST }
-            kinds.forEachIndexed { i, k -> Order(Say.kind(k), s.devices.filter { s.kindOf(it) == k }.joinToString("  ") { s.nameOf(it) + if (rules.isMain(it)) " (main)" else "" }.ifEmpty { null }, i > 0, i < kinds.lastIndex, { up -> act.rules(rules.copy(order = swap(rules.order, k, kinds[if (up) i - 1 else i + 1]))) }) }
-            s.devices.groupBy(s.kindOf).values.filter { it.size > 1 }.forEach { same -> Mid("Main ${Say.kind(s.kindOf(same[0])).lowercase()}", Type.label, Modifier.padding(top = 12.dp)); Words(same.map(s.nameOf), same.indexOfFirst(rules::isMain), { act.rules(rules.leading(same[it], same)) }) }
-            Switch(rules.workoutLeads, "Workout watch leads", { act.rules(rules.copy(workoutLeads = it)) }, tip = "During a workout, the watch it was started on comes first.")
+            kinds.forEachIndexed { i, k -> Order(Say.kind(k), s.devices.filter { s.kindOf(it) == k }.joinToString("  ") { s.nameOf(it) + if (rules.isMain(it)) " (main)" else "" }.ifEmpty { null }, i > 0, i < kinds.lastIndex, { up -> act.rules { r -> r.copy(order = swap(r.order, k, kinds[if (up) i - 1 else i + 1])) } }) }
+            s.devices.groupBy(s.kindOf).values.filter { it.size > 1 }.forEach { same -> Mid("Main ${Say.kind(s.kindOf(same[0])).lowercase()}", Type.label, Modifier.padding(top = 12.dp)); Words(same.map(s.nameOf), same.indexOfFirst(rules::isMain), { act.rules { r -> r.leading(same[it], same) } }) }
+            Switch(rules.workoutLeads, "Workout watch leads", { on -> act.rules { r -> r.copy(workoutLeads = on) } }, tip = "During a workout, the watch it was started on comes first.")
             val many = remember(a) { a.resolved.filter { (k, d) -> k in a.selected && d.values.flatMap { r -> r.parts.map { it.device } + r.others.map { it.device } }.distinct().size > 1 || (!rules.isDefaultFor(k) && k in a.selected) }.keys.plus(rules.measures.keys.filter { !rules.isDefaultFor(it) && Resolver.settles(it) && it !in a.resolved }).sortedBy { a.labelOf(it) } }
             if (many.isNotEmpty()) { Part("By measure"); many.forEach { k -> Line(a.labelOf(k), { act.go(Place.Rule(k)) }, value = if (rules.isDefaultFor(k)) "Same order" else "Your own") } }
-            if (rules != SourceRules()) Word("Put all back", { act.rules(SourceRules()) }, Modifier.padding(top = 10.dp).flush(), strong = false)
+            if (rules != SourceRules()) Word("Put all back", { act.rules { SourceRules() } }, Modifier.padding(top = 10.dp).flush(), strong = false)
         }
     }
 }
@@ -113,7 +115,7 @@ fun RulePage(s: Scene, act: Acts, key: String) {
     val rule = a.rules.copy(measures = a.rules.measures + (group to old.copy(first = first, overlap = overlap, leftOut = out)))
     var seen by remember { mutableStateOf<List<RulesPreview>?>(null) }
     LaunchedEffect(rule, touched) { seen = if (touched) act.preview(rule) else null }
-    Page(a.labelOf(key), act::back, tip = Say.rule(Resolver.ruleOf(key)), foot = { Row(verticalAlignment = Alignment.CenterVertically) { Do("Use this", { act.rules(rule); act.back() }, enabled = touched); if (!a.rules.isDefaultFor(key)) { Spacer(Modifier.weight(1f)); Word("Put back", { act.rules(a.rules.copy(measures = a.rules.measures - group)); act.back() }, strong = false) } } }) {
+    Page(a.labelOf(key), act::back, tip = Say.rule(Resolver.ruleOf(key)), foot = { Row(verticalAlignment = Alignment.CenterVertically) { Do("Use this", { act.rules { r -> r.copy(measures = r.measures + (group to rule.measure(key))) }; act.back() }, enabled = touched); if (!a.rules.isDefaultFor(key)) { Spacer(Modifier.weight(1f)); Word("Put back", { act.rules { r -> r.copy(measures = r.measures - group) }; act.back() }, strong = false) } } }) {
         Part("Order")
         first.forEachIndexed { i, d ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -90,11 +90,21 @@ class DayTable(
         fun of(resolved: List<Resolved>, plain: DayTable = DayTable(emptyMap()), coverage: Set<LocalDate> = emptySet()): DayTable {
             val byKey = resolved.groupBy { it.key }
             return DayTable(
-                plain.values + byKey.mapValues { (key, rows) -> withZeros(key, rows.associate { it.day to it.value }, coverage) },
+                plain.values + byKey.mapValues { (key, rows) -> withZeros(key, if (key == Signals.HEART_RATE.key) allHours(rows) else rows.associate { it.day to it.value }, coverage) },
                 plain.units + byKey.mapValues { (_, rows) -> rows.first().unit },
                 byKey.mapValues { (key, rows) -> SourceShifts.find(key, rows) }.filterValues { it.isNotEmpty() },
                 byKey.filterKeys(SourceShifts::watched).mapValues { (key, rows) -> DeviceDays(key, rows) }.filterValues { it.many },
             )
+        }
+
+        /**
+         * The mean of a day as if every hour had been worn: each hour is held against this person's usual for that hour. Else a watch
+         * that is charged at night would tell of a faster heart, and a ring that only knows the night of a slower one.
+         */
+        private fun allHours(rows: List<Resolved>): Map<LocalDate, Double> {
+            val usual = (0..23).map { h -> rows.mapNotNull { it.hours.getOrNull(h) }.takeIf { it.isNotEmpty() }?.let(Stats::median) }
+            val whole = usual.filterNotNull().takeIf { it.isNotEmpty() }?.average() ?: return rows.associate { it.day to it.value }
+            return rows.associate { r -> r.day to (r.hours.withIndex().mapNotNull { (h, v) -> v?.let { it - usual[h]!! } }.takeIf { it.isNotEmpty() }?.let { whole + it.average() } ?: r.value) }
         }
 
         /**

@@ -97,8 +97,8 @@ private fun DayView(s: Scene, act: Acts, day: Long?, onDay: (Long?) -> Unit) {
                     if (!inParts) { if (told2.any { it != p.device }) Word("Change the order", { act.go(Place.Rule(told.key)) }, Modifier.flush()) }
                     val others = if (!inParts) emptyList() else l.devices.filter { o -> o.device != p.device && o.device in told2 && o.spans.any { it.start < p.until && it.end > p.at } }
                     if (others.isNotEmpty() || p.why == Why.YOUR_CHOICE) Row {
-                        others.take(2).forEach { o -> Word("Use ${s.nameOf(o.device)}", { act.rules(a.rules.copy(stretches = a.rules.stretches.filterNot { it.from < p.until && it.until > p.at && it.key == told.key } + ai.ebbflow.rhythm.StretchChoice(p.at, p.until, o.device, told.key))); picked = null }) }
-                        if (p.why == Why.YOUR_CHOICE) Word("Put back", { act.rules(a.rules.copy(stretches = a.rules.stretches.filterNot { it.from < p.until && it.until > p.at && (it.key == told.key || it.key == null) })); picked = null }, strong = false)
+                        others.take(2).forEach { o -> Word("Use ${s.nameOf(o.device)}", { act.rules { r -> r.copy(stretches = r.stretches.filterNot { it.from < p.until && it.until > p.at && it.key == told.key } + ai.ebbflow.rhythm.StretchChoice(p.at, p.until, o.device, told.key)) }; picked = null }) }
+                        if (p.why == Why.YOUR_CHOICE) Word("Put back", { act.rules { r -> r.copy(stretches = r.stretches.filterNot { it.from < p.until && it.until > p.at && (it.key == told.key || it.key == null) }) }; picked = null }, strong = false)
                     }
                 }
             }

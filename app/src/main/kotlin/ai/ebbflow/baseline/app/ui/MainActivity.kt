@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun lead(to: String) {
-        when { to.startsWith(EVENING) -> { vm.home(); vm.eveningDay = to.substringAfter(':', "").toLongOrNull(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) } }
+        when { to.startsWith(EVENING) -> { vm.home(); vm.eveningDay = to.substringAfter(':', "").toLongOrNull(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.toToday.value++; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) follow(intent)
         setContent {
             val recorder: StreamViewModel = viewModel()
-            val s by vm.scene.collectAsStateWithLifecycle(); val room by vm.room.collectAsStateWithLifecycle(); val pages by vm.pages.collectAsStateWithLifecycle(); val evening by vm.evening.collectAsStateWithLifecycle(); val told by vm.told.collectAsStateWithLifecycle()
+            val s by vm.scene.collectAsStateWithLifecycle(); val room by vm.room.collectAsStateWithLifecycle(); val pages by vm.pages.collectAsStateWithLifecycle(); val evening by vm.evening.collectAsStateWithLifecycle(); val told by vm.told.collectAsStateWithLifecycle(); val toToday by vm.toToday.collectAsStateWithLifecycle()
             var asked by rememberSaveable { mutableStateOf(false) }
 
             LifecycleResumeEffect(Unit) { vm.catchUp(); onPauseOrDispose { } }
@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
                 override fun unlog(h: Habit, day: LocalDate) = vm.unlog(h, day)
                 override fun drop(key: String) = vm.drop(key)
                 override fun hush(id: String) = vm.hush(id)
-                override fun rules(r: SourceRules) = vm.rules(r)
+                override fun rules(by: (SourceRules) -> SourceRules) = vm.rules(by)
                 override fun select(key: String, on: Boolean) = vm.select(key, on)
                 override suspend fun lines(day: LocalDate, key: String?) = vm.repo.lines(day, key)
                 override suspend fun graph(a: Analysis) = vm.repo.graph(a)
@@ -144,14 +144,14 @@ class MainActivity : ComponentActivity() {
             } }
 
             EbbflowTheme { Ground {
-                Shell(s, act, room, { vm.room.value = it }, pages, evening, { vm.evening.value = false }, vm.eveningDay) {
+                Shell(s, act, room, { vm.room.value = it }, pages, evening, { vm.evening.value = false }, vm.eveningDay, toToday) {
                     val eeg by recorder.state.collectAsStateWithLifecycle()
                     RecorderPage(eeg, { if (BluetoothPermissions.allGranted(this@MainActivity)) recorder.start() else { askedAt = SystemClock.elapsedRealtime(); bluetooth.launch(BluetoothPermissions.required()) } }, recorder::stop) { vm.back(); vm.sync() }
                 }
                 UndoBar(told?.text, told?.undo?.let { { vm.undo() } }, above = if (pages.isEmpty() && !evening) 64.dp else 84.dp) { vm.told.value = null }
             } }
             BackHandler(evening || pages.isNotEmpty() || room != Room.TODAY) { if (evening) vm.evening.value = false else if (pages.isNotEmpty()) { if (pages.last() == Place.Restore) vm.restoreCancel(); vm.back() } else vm.room.value = Room.TODAY }
-            LaunchedEffect(told) { val t = told ?: return@LaunchedEffect; delay(if (t.undo != null) 8_000 else 4_000); if (vm.told.value === t) vm.told.value = null }
+            LaunchedEffect(told) { val t = told ?: return@LaunchedEffect; delay(getSystemService(android.view.accessibility.AccessibilityManager::class.java).let { m -> val ms = if (t.undo != null) 8_000 else 4_000; if (Build.VERSION.SDK_INT >= 29) m.getRecommendedTimeoutMillis(ms, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS or android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT) else ms }.toLong()); if (vm.told.value === t) vm.told.value = null }
         }
     }
 

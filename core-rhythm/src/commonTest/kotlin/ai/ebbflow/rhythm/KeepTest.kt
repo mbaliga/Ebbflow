@@ -144,6 +144,22 @@ class KeepTest {
         assertFalse(said(30.0).contains("workout")); assertTrue(said(90.0).contains("Big workout"), said(90.0))
     }
 
+    @Test fun aWatchChargedAtNightIsNoFasterHeart() {
+        val r = kotlin.random.Random(6)
+        fun heart(back: Int, hours: Iterable<Int>) = hours.map { h -> Observation.of("hr", today.minusDays(back).atMs(h, 0, zone), (if (h < 7 || h == 23) 56.0 else 72.0) + r.nextDouble() * 6 + back % 4, "bpm", Resolution.SAMPLE, hc, zone.id, untilMs = today.minusDays(back).atMs(h, 30, zone), device = "W", app = "a", deviceKind = DeviceKind.WATCH) }
+        for ((was, now) in listOf((0..23) to (7..22), (7..22) to (0..23), (0..23) to (0..6))) {
+            val l = ledger(); l.add((41..110).flatMap { heart(it, was) } + (1..40).flatMap { heart(it, now) }); l.settleChanged(); val a = l.analyse()
+            assertTrue(a.views.changes(listOf("hr")).isEmpty(), "$was to $now: ${a.views.changes(listOf("hr"))}")
+            assertEquals(a.resolved["hr"]!!.getValue(today.minusDays(1)).value, a.views.row("hr", today.minusDays(1), Like(Like.By.ALL)).value, "the number is what was told")
+        }
+    }
+
+    @Test fun aDayWithoutAWordIsForgottenAndNotWithout() {
+        val l = ledger(); val c = Habit("h-caffeine", "caffeine.mg", "Coffee", HabitHow.AMOUNT, since = today.minusDays(60).toString()); val e = Habit("h-energy", "energy.felt", "Energy", HabitHow.SCALE, since = today.minusDays(60).toString()); l.change { it.adding(c).adding(e) }
+        for (d in 1..60) if (d % 5 != 0) { l.log(e, today.minusDays(d), 3.0); if (d % 7 != 1) l.log(c, today.minusDays(d), 160.0) }
+        val days = l.table().days("caffeine.mg"); assertNull(days[today.minusDays(5)], "nothing was written"); assertEquals(0.0, days[today.minusDays(8)], "they were there and had none")
+    }
+
     @Test fun forgettingToWriteIsNoLink() {
         val r = kotlin.random.Random(9); val l = ledger(); val hs = listOf("habit.stretch" to "Stretch", "habit.floss" to "Floss").map { (k, n) -> Habit("own-$n", k, n, HabitHow.DONE, since = today.minusDays(84).toString()) }; hs.forEach { h -> l.change { it.adding(h) } }
         for (d in 1..84) if (r.nextDouble() < 0.7) hs.forEach { if (r.nextDouble() < 0.8) l.log(it, today.minusDays(d)) }
