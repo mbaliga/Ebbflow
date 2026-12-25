@@ -156,9 +156,16 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
         change("DELETE FROM labels WHERE key = ?", (was - left)) { setString(1, it) }
         was - left
     }
+    /** The signals [src] told something about. */
+    fun toldBy(src: String): Set<String> = all("SELECT DISTINCT key FROM obs WHERE src = ?", src) { getString(1) }.toSet()
+    /** The names of [keys] that have no reading here any more go. Which ones. */
+    fun unlabelKeys(keys: Set<String>): Set<String> = keys.filterTo(HashSet()) { held(it) == 0 }.also { gone -> change("DELETE FROM labels WHERE key = ?", gone) { setString(1, it) } }
+    /** When [src] was last taken out, and puts back what was taken out then, and nothing from before. */
+    fun outAt(src: String): Long? = one("SELECT MAX(retracted) FROM obs WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", src) { getLong(1).takeIf { !wasNull() } }
+    fun resumeFrom(src: String, at: Long) = change("UPDATE obs SET retracted = NULL, retracted_by = NULL WHERE src = ? AND retracted = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it); setLong(2, at) }
     override fun withdrawnSources() = takenOut().keys.toList()
-    /** An older file can end in the middle of a stretch: a count that is less than what is here already takes nothing back. */
-    fun grown(rows: List<Observation>): List<Observation> { val last = latestAt(rows.first().src) ?: return rows; val until = rows.maxOf { it.atMs }; if (until >= last) return rows
+    /** A file the person wrote themselves says what they mean. Another app's older one can end in the middle of a stretch: a count that is less than what is here already takes nothing back. */
+    fun grown(rows: List<Observation>): List<Observation> { if (rows.first().src == "import:table") return rows; val last = latestAt(rows.first().src) ?: return rows; val until = rows.maxOf { it.atMs }; if (until >= last) return rows
         val end = rows.filter { it.untilMs != null && it.atMs >= until - 3_600_000 }; val here = end.chunked(500).flatMap { l -> all("SELECT id, value FROM obs WHERE id IN (${marks(l.size)})", *l.map { it.id }.toTypedArray()) { getString(1) to getDouble(2) } }.toMap()
         return rows.filter { r -> here[r.id].let { it == null || r.value >= it } } }
     /** The names of devices that have no reading here any more go. Which ones. */

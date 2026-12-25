@@ -111,9 +111,13 @@ class Core(
         "rules" -> { ledger.rules = JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")); changed() }
         "select" -> { select(a.text("key"), a.flag("on")); changed() }
         "drop" -> { dropKept(a.text("key")); changed().also { scrub() } }
-        "remove" -> { val src = a.text("src"); ledger.withdraw(listOf(src)); if (src == STEPS_SRC) store.putText(NO_STEPS, "1"); back = { putBack(src) }; changed() }
+        "remove" -> { val src = a.text("src"); val more = src in store.takenOut(); ledger.withdraw(listOf(src)); if (src == STEPS_SRC) store.putText(NO_STEPS, "1")
+            // What had been taken out before stays out.
+            val at = store.outAt(src); back = { if (more && at != null) { store.resumeFrom(src, at); ledger.settleAll() } else putBack(src) }; changed() }
         "putback" -> { putBack(a.text("src")); changed() }
-        "forget" -> { store.together { val gone = store.forget(a.text("src"));
+        "forget" -> { store.together { unwiped(); val keys = store.toldBy(a.text("src")); val gone = store.forget(a.text("src"))
+            // Such as the names of apps.
+            store.unlabelKeys(keys).filter { k -> ledger.mine.habits.none { it.key == k } }.let { none -> none.forEach(::unname); ledger.change { it.copy(names = it.names - none.toSet(), hidden = it.hidden - none.toSet()) } }
             unnamed(gone); val src = a.text("src"); listOf("until:", "held:").forEach { store.putText(it + src, null) }
             // Since when it was hidden is still needed, and not what it was.
             store.text("normals.hid")?.let { t -> store.putText("normals.hid", t.lines().filterNot { it.endsWith(" $src") || it.endsWith(" ever") }.plus("${now()} ever").joinToString("\n")) } }; back = null; changed().also { scrub() } }
@@ -207,22 +211,23 @@ class Core(
     }
 
 
-    private fun select(key: String, on: Boolean) {
+    /** One step: a phone that stops the app halfway must not leave a switch that says one thing and a record that says another. */
+    private fun select(key: String, on: Boolean) { back = if (key in Signals.SENSITIVE) null else back; store.together { switch(key, on) }; if (!on) File(cache, "out").deleteRecursively() }
+    private fun switch(key: String, on: Boolean) {
         ledger.select(key, on)
         if (on) ledger.change { it.copy(hidden = it.hidden - key) }
         if (key !in Signals.SENSITIVE) return
-        back = null
         if (on == key in ledger.mine.open) return
         if (on) { ledger.change { it.copy(open = it.open + key) }; return }
         // Off: hidden and out of every number and every open file. What is here stays, and is back when it is on again.
-        ledger.change { it.copy(open = it.open - key) }; File(cache, "out").deleteRecursively()
+        ledger.change { it.copy(open = it.open - key) }
     }
     /** Devices that are gone are in no name and no rule. */
     private fun unnamed(gone: Set<String>) { if (gone.isNotEmpty()) { ledger.change { it.copy(names = it.names - gone) }; ledger.rules = ledger.rules.let { r -> r.only(r.named() - gone) { false } } } }
     /** What is kept of a sensitive signal that is off goes for good, with the habits, tests and words about it. */
     private fun dropKept(key: String) {
         if (!ledger.mine.off(key)) throw CannotRead("gone")
-        store.together { ledger.change { it.without(key) }; ledger.dropKept(key); unname(key); unnamed(store.unlabel()) }
+        store.together { unwiped(); ledger.change { it.without(key) }; ledger.dropKept(key); unname(key); unnamed(store.unlabel()) }
         back = null
     }
     private fun Mine.without(key: String) = copy(habits = habits.filterNot { it.key == key }, names = names - key, hidden = hidden - key, merged = merged.filterNot { (k, v) -> k == key || v == key }, notHabits = notHabits.filterNotTo(HashSet()) { it.substringBefore('@') == key },
@@ -232,6 +237,8 @@ class Core(
     private fun putBack(src: String) { ledger.resume(listOf(src)); if (src == STEPS_SRC) store.putText(NO_STEPS, null) }
     /** Not even its name stays among the signals that were switched. */
     private fun unname(key: String) = listOf(Ledger.SELECTED, "unselected").forEach { t -> store.text(t)?.let { store.putText(t, it.split('\n').minus(key).joinToString("\n")) } }
+    /** Written with the delete itself: should the phone stop the app before [scrub] is done, the next start does it. */
+    private fun unwiped() { if (sample == null) own.putText(UNWIPED, "1") }
     /** After something was deleted for good: nothing of it is left in the file or beside it. With no room for that now, it is done at the next start. */
     private fun scrub() {
         File(cache, "out").deleteRecursively()
@@ -305,7 +312,7 @@ class Core(
         val others = ledger.mine.habits.filter { it.id != id && it.how != HabitHow.AUTOMATIC && it.key in one }; val same = ledger.mine.habits.any { it.id != id && it.key == key }
         // Joined with another habit, its days are that one's too: they go there, where that one has none.
         val heir = if (same) null else (others.firstOrNull { it.key == ledger.mine.joins[key] } ?: others.firstOrNull())?.key
-        store.together {
+        store.together { unwiped()
             if (typed && heir != null) store.handOver(key, heir) else if (typed && others.isEmpty()) (if (same) listOf(key) else one).forEach(store::dropMine)
             ledger.change { m -> m.copy(habits = m.habits - h).let { x -> if (same || !(own || store.held(key) == 0)) x else
                 // The days it was kept and not done go along with those it was.
@@ -414,7 +421,7 @@ class Core(
                 // Bringing a file in again is a yes to what is in it, and not to all that was ever taken out.
                 val src = read.readings.first().src; val again = src in own.takenOut()
                 own.together { if (again) own.resume(read.readings.map { it.id }); ledger.addNewest(own.grown(read.readings), names); ledger.readUntil(src, read.readings.maxOf { it.untilMs ?: it.atMs }, body = true) }
-                if (again) ledger.settleAll() else ledger.settleChanged()
+                if (again && src !in own.takenOut()) ledger.resume(listOf(src)) else if (again) ledger.settleAll() else ledger.settleChanged()
                 span = read.readings.minOf { it.atMs }..read.readings.maxOf { it.atMs }
             }
         }

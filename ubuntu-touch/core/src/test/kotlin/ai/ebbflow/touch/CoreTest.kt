@@ -314,9 +314,24 @@ class CoreTest {
         assertTrue("habits have a year too", "habit.evening-walk" in c.ask("year").list("keys").map { it["id"].text })
     }
 
-    @Test fun `a file that ends in the middle of a walk takes nothing back`() = core().use { c -> fun file(n: String, v: Int, more: Boolean) = csv(n, listOfNotNull("steps,${day(1)}T07:30,${day(1)}T08:00,$v,W,watch", "steps,${day(1)}T18:00,${day(1)}T18:30,900,W,watch".takeIf { more }))
-        c.ask("bring", """{"file":"${file("late.csv", 3000, true)}"}"""); fun n() = c.ask("day", """{"day":"${day(1)}"}""").list("signals").first { it["key"].text == "steps" }["value"].jsonPrimitive.double
-        c.ask("bring", """{"file":"${file("early.csv", 1000, false)}"}"""); assertEquals(3900.0, n(), 1.0); c.ask("bring", """{"file":"${file("grown.csv", 3200, true)}"}"""); assertEquals(4100.0, n(), 1.0)
+    @Test fun `a file that ends in the middle of a walk takes nothing back`() { val t = now.toEpochMilliseconds(); val q = 900_000L
+        fun o(at: Int, v: Double, src: String) = ai.ebbflow.rhythm.Observation.of("steps", t + at * q, v, "count", ai.ebbflow.rhythm.Resolution.SAMPLE, src, zone.id, untilMs = t + (at + 1) * q, algo = "x")
+        for ((src, kept) in listOf("import:gadgetbridge" to 1, "import:table" to 2)) SqliteStore(File(folder.newFolder(), "g.db")).use { s -> s.insert(listOf(o(0, 500.0, src), o(1, 800.0, src), o(9, 100.0, src)))
+            assertEquals("older, cut off", kept, s.grown(listOf(o(0, 500.0, src), o(1, 300.0, src))).size); assertEquals("newer", 3, s.grown(listOf(o(0, 400.0, src), o(1, 900.0, src), o(9, 120.0, src))).size) }
+    }
+
+    @Test fun `the names of apps go with what told of them`() { val home = folder.newFolder(); val made = File(folder.newFolder(), "s.db"); val zip = File(folder.newFolder(), "a.zip"); val src = "import:usage"; val app = "app.minutes.org.example.notes"; val t = now.toEpochMilliseconds()
+        SqliteStore(made).use { s -> val l = ai.ebbflow.rhythm.Ledger(s, "android", { zone }, { now }); l.add((1..9).map { ai.ebbflow.rhythm.Observation.of(app, t - it * 86_400_000L, 20.0, "min", ai.ebbflow.rhythm.Resolution.DAY, src, zone.id, algo = "x") }, mapOf(app to "Private Notes")); l.settleAll()
+            zip.outputStream().use { f -> ai.ebbflow.rhythm.ZipSink(f).use { l.export(it, locked = true) } } }
+        core(home).use { c -> c.ask("bring", """{"file":"$zip"}"""); c.ask("rename", """{"key":"$app","name":"ZZnotes"}"""); c.ask("remove", """{"src":"$src"}"""); c.ask("forget", """{"src":"$src"}""") }
+        val raw = File(home, "record.db").readText(Charsets.ISO_8859_1); for (w in listOf("org.example", "Private Notes", "ZZnotes", "import:usage", "touch.unwiped")) assertFalse(w, w in raw)
+    }
+
+    @Test fun `a table that was put right counts, and undo brings back only what was just taken out`() = core().use { c -> fun row(i: Int, v: Int) = "steps,${day(i)}T09:00,${day(i)}T09:30,$v,W,watch"
+        fun n(i: Int) = c.ask("day", """{"day":"${day(i)}"}""").list("signals").firstOrNull { it["key"].text == "steps" }?.jsonObject?.let { it["value"] as? kotlinx.serialization.json.JsonPrimitive }?.double
+        c.ask("bring", """{"file":"${csv("a.csv", listOf(row(3, 50000), row(1, 4000)))}"}"""); c.ask("bring", """{"file":"${csv("b.csv", listOf(row(3, 5000)))}"}"""); assertEquals(5000.0, n(3)!!, 1.0)
+        c.ask("remove", """{"src":"import:table"}"""); c.ask("bring", """{"file":"${csv("c.csv", listOf(row(2, 6000)))}"}"""); assertEquals(null, n(3)); now = now + 1.hours; c.ask("remove", """{"src":"import:table"}"""); assertEquals(null, n(2)); c.ask("undo"); assertEquals(6000.0, n(2)!!, 1.0); assertEquals("taken out before", null, n(3)); now = now - 1.hours
+        c.ask("bring", """{"file":"${csv("d.csv", listOf(row(3, 5000), row(1, 4000)))}"}"""); assertEquals(0, c.ask("sources").list("out").size); assertEquals(5000.0, n(3)!!, 1.0)
     }
 
     @Test fun `two habits that are one are ticked, added to and taken back from either`() = core().use { c -> fun row(l: String) = c.ask("habits").list("habits").single { it["label"].text == l }
