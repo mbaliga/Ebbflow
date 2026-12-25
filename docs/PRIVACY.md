@@ -1,6 +1,6 @@
 # Ebbflow privacy policy
 
-Draft for the Play listing, 23 December 2026. The in-app page (Settings > Privacy, and the page Health
+Draft for the Play listing, 25 December 2026. The in-app page (Settings > Privacy, and the page Health
 Connect opens) says the same in fewer words.
 
 ## Stays on your phone
@@ -16,7 +16,8 @@ Only what you allow, one source at a time, and nothing before you press Start.
 - **Health Connect:** steps, distance, floors, active energy, workouts, heart rate, resting heart rate,
   heart rate variability, breathing rate, blood oxygen, skin temperature, sleep, water, caffeine (the only
   thing read from food records) and mindfulness, with the device and app each came from. **Weight and
-  periods** are off until you turn each on. If you allow it separately, Ebbflow also reads while it is
+  periods** are off until you turn each on. While one is off, Ebbflow doesn't ask Health Connect for it, even if
+  Android would allow it. If you allow it separately, Ebbflow also reads while it is
   closed, or up to two years back. It never writes to Health Connect.
 - **Phone use** (Usage Access): which app was open and for how long, when the screen was on, unlocks, and
   when dark theme was on.
@@ -36,19 +37,22 @@ A link is not a cause. Ebbflow does not diagnose, treat or advise, and is not a 
 
 ## How it leaves the phone
 
-Only by you: an export you save, a backup locked with your passphrase in a folder you pick, or your normal
+Only by you: an export you save (what is on, not locked), a backup locked with your passphrase in a folder you pick, or your normal
 and links (never the readings) read by another app on this phone that you switch on under Sharing. If your
 backup folder is synced by another app, the locked file goes where that app sends it.
 
 ## Taking it back
 
-Stop a source under Settings > Sources and its readings leave your rhythm, normal and graph; an export
-still lists them as withdrawn. Settings > Delete everything wipes the phone's copy at once. So does
+Stop a source under Settings > Sources, or switch off something under Settings > Sensitive, and nothing more is
+read. What is already here is hidden: it leaves your rhythm, normal, graph and every export, and comes back if you
+switch it on again. A locked backup keeps a stopped source's readings, and what you wrote down yourself for
+something that is off; never what a source said about it. Settings > Sensitive can delete what it kept, for good. Settings > Delete everything wipes the phone's copy at once. So does
 uninstalling. Access can also be removed in Health Connect, in Usage Access and in each app's permissions.
 
 ## Made-up samples
 
-Samples are kept in a file of their own, marked while they show, never exported, and deleted when you leave.
+Samples are kept in a file of their own, marked while they show, never on the widget, never exported, and deleted
+when you leave.
 
 ## Health Connect
 

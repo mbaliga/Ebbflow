@@ -127,9 +127,14 @@ object Habits {
 
     // A person's own readings.
 
+    /** One a day, and a later one takes the place of the first: ticks, scales, and a weight, which is typed and never added up. */
+    fun single(h: Habit) = h.how != HabitHow.AMOUNT || typed(h.key)
+    /** Only a typed number makes sense: no tap can add to it. */
+    fun typed(key: String) = key == "weight.kg"
+
     fun reading(h: Habit, day: LocalDate, value: Double, now: Long, zone: TimeZone): Observation {
         // One a day for a tick or a scale, so a second tap changes the first; amounts add up.
-        val at = if (h.how == HabitHow.AMOUNT && h.key != "weight.kg") (if (day == localDay(now, zone)) now else day.atMs(12, 0, zone) + now % 3_600_000) else day.atMs((h.at ?: 720) / 60, (h.at ?: 720) % 60, zone)
+        val at = if (!single(h)) (if (day == localDay(now, zone)) now else day.atMs(12, 0, zone) + now % 3_600_000) else day.atMs((h.at ?: 720) / 60, (h.at ?: 720) % 60, zone)
         val kind = Signals.kindOf(h.key)
         return Observation.of(h.key, at, value, kind.unit, Resolution.SESSION, Mine.ME, zone.id, privacy = if (h.key in Signals.SENSITIVE) PrivacyClass.MEDICAL else PrivacyClass.PRIVATE)
     }
