@@ -222,9 +222,17 @@ class Views(private val a: Analysis) {
         return MeasureRow(key, label, shown, shown?.let { Say.value(key, it, unit) } ?: "–", place, tag, strip, aloud, off)
     }
 
+    /** What to compare with first. With a new watch four Wednesdays say too little of the body, and all weekdays enough. */
+    private fun first(day: LocalDate, choices: List<Like>): Like {
+        val best = likeness.first(day, choices); if (best.by != Like.By.WEEKDAY) return best
+        val part = choices.firstOrNull { it.by == Like.By.WEEK_PART } ?: return best
+        fun told(like: Like): Int { val days = likeness.days(day, like); return main().count { k -> val c = a.days.comparable(k); days.count { it in c } >= 5 } }
+        return if (told(part) >= told(best) + 3) part else best
+    }
+
     fun today(day: LocalDate = now, like: Like? = null): TodayView {
         val choices = likeness.choices(day)
-        val chosen = choices.indexOf(like).takeIf { it >= 0 } ?: choices.indexOf(likeness.first(day, choices)); val pick = choices[chosen]
+        val chosen = choices.indexOf(like).takeIf { it >= 0 } ?: choices.indexOf(first(day, choices)); val pick = choices[chosen]
         val before = likeness.days(day, pick)
         val rows = main().map { row(it, day, pick, before) }.let { l -> val (yes, no) = l.withIndex().partition { it.value.value != null || it.index < FIRST }; (yes + no).map { it.value } }
             // What the headline names comes first, so it can be seen without looking for it.
@@ -251,7 +259,7 @@ class Views(private val a: Analysis) {
     }
 
     fun measure(key: String, day: LocalDate = now, like: Like? = null): MeasureView {
-        val choices = likeness.choices(day); val pick = like?.takeIf { it in choices } ?: likeness.first(day, choices)
+        val choices = likeness.choices(day); val pick = like?.takeIf { it in choices } ?: first(day, choices)
         val row = row(key, day, pick)
         val normal = a.snapshot?.baseline?.signal(key)
         val usual = normal?.hourly.orEmpty(); val here = a.hoursOf(key, day)
@@ -274,7 +282,7 @@ class Views(private val a: Analysis) {
 
     private fun mark(e: ChangeEvent): ChangeMark {
         val from = LocalDate.parse(e.from); val until = LocalDate.parse(e.until)
-        val reason = a.mine.marks.filter { m -> m.first <= until && (m.last ?: now) >= from.minusDays(2) }.maxByOrNull { it.first }
+        val reason = a.mine.marks.filter { it.first <= until && it.mayExplain(from) }.minByOrNull { abs(it.first.toEpochDay() - from.toEpochDay()) }
         fun v(x: Double) = Say.value(e.key, x, e.unit)
         return ChangeMark(e.key, a.labelOf(e.key), from.toEpochDay(), until.toEpochDay(), e.direction == Direction.UP, e.before, e.after,
             if (e.unit == ChangeDetector.DAYS_A_WEEK) "${Say.oneDecimal(e.before)} > ${v(e.after)}" else if (v(e.before) == v(e.after) && e.unit != "min" && e.unit != Say.CLOCK) "${Say.oneDecimal(e.before)} > ${Say.oneDecimal(e.after)} ${e.unit}" else "${v(e.before)} > ${v(e.after)}",
@@ -330,7 +338,7 @@ class Views(private val a: Analysis) {
         const val ODD = 1.6
         /** Of a dozen things two are always a little off. */
         const val ODD_OF_MANY = 2.0
-        const val ODD_OF_TWENTY = 2.5
+        const val ODD_OF_TWENTY = 3.0
 
         val MAIN = listOf("sleep.minutes", "sleep.midpoint", "hr.resting", "hrv.rmssd", "hrv.sdnn", "steps", "exercise.minutes", "phone.screen.minutes", "screen.minutes",
             "screen.late.minutes", "phone.unlocks", "phone.rest.minutes", "mindful.minutes", "bocal.practice.minutes", "runout.listening.minutes", "reading.minutes", "mood", "energy.felt", "stress.felt",

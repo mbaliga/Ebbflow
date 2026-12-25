@@ -135,7 +135,7 @@ fun RulePage(s: Scene, act: Acts, key: String) {
 fun SignalsPage(s: Scene, act: Acts) {
     val a = s.a ?: return; var apps by rememberSaveable { mutableStateOf(false) }
     Page("Measures", act::back, tip = "What your normal is made of. The rest is still recorded.") {
-        Row(Modifier.flush()) { Word("Save my normal", { act.saveNormal() }, strong = false, enabled = a.snapshot != null) }
+        Row(Modifier.flush()) { Word("Save my normal", { act.saveNormal() }, strong = false, enabled = a.snapshot != null && !s.sample) }
         val (app, rest) = a.available.partition { it.startsWith(Signals.APP_MINUTES_PREFIX) }
         rest.sortedBy { a.labelOf(it) }.forEach { k -> val hidden = k in a.mine.hidden; Switch(k in a.selected && !hidden, a.labelOf(k), { on -> if (on && hidden) act.change(null) { it.copy(hidden = it.hidden - k) }; act.select(k, on) }, hint = a.snapshot?.baseline?.signal(k)?.takeIf { !it.comesAndGoes }?.let { Say.value(k, it.center, it.unit) }) }
         if (app.isNotEmpty()) { Line("Apps", { apps = !apps }, value = "${app.size}", go = false); if (apps) app.sortedByDescending { a.days.days(it).values.sum() }.take(40).forEach { k -> Switch(k in a.selected, a.labelOf(k), { act.select(k, it) }) } }

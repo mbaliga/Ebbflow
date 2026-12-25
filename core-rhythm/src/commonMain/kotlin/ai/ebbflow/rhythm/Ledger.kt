@@ -276,11 +276,11 @@ class Ledger(
         return body.mapNotNullTo(HashSet()) { r -> r.day.takeIf { it != today && (any || r.parts.any { p -> p.device in worn } || r.others.any { o -> o.device in worn }) } }
     }
 
-    /** Signals the person joined are one: the one that stays wins where both have a day. */
+    /** Signals the person joined are one: the one that stays wins where both have a day, but its nothing is no answer to the other's something. */
     private fun merged(plain: Map<String, Map<LocalDate, Double>>, m: Mine): Map<String, Map<LocalDate, Double>> {
         if (m.merged.isEmpty()) return plain
         val out = plain.toMutableMap()
-        m.merged.forEach { (gone, stays) -> val g = out.remove(gone); if (g != null) out[stays] = g + out[stays].orEmpty() }
+        m.merged.forEach { (gone, stays) -> val g = out.remove(gone); if (g != null) { val s = out[stays].orEmpty(); out[stays] = g + s.filter { (d, v) -> v != 0.0 || (g[d] ?: 0.0) == 0.0 } } }
         return out
     }
 
@@ -391,7 +391,7 @@ class Ledger(
             }
         }
         val hushed = a.baselines.flatMapTo(HashSet()) { b -> b.signals.map { it.key } }.filter { m.off(it) || gone(it) }
-        repo.writeMetrics(sink, a.days)
+        repo.writeMetrics(sink, a.days, a.today)
         repo.writeResolved(sink, settled.values.flatMap { it.values }, a.sources)
         repo.writeBaselines(sink, a.baselines.map { it.without(hushed) }.filter { it.signals.isNotEmpty() })
         repo.writeDerived(sink, a.snapshot?.changes.orEmpty(), a.snapshot?.graph)

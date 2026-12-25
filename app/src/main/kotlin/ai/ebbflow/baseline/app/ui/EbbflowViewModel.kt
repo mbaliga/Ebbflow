@@ -68,7 +68,8 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
 
     init { run { repo.redraw(); opened = true; repo.sync() } }
 
-    private fun run(what: suspend CoroutineScope.() -> Unit) { viewModelScope.launch(full, block = what) }
+    /** Not in this screen's own scope: a habit tapped just before Ebbflow is swiped away is still written. */
+    private fun run(what: suspend CoroutineScope.() -> Unit) { repo.scope.launch(full, block = what) }
     fun say(text: String?, undo: (suspend () -> Unit)? = null) { told.value = text?.let { Told(it, undo, repo.sampleMode) } }
     fun undo() { val t = told.value; told.value = null; t?.undo?.let { u -> run { if (repo.sampleMode == t.sample) u() } } }
 

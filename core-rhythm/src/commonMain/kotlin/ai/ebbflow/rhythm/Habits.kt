@@ -70,6 +70,7 @@ object Habits {
         Track("runout.listening.minutes", "Listening", 10.0), Track("mindful.minutes", "Mindful time", 5.0), Track("reading.minutes", "Reading", 5.0))
     const val WEEKS = 8
     private const val MIN_SHARE = 0.6
+    private const val ONE_DAY_SHARE = 0.85
 
     /**
      * Looks for behaviour that comes back: in the same two hours, on at least six of ten such days, over at
@@ -101,7 +102,8 @@ object Habits {
             if (own.map { it.key.toEpochDay() / 7 }.distinct().size < 4 || own.size < 5) continue
             val hits = (0..22).associateWith { h -> own.count { it.value[h] + it.value[h + 1] >= t.least } }
             for ((h, n) in hits.entries.sortedByDescending { it.value }) {
-                if (n < MIN_SHARE * own.size || (h - 2..h + 2).any { it in taken }) continue
+                // One weekday out of seven is easily hit by chance.
+                if (n < (if (set.size == 1) ONE_DAY_SHARE else MIN_SHARE) * own.size || (h - 2..h + 2).any { it in taken }) continue
                 // Walking at every hour is not a habit at one of them.
                 if (n < 1.3 * hits.values.sorted()[hits.size * 3 / 4]) continue
                 out += Best(set, h, n, own.size); taken += h
@@ -152,7 +154,8 @@ object Habits {
 
     fun reading(h: Habit, day: LocalDate, value: Double, now: Long, zone: TimeZone): Observation {
         // One a day for a tick or a scale, so a second tap changes the first; amounts add up.
-        val at = if (!single(h)) (if (day == localDay(now, zone)) now else day.atMs(12, 0, zone) + now % 3_600_000) else day.atMs((h.at ?: 720) / 60, (h.at ?: 720) % 60, zone)
+        // A weight typed now is newer than what the scale said this morning.
+        val at = if (typed(h.key) && day == localDay(now, zone)) now else if (!single(h)) (if (day == localDay(now, zone)) now else day.atMs(12, 0, zone) + now % 3_600_000) else day.atMs((h.at ?: 720) / 60, (h.at ?: 720) % 60, zone)
         val kind = Signals.kindOf(h.key)
         return Observation.of(h.key, at, value, kind.unit, Resolution.SESSION, Mine.ME, zone.id, privacy = if (h.key in Signals.SENSITIVE) PrivacyClass.MEDICAL else PrivacyClass.PRIVATE)
     }

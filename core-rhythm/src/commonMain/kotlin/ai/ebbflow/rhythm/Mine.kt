@@ -91,6 +91,8 @@ data class Mark(val id: String, val kind: String, val from: String, /** Null whi
     val first: LocalDate get() = LocalDate.parse(from)
     val last: LocalDate? get() = until?.let(LocalDate::parse)
     fun covers(day: LocalDate): Boolean = day >= first && last.let { it == null || day <= it }
+    /** Whether it can be the reason for something that began on [day]: it was there by then, or came within the week after. A later one explains nothing. */
+    fun mayExplain(day: LocalDate): Boolean = first <= day.plusDays(7) && last.let { it == null || it >= day.minusDays(2) }
 }
 
 /** [apart] kinds are compared only with each other: a day in bed is not a slow Tuesday. */
