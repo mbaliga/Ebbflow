@@ -10,6 +10,7 @@ import ai.ebbflow.rhythm.LifeEdge
 import ai.ebbflow.rhythm.LifeGraph
 import ai.ebbflow.rhythm.LifeNode
 import ai.ebbflow.rhythm.Relation
+import ai.ebbflow.rhythm.LinkWord
 import ai.ebbflow.rhythm.Say
 import ai.ebbflow.rhythm.Step
 import ai.ebbflow.rhythm.Thing
@@ -85,7 +86,10 @@ fun GraphRoom(s: Scene, act: Acts, start: String? = null, first: Int = 0) {
                     val out = remember(a) { a.linkViews.filter { it.explainedBy != null } }
                     if (out.isNotEmpty() && !lit) { Part("Explained away"); out.take(4).forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, hint = l.explainedBy, go = false) } }
                     val away = remember(a) { a.linkViews.filter { it.aside } }
-                    if (away.isNotEmpty() && !lit) { Part("Put away"); away.forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, go = false) } }
+                    // A pair that was forgotten isn't worked out any more, so it has no page: it comes back from here.
+                    val forgot = a.mine.words.filter { it.say == LinkWord.Say.FORGET && it.a in a.days.keys && it.b in a.days.keys }
+                    if ((away.isNotEmpty() || forgot.isNotEmpty()) && !lit) { Part("Put away"); away.forEach { l -> Line(l.title, { act.go(Place.Link(l.a, l.b, l.lag)) }, go = false) }
+                        forgot.forEach { w -> Line("${a.labelOf(w.a)} and ${Say.inline(a.labelOf(w.b))}", { act.change("Back in") { m -> m.copy(words = m.words - w) } }, value = "Bring back", go = false) } }
                 }
             }
             Spacer(Modifier.height(36.dp))
