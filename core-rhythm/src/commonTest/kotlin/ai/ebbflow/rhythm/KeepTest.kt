@@ -60,9 +60,32 @@ class KeepTest {
     @Test fun aDayWithoutADrinkCountsWhileItIsKept() {
         val l = ledger(); val h = Habit("h-alcohol", "alcohol.drinks", "Alcohol", HabitHow.AMOUNT, since = today.minusDays(28).toString()); l.change { it.adding(h).copy(open = setOf("alcohol.drinks")) }
         (1..27).filter { it % 7 in setOf(0, 2, 4, 5) }.forEach { l.log(h, today.minusDays(it), 3.0) }
-        val days = l.table().days("alcohol.drinks"); assertEquals(26, days.size, "from the first drink written down"); assertEquals(0.0, days[today.minusDays(1)]); assertNull(days[today], "today is not over")
+        val days = l.table().days("alcohol.drinks"); assertEquals(25, days.size, "from the first drink written down to the last"); assertEquals(0.0, days[today.minusDays(3)])
+        val other = Habit("own-read", "habit.read", "Read", HabitHow.DONE, since = today.minusDays(28).toString()); l.change { it.adding(other) }; l.log(other, today)
+        l.table().days("alcohol.drinks").let { assertEquals(0.0, it[today.minusDays(1)], "they were there, and wrote no drink"); assertNull(it[today], "today is not over") }
         // From another app only, a day without says nothing.
         val o = ledger(); o.add((1..27 step 3).map { Observation.of("caffeine.mg", today.minusDays(it).atMs(9, 0, zone), 80.0, "mg", Resolution.SESSION, hc, zone.id) }); o.cover(hc, today.minusDays(27), today.minusDays(1)); assertEquals(9, o.table().days("caffeine.mg").size)
+    }
+
+    @Test fun aNewWatchIsNotANewYou() {
+        val r = kotlin.random.Random(5); fun heart(back: Int, dev: String, plus: Double) = (7..21).map { h -> Observation.of("hr", today.minusDays(back).atMs(h, 0, zone), 70.0 + h % 5 + r.nextDouble() * 4 + plus, "bpm", Resolution.SAMPLE, hc, zone.id, untilMs = today.minusDays(back).atMs(h, 10, zone), device = dev, app = "a", deviceKind = DeviceKind.WATCH) }
+        fun life(together: Int) = ledger(hour = 22).apply { add((13..90).flatMap { heart(it, "Old", 0.0) } + (0..12).flatMap { heart(it, "New", 6.0) } + (13 - together..12).flatMap { heart(it, "Old", 0.0) }); settleChanged() }.analyse()
+        for (n in listOf(0, 6)) life(n).let { a -> for (d in listOf(today, today.minusDays(1))) assertFalse(a.views.today(d).headline.contains("eart rate"), "$n days together: ${a.views.today(d).headline}") }
+        // A phone, then a watch beside it that counts half as much again: mornings are next to mornings as the watch would have told them.
+        fun walk(back: Int, dev: String, kind: DeviceKind, by: Double) = (8..20).map { h -> Observation.of("steps", today.minusDays(back).atMs(h, 0, zone), (400 + (back * 7 + h) % 60) * by, "count", Resolution.SAMPLE, hc, zone.id, untilMs = today.minusDays(back).atMs(h + 1, 0, zone), device = dev, app = "a", deviceKind = kind) }
+        val a = ledger(hour = 14).apply { add((0..60).flatMap { walk(it, "P", DeviceKind.PHONE, 1.0).filter { o -> it > 0 || o.atMs < today.atMs(14, 0, zone) } } + (0..12).flatMap { walk(it, "W", DeviceKind.WATCH, 1.5).filter { o -> it > 0 || o.atMs < today.atMs(14, 0, zone) } }); settleChanged() }.analyse()
+        assertEquals(1.5, a.days.shifts["steps"]!!.single().offset!!, 0.05); assertFalse(a.views.today().headline.contains("steps"), a.views.today().headline)
+    }
+
+    @Test fun forgettingToWriteIsNoLink() {
+        val r = kotlin.random.Random(9); val l = ledger(); val hs = listOf("habit.stretch" to "Stretch", "habit.floss" to "Floss").map { (k, n) -> Habit("own-$n", k, n, HabitHow.DONE, since = today.minusDays(84).toString()) }; hs.forEach { h -> l.change { it.adding(h) } }
+        for (d in 1..84) if (r.nextDouble() < 0.7) hs.forEach { if (r.nextDouble() < 0.8) l.log(it, today.minusDays(d)) }
+        assertTrue(l.analyse().links.none { setOf(it.a, it.b) == hs.map { h -> h.key }.toSet() })
+    }
+
+    @Test fun oneMainDeviceForEachKind() {
+        val rules = SourceRules().leading("w1", listOf("w1", "w2")).leading("p2", listOf("p1", "p2")); assertTrue(rules.isMain("w1") && rules.isMain("p2"))
+        rules.leading("w2", listOf("w1", "w2")).let { assertTrue(it.isMain("w2") && it.isMain("p2")); assertFalse(it.isMain("w1")) }
     }
 
     @Test fun darkThemeIsNotCountedTwice() {
@@ -167,7 +190,7 @@ class KeepTest {
         val l = Ledger(MemoryStore(), "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(8, 50, zone)) })
         l.add((1..60).flatMap { d -> listOf(walk(d, 8, 5, 4000.0 + d % 7 * 20), walk(d, 7, 0, 100.0 + d % 5), walk(d, 15, 0, 3000.0)) } + walk(0, 8, 5, 4300.0)); l.settleChanged()
         val v = l.analyse().views; val t = v.today(); assertFalse(t.headline.contains("Few"), t.headline); assertTrue(v.row("steps", today, t.choices[t.chosen].like).off >= 0.0)
-        val still = Ledger(MemoryStore(), "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(12, 10, zone)) }); still.add((1..60).flatMap { d -> listOf(walk(d, 8, 5, 4000.0 + d % 7 * 20)) } + walk(0, 8, 5, 200.0)); still.settleChanged()
+        val still = Ledger(MemoryStore(), "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(12, 10, zone)) }); still.add((1..60).flatMap { d -> listOf(walk(d, 8, 5, 4000.0 + d % 7 * 20)) } + walk(0, 8, 5, 150.0) + walk(0, 8, 55, 50.0)); still.settleChanged()
         assertTrue(still.analyse().views.row("steps", today, t.choices[t.chosen].like).off < 0.0)
     }
 
