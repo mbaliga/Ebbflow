@@ -56,6 +56,11 @@ fun TodayRoom(s: Scene, act: Acts, day: Long?, onDay: (Long?) -> Unit) {
             if (a != null) Words(t.choices.map { it.label }, t.chosen, { like = t.choices[it].like }) else Spacer(Modifier.height(48.dp))
             Spacer(Modifier.height(8.dp))
             (if (all) t.rows else t.rows.take(t.first)).forEach { r -> Measure(r) { act.go(Place.Measure(r.key, t.day)) } }
+            // One of the two doors may still be shut. It says so once, and goes when asked to.
+            if (day == null && !s.sample && a != null) s.sources.filter { (it.id == "health" || it.id == "usage") && it.state == SourceRow.State.OFF && it.id !in s.quiet }.forEach { r ->
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) { Line(r.label, null, Modifier.weight(1f), hint = r.hint); Word("Allow", { act.allow(r.id) }); Word("Not now", { act.hush(r.id) }, strong = false) }
+            }
+            if (s.syncing && (a?.readings ?: 0L) < 200) Mid("Reading", Type.label, Modifier.padding(top = 8.dp))
             if (t.rows.size > t.first) Word(if (all) "Less" else "More", { all = !all }, Modifier.padding(top = 8.dp).flush(), strong = false)
             Spacer(Modifier.height(28.dp))
         }
@@ -93,6 +98,7 @@ fun Measure(r: MeasureRow, modifier: Modifier = Modifier, onClick: () -> Unit) {
 @Composable
 private fun EmptyRecord(s: Scene, act: Acts) {
     Spacer(Modifier.height(18.dp))
+    if (s.syncing) Mid("Reading", Type.label, Modifier.padding(bottom = 6.dp))
     s.sources.filter { it.id == "health" || it.id == "usage" }.forEach { r -> SourceLine(r, act) }
     Word("Show made-up samples", { act.samples(true) }, Modifier.padding(top = 18.dp).flush(), strong = false)
 }

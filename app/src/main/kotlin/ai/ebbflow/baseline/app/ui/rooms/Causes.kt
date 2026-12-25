@@ -76,7 +76,7 @@ fun TestPage(s: Scene, act: Acts, id: String) {
         if (t.effect != null) { T(t.word, Type.body); val r = a.tests.first { it.test.id == id }; EffectPlot(r.effect!!, r.low!!, r.high!!, "Likely ${t.range}", Modifier.padding(top = 10.dp)); Mid("Likely ${t.range}") }
         if (t.verdict == Verdict.RUNNING && t.today != null) {
             T(if (t.today!!) "Today: do it" else "Today: as usual", Type.value, Modifier.padding(top = 18.dp))
-            Words(listOf("Did", "Didn't"), t.did[t.dayNumber]?.let { if (it == t.today) (if (t.today!!) 0 else 1) else (if (t.today!!) 1 else 0) } ?: -1, { i -> act.change(null, set { x -> x.copy(did = x.did + (t.dayNumber to ((i == 0) == t.today!!))) }) })
+            Words(listOf("Did", "Didn't"), t.did[t.dayNumber]?.let { if (it) 0 else 1 } ?: -1, { i -> act.change(null, set { x -> x.copy(did = x.did + (t.dayNumber to (i == 0))) }) })
         }
         Part("Days", tip = "Full cells: with the change. Drawn at random before the start.")
         Plan(t.plan, t.dayNumber)

@@ -3,6 +3,7 @@ package ai.ebbflow.baseline.app.rhythm
 import ai.ebbflow.baseline.app.R
 import ai.ebbflow.baseline.app.ui.MainActivity
 import ai.ebbflow.rhythm.HabitHow
+import ai.ebbflow.rhythm.Habits
 import ai.ebbflow.rhythm.Say
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -56,9 +57,9 @@ class LogWidget : AppWidgetProvider() {
                 val text = r.texts.getOrNull(s.habits!!.today)?.takeIf { r.how != HabitHow.DONE }
                 v.setTextViewText(NAMES[i], listOfNotNull(r.label, text).joinToString("  "))
                 v.setImageViewResource(CELLS[i], if (r.today != null) R.drawable.ic_cell else R.drawable.ic_cell_open)
-                v.setContentDescription(id, "${r.label}, ${if (r.today != null) text ?: "done" else "not yet"}" + if (r.how == HabitHow.AMOUNT) ", adds ${Say.size(r.key, r.step)}" else "")
-                // One to five needs a choice, so it opens the evening page.
-                v.setOnClickPendingIntent(id, if (r.how == HabitHow.SCALE) Reminders.open(context, MainActivity.EVENING) else Logger.intent(context, r.id))
+                v.setContentDescription(id, "${r.label}, ${if (r.today != null) text ?: "done" else "not yet"}" + if (r.how == HabitHow.AMOUNT && !Habits.typed(r.key)) ", adds ${Say.size(r.key, r.step)}" else "")
+                // One to five needs a choice and a weight a number, so they open the evening page.
+                v.setOnClickPendingIntent(id, if (r.how == HabitHow.SCALE || Habits.typed(r.key)) Reminders.open(context, MainActivity.EVENING) else Logger.intent(context, r.id))
             }
             return v
         }
