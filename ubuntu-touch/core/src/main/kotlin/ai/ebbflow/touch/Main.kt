@@ -6,6 +6,8 @@ import java.io.FileDescriptor
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.io.PrintStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -28,28 +30,49 @@ fun main(args: Array<String>) {
     System.setOut(System.err)
     val home = File(args.getOrElse(0) { "." }).apply { mkdirs() }
     val cache = File(args.getOrElse(1) { "$home/tmp" }).apply { mkdirs() }
-    // Opened at the first question, and tried again at the next when it could not be: a full phone can be emptied.
-    var core: Core? = null
-    try {
+    Door(home, cache, args.getOrNull(2)?.let(::File)).use { door ->
         val asked = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
         while (true) {
             val line = asked.readLine() ?: break
-            if (line.isBlank()) continue
-            out.println(try { answer(core ?: Core(home, cache).also { core = it }, line) } catch (e: Exception) { closed(home, line, e) }); out.flush()
+            if (line.isNotBlank()) { out.println(door.answer(line)); out.flush() }
         }
-    } finally { core?.close() }
+    }
 }
 
-/** The answer while the record can't be opened: why, or where its file is, for a person who wants to save it. */
-internal fun closed(home: File, line: String, e: Exception): String {
-    val q = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull(); val file = File(home, "record.db")
-    // Asked for by the person, for a damaged record only: the next question finds a new one.
-    if (q?.get("op")?.jsonPrimitive?.contentOrNull == "afresh" && Core.codeOf(e) == "damaged") {
-        listOf("", "-wal", "-shm").forEach { File(home, "record.db$it").delete() }
-        return buildJsonObject { put("id", q["id"] ?: JsonPrimitive(0)); put("ok", JsonObject(emptyMap())) }.toString()
+/**
+ * Opens the record at the first question, and tries again at the next when it could not: a full phone can be emptied.
+ * While it does not open, a person can still take its file along, or start over.
+ */
+internal class Door(private val home: File, private val cache: File, private val incoming: File? = null) : AutoCloseable {
+    private var core: Core? = null
+    private var trouble: String? = null   // why the last greeting failed
+
+    fun answer(line: String): String {
+        val q = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull(); val op = q?.get("op")?.let { it as? JsonPrimitive }?.contentOrNull
+        fun said(what: String, v: JsonElement) = buildJsonObject { put("id", q?.get("id") ?: JsonPrimitive(0)); put(what, v) }.toString()
+        if (trouble != null && op == "raw") return try { said("ok", buildJsonObject { put("file", raw().path) }) } catch (e: Exception) { said("no", JsonPrimitive(Core.codeOf(e))) }
+        if (trouble == "damaged" && op == "afresh") { shut(); parts().forEach { it.delete() }; trouble = null; return said("ok", JsonObject(emptyMap())) }
+        // The other app has its copy, or did not want one.
+        if (op == "sent") { File(cache, "out").deleteRecursively(); return said("ok", JsonObject(emptyMap())) }
+        val open = core ?: try { (if (incoming == null) Core(home, cache) else Core(home, cache, incoming)).also { core = it } } catch (e: Exception) {
+            val code = Core.codeOf(e); if (code == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
+            trouble = code; return said("no", JsonPrimitive(code))
+        }
+        return answer(open, line).also { if (op == "hello") trouble = (Json.parseToJsonElement(it).jsonObject["no"] as? JsonPrimitive)?.contentOrNull }
     }
-    if (Core.codeOf(e) == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
-    return buildJsonObject { put("id", q?.get("id") ?: JsonPrimitive(0)); if (q?.get("op")?.jsonPrimitive?.contentOrNull == "raw" && file.exists()) put("ok", buildJsonObject { put("file", file.path) }) else put("no", Core.codeOf(e)) }.toString()
+
+    private fun parts() = listOf("", "-wal", "-shm").map { File(home, "record.db$it") }.filter { it.exists() }
+    private fun shut() { runCatching { core?.close() }; core = null }
+
+    /** The record's file as it is. Closing it puts the newest changes in; if they stay beside it, both go into one zip. */
+    private fun raw(): File {
+        shut(); val here = parts(); if (here.isEmpty()) throw java.io.FileNotFoundException()
+        if (here.none { it.name.endsWith("-wal") && it.length() > 0 }) return here.first()
+        val zip = File(File(cache, "out").apply { mkdirs() }, "ebbflow-record.zip")
+        ZipOutputStream(zip.outputStream().buffered()).use { z -> here.forEach { f -> z.putNextEntry(ZipEntry(f.name)); f.inputStream().use { it.copyTo(z) } } }
+        return zip
+    }
+    override fun close() = shut()
 }
 
 internal fun answer(core: Core, line: String): String {

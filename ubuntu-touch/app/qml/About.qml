@@ -4,7 +4,7 @@ import "."
 Page {
     title: qsTr("Privacy")
     T { width: parent.width; text: qsTr("No account. No network. The record stays on this phone."); size: 20; bottomPadding: Ui.dp(14) }
-    T { width: parent.width; soft: true; text: Steps.state === "ready" ? qsTr("Steps: counted by this phone") : qsTr("Steps: this phone has no counter") }
+    T { width: parent.width; soft: true; text: Steps.state === "ready" ? qsTr("Steps: counted by this phone") : Steps.state === "looking" ? qsTr("Steps: waiting for this phone’s counter") : qsTr("Steps: this phone has no counter") }
     T { width: parent.width; soft: true; topPadding: Ui.dp(10); text: qsTr("Mood, weight, periods and the like: off until you turn them on") }
     T { width: parent.width; soft: true; topPadding: Ui.dp(10); text: qsTr("Not a medical device.") }
     Section { text: qsTr("Made with") }

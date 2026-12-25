@@ -26,7 +26,7 @@ class CoreTest {
     @get:Rule val folder = TemporaryFolder()
     private val zone = TimeZone.of("Asia/Kolkata")
     private var now = Instant.parse("2026-12-23T11:30:00Z") // five in the afternoon, a Wednesday
-    private fun core(home: File = folder.newFolder()) = Core(home, File(home, "cache").apply { mkdirs() }, { zone }, { now })
+    private fun core(home: File = folder.newFolder()) = Core(home, File(home, "cache").apply { mkdirs() }, File(home, "HubIncoming"), { zone }, { now })
     private fun Core.ask(op: String, args: String = "{}") = ask(op, Json.parseToJsonElement(args).jsonObject)
     private operator fun JsonElement.get(k: String) = jsonObject.getValue(k)
     private fun JsonElement.list(k: String) = this[k].jsonArray.toList()
@@ -287,11 +287,38 @@ class CoreTest {
         assertTrue("steps" in raw); assertFalse("habit or reading of what was turned off", "Mood" in raw || "mood" in raw)
     }
 
-    @Test fun `a record that cannot be opened says why, and can still be handed on`() {
-        val home = folder.newFolder(); File(home, "record.db").writeText("not a database at all, but long enough to be looked at ".repeat(40))
-        val e = try { core(home); null } catch (e: Exception) { e }!!; assertEquals("damaged", Core.codeOf(e))
-        assertEquals("damaged", Json.parseToJsonElement(closed(home, """{"id":1,"op":"hello"}""", e))["no"].text); assertTrue(File(Json.parseToJsonElement(closed(home, """{"id":2,"op":"raw"}""", e))["ok"]["file"].text).exists())
-        closed(home, """{"id":3,"op":"afresh"}""", e); core(home).use { assertTrue(it.ask("hello")["empty"].jsonPrimitive.boolean) }
+    @Test fun `a record that cannot be opened says why, and can be handed on or begun again`() {
+        val home = folder.newFolder(); val cache = File(home, "cache").apply { mkdirs() }; val db = File(home, "record.db")
+        fun Door.say(op: String) = Json.parseToJsonElement(answer("""{"id":1,"op":"$op"}"""))
+        db.writeText("not a database at all, but long enough to be looked at ".repeat(40))
+        Door(home, cache).use { d ->
+            assertEquals("unknown", Door(folder.newFolder(), folder.newFolder()).use { it.say("afresh") }["no"].text)
+            assertEquals("damaged", d.say("hello")["no"].text); assertEquals("damaged", d.say("day")["no"].text); assertEquals(db.path, d.say("raw")["ok"]["file"].text)
+            d.say("afresh"); assertTrue(d.say("hello")["ok"]["empty"].jsonPrimitive.boolean); assertEquals("a healthy one is never begun again", "unknown", d.say("afresh")["no"].text)
+        }
+        // Damage that is met only by the greeting, with the record already open.
+        core(home).use { it.ask("bring", """{"file":"${table().path}"}""") }
+        java.sql.DriverManager.getConnection("jdbc:sqlite:$db").use { c -> c.createStatement().use { s ->
+            val (page, size) = s.executeQuery("SELECT rootpage, (SELECT page_size FROM pragma_page_size) FROM sqlite_master WHERE name = 'obs_day'").use { it.next(); it.getLong(1) to it.getLong(2) }
+            java.io.RandomAccessFile(db, "rw").use { f -> f.seek((page - 1) * size); f.write(ByteArray(size.toInt()) { 0x55 }) } } }
+        Door(home, cache).use { d -> assertEquals("damaged", d.say("hello")["no"].text); assertTrue(File(d.say("raw")["ok"]["file"].text).length() > 1000); d.say("afresh"); assertTrue(d.say("hello")["ok"]["empty"].jsonPrimitive.boolean) }
+    }
+
+    @Test fun `nothing is left lying about once a file was sent`() {
+        val home = folder.newFolder(); val cache = File(home, "cache").apply { mkdirs() }
+        Door(home, cache).use { d -> val f = File(Json.parseToJsonElement(d.answer("""{"id":1,"op":"export"}"""))["ok"]["file"].text); assertTrue(f.exists()); d.answer("""{"id":2,"op":"sent"}"""); assertFalse(f.exists()) }
+    }
+
+    @Test fun `a broken sample never stands before the person's own record`() {
+        val home = folder.newFolder(); core(home).use { it.ask("habit", """{"label":"Mine"}"""); it.ask("sample", """{"on":true}""") }
+        listOf("-wal", "-shm").forEach { File(home, "sample.db$it").delete() }; File(home, "sample.db").writeText("nothing of use ".repeat(400))
+        core(home).use { c -> assertFalse(c.ask("hello")["sample"].jsonPrimitive.boolean); assertEquals("Mine", c.ask("habits").list("habits").single()["label"].text) }
+    }
+
+    @Test fun `a backup's habits and named days join the ones here`() {
+        val file = core().use { a -> a.ask("habit", """{"label":"Stretch"}"""); a.ask("mark", """{"kind":"travel","from":"2026-12-01","until":"2026-12-03"}"""); File(a.ask("backup", """{"pass":"correct horse battery"}""")["file"].text).copyTo(File(folder.newFolder(), "b.age")) }
+        core().use { b -> b.ask("habit", """{"label":"Coffee"}"""); b.ask("bring", """{"file":"$file","pass":"correct horse battery"}""")
+            assertEquals(setOf("Coffee", "Stretch"), b.ask("habits").list("habits").map { it["label"].text }.toSet()); assertEquals("Travel", b.ask("day", """{"day":"2026-12-02"}""").list("marks").single()["label"].text) }
     }
 
     @Test fun `every answer is one line, whatever is asked`() = core().use { c ->

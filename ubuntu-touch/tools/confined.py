@@ -28,15 +28,15 @@ run("sudo", "apparmor_parser", "-r", input=made)
 home = pathlib.Path.home()
 data, cache = home / ".local/share" / name, home / ".cache" / name
 handed = cache / "HubIncoming/1"  # where the content hub leaves what another app hands over
-for d in (data / "ebbflow", cache / "java", handed): d.mkdir(parents=True, exist_ok=True)
+for d in (data / "ebbflow", cache / "ebbflow/java", handed): d.mkdir(parents=True, exist_ok=True)
 table = run(sys.executable, "-I", str(here / "table.py"), capture_output=True).stdout
 (handed / "table.csv").write_text(table)
 secret = home / "not-handed-over.csv"; secret.write_text(table)
 inside = ["aa-exec", "-p", profile, "--"]
 
 core = subprocess.Popen(inside + [str(app / "core/jre/bin/java"), "-XX:+UseSerialGC", "-Xlog:disable", "-Xlog:all=error:stderr", f"-XX:SharedArchiveFile={app}/core/classes.jsa",
-                                  f"-Djava.io.tmpdir={cache}/java", f"-Dorg.sqlite.lib.path={app}/core/native", "-Dorg.sqlite.lib.name=libsqlitejdbc.so", "-cp", f"{app}/core/jars/ebbflow-touch.jar",
-                                  "ai.ebbflow.touch.MainKt", str(data / "ebbflow"), str(cache / "core")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                                  f"-Djava.io.tmpdir={cache}/ebbflow/java", f"-Dorg.sqlite.lib.path={app}/core/native", "-Dorg.sqlite.lib.name=libsqlitejdbc.so", "-cp", f"{app}/core/jars/ebbflow-touch.jar",
+                                  "ai.ebbflow.touch.MainKt", str(data / "ebbflow"), str(cache / "ebbflow/core"), str(cache / "HubIncoming")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 asked = 0
 def ask(op, **args):
     global asked; asked += 1; began = time.time()

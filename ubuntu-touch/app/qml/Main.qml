@@ -53,7 +53,7 @@ Window {
         noises(String(Phone.get("sound", "true")) === "true")
     }
     Connections { target: Phone; onChanged: { Ui.phoneDark = Phone.dark; if (Qt.application.state === Qt.ApplicationActive && (ready || stuck)) greet() } }
-    Connections { target: Steps; onWalked: Core.ask("steps", { from: from, until: until, n: count }, function() { greet() }) }
+    Connections { target: Steps; onWalked: Core.ask("steps", { from: from, until: until, n: count }, function(ok, no) { Steps.kept(!no || no === "unlikely"); if (!no) greet() }) }
     // A new hour or a new day while the window stays open.
     Timer { interval: 20000; repeat: true; running: ready && Qt.application.state === Qt.ApplicationActive; property string shown: now(); function now() { return Qt.formatDateTime(new Date(), "yyyy-MM-dd hh") } onTriggered: if (shown !== now()) { shown = now(); greet() } }
     /// The file that is being read or written. It goes on whichever page is shown.
@@ -61,12 +61,15 @@ Window {
         id: desk
         property string given: ""; property string kind: ""; property string busy: ""; property var result: null
         function shown() { return pages.count > 0 && pages.get(pages.count - 1).page === "Files" }
-        function take(file) { if (busy) return; given = file; kind = ""; result = null; if (file) window.ask("look", { file: file }, function(x) { kind = x.kind; if (kind !== "locked") bring("") }) }
+        property var queue: [] // one file at a time; the others wait
+        function take(file) { if (file) { queue = queue.concat([file]); next() } }
+        function next() { if (busy || given || !queue.length) return; var f = queue[0]; queue = queue.slice(1); given = f; kind = ""; result = null
+            Core.ask("look", { file: f }, function(x, no) { if (given !== f) return; if (no) { window.say(Ui.trouble(no)); given = ""; return next() } kind = x.kind; if (kind !== "locked") bring("") }) }
         function bring(pass) { busy = qsTr("Reading"); Core.ask("bring", { file: given, pass: pass || undefined }, function(ok, no) { busy = ""
-            if (no) { window.say(Ui.trouble(no)); if (no !== "pass") { given = ""; kind = "" } return }
-            result = ok; given = ""; kind = ""; window.greet(function() { if (!shown()) window.say(Ui.readings(ok.added)) }) }) }
-        function write(op, args) { if (busy) return; busy = op === "backup" ? qsTr("Locking") : qsTr("Writing"); Core.ask(op, args, function(ok, no) { busy = ""; if (no) return window.say(Ui.trouble(no)); window.send(ok.file, op === "backup") }) }
-        function drop() { if (busy) return; if (given) Core.ask("letgo", { file: given }, function() {}); given = ""; kind = ""; result = null }
+            if (no) { window.say(Ui.trouble(no)); if (no !== "pass") { given = ""; kind = ""; next() } return }
+            result = ok; given = ""; kind = ""; window.greet(function() { if (!shown()) window.say(Ui.readings(ok.added)); next() }) }) }
+        function write(op, args) { if (busy) return; busy = op === "backup" ? qsTr("Locking") : qsTr("Writing"); Core.ask(op, args, function(ok, no) { busy = ""; if (no) window.say(Ui.trouble(no)); else window.send(ok.file, op === "backup"); next() }) }
+        function drop() { if (busy) return; if (given) Core.ask("letgo", { file: given }, function() {}); given = ""; kind = ""; result = null; next() }
     }
     Loader { id: inbox }
     Loader { id: sound }
@@ -141,9 +144,9 @@ Window {
             anchors.fill: parent; property string path: ""; property bool backup: false; property var picked: null
             onLoaded: {
                 if (item.hasOwnProperty("path")) item.path = path
-                item.done.connect(function(file) { if (picked) { var then = picked; picked = null; source = ""; if (file) then(file) } else if (!file) source = ""; else if (backup) window.change("backed") })
+                item.done.connect(function(file) { if (picked) { var then = picked; picked = null; source = ""; if (file) then(file) } else if (!file) source = "" })
                 // The other app has the file, or turned it down. Until then it is only on its way.
-                if (item.over) item.over.connect(function(kept) { source = ""; if (!kept) { if (backup) window.change("backed", { undo: true }); window.say(qsTr("Not saved")) } })
+                if (item.over) item.over.connect(function(kept) { source = ""; Core.ask("sent", {}, function() {}); if (!kept) window.say(qsTr("Not saved")); else if (backup) window.change("backed") })
             }
         }
         Rectangle {

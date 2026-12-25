@@ -6,7 +6,7 @@ One click package: a Qt window, and the shared engine (`core-rhythm/`) on a smal
 
 | | |
 |---|---|
-| Steps | On phones whose port has a step counter, while Ebbflow runs and for what the counter kept since the phone started |
+| Steps | On phones whose port has a step counter, while Ebbflow runs and for what the counter kept since the phone started. Over days it was not opened they are shared out evenly |
 | Habits | By hand, in one tap. Those it sees in the days can be kept |
 | Watches, rings, other phones | From a file: Gadgetbridge, Amazfish, Apple Health, Fitbit, Samsung Health, CSV, or an Ebbflow backup or export |
 

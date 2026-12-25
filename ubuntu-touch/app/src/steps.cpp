@@ -54,12 +54,12 @@ void Steps::begin()
 
 void Steps::look()
 {
-    if (m_session < 0) return;
+    if (m_session < 0 || m_told) return;
     call(this, QStringLiteral("/SensorManager/") + SENSOR, "local.StepCounterSensor", "steps", {}, [this](const QDBusMessage &r) {
         if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return;
         const QVariant v = r.arguments().at(0); if (v.userType() != qMetaTypeId<QDBusArgument>()) return;
         quint64 at = 0; quint32 count = 0; const QDBusArgument a = v.value<QDBusArgument>(); a.beginStructure(); a >> at >> count; a.endStructure();
-        told(count);
+        if (!m_told) told(count);
     });
 }
 
@@ -70,8 +70,15 @@ void Steps::told(quint32 count)
     QSettings s; const qint64 now = QDateTime::currentMSecsSinceEpoch(), then = s.value("steps/at").toLongLong(), boot = started();
     const quint32 before = s.value("steps/count").toUInt(); const bool same = then > 0 && qAbs(s.value("steps/boot").toLongLong() - boot) < 120 && count >= before;
     if (same && count == before) return; // the next steps count from here on, and until then nothing is known to have happened
-    if (same) emit walked(then, now, int(count - before));
-    // The phone started again since the last look: the chip counts from there, so the whole count is new.
-    else if (then > 0 && boot * 1000 > then && boot * 1000 < now) emit walked(boot * 1000, now, int(count));
-    s.setValue("steps/at", now); s.setValue("steps/count", count); s.setValue("steps/boot", boot);
+    m_at = now; m_count = count; m_boot = boot;
+    // Started again since the last look: the chip counts from there, so the whole count is new.
+    const bool again = !same && then > 0 && boot * 1000 > then && boot * 1000 < now;
+    if (!same && !again) return kept(true);
+    m_told = true; emit walked(same ? then : boot * 1000, now, int(same ? count - before : count));
+}
+
+void Steps::kept(bool done)
+{
+    m_told = false; if (!done) return;
+    QSettings s; s.setValue("steps/at", m_at); s.setValue("steps/count", m_count); s.setValue("steps/boot", m_boot);
 }

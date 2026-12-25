@@ -3,6 +3,7 @@ import Lomiri.Content 1.3
 
 Connections {
     target: ContentHub
-    onImportRequested: { if (transfer.state === ContentTransfer.Charged && transfer.items.length) window.push("Files", { given: Phone.path(transfer.items[0].url) }) }
-    onShareRequested: { if (transfer.state === ContentTransfer.Charged && transfer.items.length) window.push("Files", { given: Phone.path(transfer.items[0].url) }) }
+    function take(transfer) { if (transfer.state !== ContentTransfer.Charged || !transfer.items.length) return; window.push("Files", {}); for (var i = 0; i < transfer.items.length; ++i) desk.take(Phone.path(transfer.items[i].url)) }
+    onImportRequested: take(transfer)
+    onShareRequested: take(transfer)
 }

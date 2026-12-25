@@ -5,7 +5,6 @@ import ai.ebbflow.rhythm.Analysis
 import ai.ebbflow.rhythm.DayKind
 import ai.ebbflow.rhythm.DayNames
 import ai.ebbflow.rhythm.DeviceKind
-import ai.ebbflow.rhythm.EbbflowState
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.Habits
@@ -65,6 +64,8 @@ import kotlinx.serialization.json.put
 class Core(
     private val home: File,
     private val cache: File,
+    /** Where the phone puts the files other apps hand over. They are not needed once they were read. */
+    private val incoming: File = File(cache.absoluteFile.parentFile, "HubIncoming"),
     private val zone: () -> TimeZone = { TimeZone.currentSystemDefault() },
     private val clock: () -> Instant = { Clock.System.now() },
 ) : AutoCloseable {
@@ -73,12 +74,14 @@ class Core(
     private var sample: SqliteStore? = null
     private var ledger = Ledger(own, "ebbflow-touch $version", zone, clock)
     private var worked: Analysis? = null
-    private var backed: String? = null
     private val store get() = sample ?: own
 
     init {
         cache.listFiles()?.forEach { it.deleteRecursively() }
-        if (own.text(SAMPLE) != null) toSample(true)
+        // One that was never read and is a day old is not on its way in any more.
+        incoming.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - DAY_MS }?.forEach { it.deleteRecursively() }
+        // The sample can always be made again: a broken one is no reason to keep the person from their own record.
+        if (own.text(SAMPLE) != null) try { toSample(true) } catch (e: Exception) { own.putText(SAMPLE, null); toSample(false) }
         declareHabits()
     }
 
@@ -109,9 +112,9 @@ class Core(
         "preview" -> view().preview(JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")))
         "rules" -> { ledger.rules = JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")); changed() }
         "select" -> { ledger.analyseFirst(); select(a.text("key"), a.flag("on")); changed() }
-        "remove" -> { val src = a.text("src"); ledger.withdraw(listOf(src)); back = { store.putBack(src); ledger.settleAll() }; changed() }
-        "putback" -> { store.putBack(a.text("src")); ledger.settleAll(); changed() }
-        "forget" -> { store.forget(a.text("src")); store.scrub(); changed() }
+        "remove" -> { val src = a.text("src"); ledger.withdraw(listOf(src)); back = { ledger.resume(listOf(src)) }; changed() }
+        "putback" -> { ledger.resume(listOf(a.text("src"))); changed() }
+        "forget" -> { store.forget(a.text("src")); scrub(); changed() }
         "undo" -> { (back ?: throw CannotRead("gone"))(); back = null; declareHabits(); changed() }
 
         "log" -> log(a)
@@ -144,7 +147,7 @@ class Core(
         "bring" -> bring(File(a.text("file")), a.maybe("pass"))
         "backup" -> write(a.text("pass"))
         "export" -> write(null)
-        "backed" -> { if (a.flag("undo")) own.putText(BACKED, backed) else { backed = own.text(BACKED); own.putText(BACKED, now().toString()) }; DONE }
+        "backed" -> { own.putText(BACKED, now().toString()); DONE }
         "sample" -> { if (a.flag("on")) own.putText(SAMPLE, "1") else own.putText(SAMPLE, null); toSample(a.flag("on")); changed() }
         "erase" -> { store.clear(); back = null; listOf(cache, incoming).forEach { d -> d.listFiles()?.forEach { it.deleteRecursively() } }; ledger = Ledger(store, "ebbflow-touch $version", zone, clock); changed() }
         else -> throw CannotRead("unknown")
@@ -204,10 +207,13 @@ class Core(
         if (key !in Signals.SENSITIVE) return
         if (on) { ledger.change { it.copy(open = it.open + key) }; return }
         // Off is not kept either: what was there goes, with the habit it was kept in and the tests that watched it.
-        store.together { ledger.change { it.without(setOf(key)) }; store.drop(key) }
-        store.scrub(); back = null
+        store.together { hush { it.copy(open = it.open - key) }; ledger.dropKept(key) }
+        scrub(); back = null
     }
-    private fun off(open: Set<String>) = Signals.SENSITIVE - open
+    /** Nothing the person made is about a signal that is off. */
+    private fun hush(by: (Mine) -> Mine = { it }) = ledger.change { was -> by(was).let { m -> m.forOthers().copy(notHabits = m.notHabits.filterTo(HashSet()) { id -> Signals.SENSITIVE.none { it in id && m.off(it) } }) } }
+    /** After something was deleted for good: nothing of it is left beside the record either. */
+    private fun scrub() { store.scrub(); File(cache, "out").deleteRecursively() }
 
     private fun mine(change: (Mine) -> Mine): JsonElement {
         val was = ledger.change(change); val made = ledger.mine; val of = ledger
@@ -260,7 +266,7 @@ class Core(
     private fun log(a: JsonObject): JsonElement {
         val key = a.text("key"); val day = a.day("day") ?: ledger.today(); val today = day == ledger.today()
         if (day > ledger.today()) throw CannotRead("future")
-        if (key in off(ledger.mine.open)) throw CannotRead("off")
+        if (ledger.mine.off(key)) throw CannotRead("off")
         val value = a.number("value") ?: 1.0
         val at = if (today) now() else day.atMs(12, 0, zone())
         // Two taps in one moment on a past day are two readings, so a counter moves the second.
@@ -326,8 +332,6 @@ val z = zone(); var t = from
 
     private fun look(file: File): JsonElement = buildJsonObject { put("kind", Files.recognise(file).name.lowercase()) }
 
-    /** Files other apps hand over are put here by the phone. They are not needed once they were read. */
-    private val incoming = File(cache.absoluteFile.parentFile, "HubIncoming")
     private fun letGo(file: File) { val f = file.canonicalFile; val top = incoming.canonicalFile; if (f != top && f.startsWith(top)) { f.delete(); f.parentFile.takeIf { it != top }?.delete() } }
 
     private fun bring(file: File, pass: String?): JsonElement {
@@ -354,7 +358,7 @@ val z = zone(); var t = from
                 val names = read.readings.mapNotNull { o -> o.device?.let { SourceRef.of(o).deviceId to it } }.toMap()
                 // Bringing a file in again is a yes to what was taken out before.
                 val src = read.readings.first().src; val again = src in own.takenOut()
-                if (again) own.putBack(src)
+                if (again) own.resumeSource(src)
                 own.together { ledger.addNewest(read.readings, names) }
                 if (again) ledger.settleAll() else ledger.settleChanged()
                 span = read.readings.minOf { it.atMs }..read.readings.maxOf { it.atMs }
@@ -367,17 +371,16 @@ val z = zone(); var t = from
         }
     }
 
-    /**
-     * Reads an export or an opened backup through once, and then keeps it. A sensitive signal that is off stays out: by the choices
-     * made here, or by the file's own on a phone where nothing was chosen yet. Which ones were left out.
-     */
+    /** Reads an export or an opened backup through once, and then keeps it. A sensitive signal that is off here stays out: which ones did. */
     private fun restore(open: () -> InputStream): Pair<Set<String>, RepoImport.Summary> {
-        var theirs = emptySet<String>()
-        open().use { RepoImport().read(it.asByteSource(), object : RepoImport.Keeper { override fun state(state: EbbflowState) { theirs = state.mine?.open.orEmpty() } }) }
-        val into = Without(own, off(if (own.text(Ledger.MINE) != null) ledger.mine.open else theirs))
-        val sum = open().use { Ledger(into, "ebbflow-touch $version", zone, clock).restore(it.asByteSource()) }
-        ledger = Ledger(own, "ebbflow-touch $version", zone, clock)
-        return into.left.keys to sum
+        open().use { RepoImport().read(it) }
+        val held = Signals.SENSITIVE.filter { own.held(it) > 0 }.toSet()
+        return own.together {
+            val sum = open().use { ledger.restore(it.asByteSource(), own.takenOut().keys) }
+            // On this phone off is not kept either, also when the person wrote it down somewhere else.
+            val mine = Signals.SENSITIVE.filter { it !in held && ledger.mine.off(it) && own.held(it) > 0 }
+            own.drop(mine); hush(); (sum.leftOut.keys + mine).toSortedSet() to sum
+        }.also { own.scrub(); ledger = Ledger(own, "ebbflow-touch $version", zone, clock) }
     }
 
     /** The whole record as one file for the window to hand on: locked with [pass], or open. */
@@ -387,7 +390,7 @@ val z = zone(); var t = from
         val folder = File(cache, "out").apply { deleteRecursively(); mkdirs() }
         val file = File(folder, "ebbflow-${ledger.today()}.repo.zip" + if (pass != null) ".age" else "")
         val out = file.outputStream().buffered().let { if (pass == null) it else Age.encrypt(it, pass.toCharArray()) }
-        ZipSink(out).use { Ledger(Without(own, off(ledger.mine.open)), "ebbflow-touch $version", zone, clock).export(it) }
+        ZipSink(out).use { ledger.export(it, locked = pass != null) }
         // A backup that was never opened is a hope. Open it the way a restore would.
         val sum = file.inputStream().buffered().let { if (pass == null) it else Age.decrypt(it, pass.toCharArray()) }.use { RepoImport().read(it) }
         return buildJsonObject { put("file", file.path); put("readings", sum.readings); put("bytes", file.length()) }

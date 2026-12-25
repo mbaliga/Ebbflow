@@ -15,6 +15,8 @@ public:
     explicit Steps(QObject *parent = nullptr);
     QString state() const { return m_state; }
     Q_INVOKABLE void look();
+    /// Whether the last stretch was dealt with. If it was not, the same steps come again at the next look.
+    Q_INVOKABLE void kept(bool done);
 
 signals:
     void stateChanged();
@@ -29,4 +31,6 @@ private:
     QLocalSocket m_socket;
     QTimer m_every;
     int m_session = -1;
+    bool m_told = false;           // a stretch is with the record
+    qint64 m_at = 0, m_boot = 0; quint32 m_count = 0; // the look it ends with
 };
