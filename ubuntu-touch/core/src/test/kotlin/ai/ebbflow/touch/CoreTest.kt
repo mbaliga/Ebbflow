@@ -270,6 +270,21 @@ class CoreTest {
             assertEquals("9.0", g[t - 35].text); assertEquals("off there or unread here", "null", g[t - 15].toString()); assertEquals("off at the time or not: $off", if (off) "null" else "0.0", g[t - 25].toString()) } }
         now = was }
 
+    @Test fun `a found habit beside a typed one replaces nothing, and a habit that goes leaves tests of something else`() { val home = folder.newFolder(); core(home).use { c ->
+        c.ask("habit", """{"label":"Reading","key":"reading.minutes","how":"amount","step":15}"""); c.ask("habit", """{"label":"Reading","key":"reading.minutes","how":"automatic","id":"found-x"}""")
+        repeat(2) { c.ask("log", """{"key":"reading.minutes","value":15}"""); now = now + 1.hours }; assertEquals("30.0", c.ask("habits").list("habits").first()["value"].text); now = now - 2.hours
+        c.ask("habit", """{"label":"Coffee","key":"caffeine.mg","how":"amount"}"""); c.ask("test.new", """{"change":"No caffeine late","from":"caffeine.mg","result":"reading.minutes"}"""); c.ask("test.new", """{"change":"Walk","result":"caffeine.mg"}""")
+        val id = c.ask("habits").list("habits").single { it["label"].text == "Coffee" }["id"].text; c.ask("habit.end", """{"id":"$id"}"""); c.ask("habit.forget", """{"id":"$id"}"""); assertEquals(listOf("No caffeine late"), c.ask("habits").list("tests").map { it["title"].text })
+        c.ask("bring", """{"file":"${table().path}"}"""); c.ask("remove", """{"src":"import:table"}"""); c.ask("forget", """{"src":"import:table"}""") }
+        assertFalse("import:table" in File(home, "record.db").readText(Charsets.ISO_8859_1))
+    }
+
+    @Test fun `days that were handed over stay when the old habit is made anew or brought back`() = core().use { c -> val stop = """{"id":"h-green-tea"}"""
+        listOf("Tea", "Green tea").forEach { c.ask("habit", """{"label":"$it"}""") }; c.ask("log", """{"key":"habit.green-tea","day":"${day(2)}"}"""); val file = File(c.ask("export")["file"].text).copyTo(File(folder.newFolder(), "x.zip"))
+        c.ask("join", """{"key":"habit.green-tea","to":"habit.tea"}"""); c.ask("habit.end", stop); c.ask("habit.forget", stop); c.ask("bring", """{"file":"$file"}""")
+        assertEquals("both have their day", listOf("1.0", "1.0"), listOf("h-tea", "h-green-tea").map { c.ask("habit.on", """{"id":"$it","day":"${day(2)}"}""")["value"].text })
+    }
+
     @Test fun `two habits that are one are ticked, added to and taken back from either`() = core().use { c -> fun row(l: String) = c.ask("habits").list("habits").single { it["label"].text == l }
         listOf("Tea", "Green tea").forEach { c.ask("habit", """{"label":"$it"}""") }; c.ask("join", """{"key":"habit.green-tea","to":"habit.tea"}"""); c.ask("log", """{"key":"habit.green-tea"}""")
         c.ask("unlog", """{"id":"${row("Tea")["last"].text}"}"""); assertEquals(listOf("0.0", "0.0"), listOf(row("Tea"), row("Green tea")).map { it["value"].text })

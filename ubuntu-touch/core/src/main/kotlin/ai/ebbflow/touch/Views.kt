@@ -219,7 +219,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
             }.toMap()))
         } })
         val all = ledger.habits(a)
-        put("found", buildJsonArray { all.found.forEach { f -> addJsonObject { put("id", f.id); put("label", f.label); put("days", Say.weekdays(f.days)); put("seen", f.seen); put("of", f.of) } } })
+        put("found", buildJsonArray { all.found.filter { f -> habits.none { it.active && it.key == f.key && it.how != HabitHow.AUTOMATIC } }.forEach { f -> addJsonObject { put("id", f.id); put("label", f.label); put("days", Say.weekdays(f.days)); put("seen", f.seen); put("of", f.of) } } })
         put("tests", buildJsonArray { all.tests.forEach { add(test(it)) } })
         put("ready", buildJsonArray { Habits.IDEAS.filter { r -> habits.none { it.active && it.key == r.key } }.forEach { i -> addJsonObject { put("key", i.key); put("label", i.label); put("how", i.how.name.lowercase()); put("step", i.step); put("sensitive", i.key in Signals.SENSITIVE) } } })
         put("ended", buildJsonArray { habits.filter { h -> !h.active && mine.habits.none { it.active && it.key == h.key } }.forEach { addJsonObject { put("id", it.id); put("label", mine.names[it.key] ?: it.label) } } })
@@ -317,7 +317,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     }
 
     /** A tick and an amount can't be one: taking the tick back would take the amount along. */
-    private fun alike(a: String, b: String): Boolean { fun single(k: String) = mine.habits.firstOrNull { it.key == k }?.let(Habits::single)
+    private fun alike(a: String, b: String): Boolean { fun single(k: String) = mine.habits.firstOrNull { it.key == k && it.how != HabitHow.AUTOMATIC }?.let(Habits::single)
         val x = single(a); val y = single(b); return x == null || y == null || x == y }
     /** One signal as the person wants it: its name, what it is joined with, and whether it shows. */
     fun thing(key: String): JsonElement = buildJsonObject {

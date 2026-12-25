@@ -115,7 +115,9 @@ class Core(
         "remove" -> { val src = a.text("src"); ledger.withdraw(listOf(src)); if (src == STEPS_SRC) store.putText(NO_STEPS, "1"); back = { putBack(src) }; changed() }
         "putback" -> { putBack(a.text("src")); changed() }
         "forget" -> { store.together { val gone = store.forget(a.text("src"));
-            unnamed(gone) }; back = null; changed().also { scrub() } }
+            unnamed(gone); val src = a.text("src"); listOf("until:", "held:").forEach { store.putText(it + src, null) }
+            // Since when it was hidden is still needed, and not what it was.
+            store.text("normals.hid")?.let { t -> store.putText("normals.hid", t.lines().filterNot { it.endsWith(" $src") || it.endsWith(" ever") }.plus("${now()} ever").joinToString("\n")) } }; back = null; changed().also { scrub() } }
         "undo" -> { (back ?: throw CannotRead("gone"))(); back = null; declareHabits(); changed() }
 
         "log" -> log(a)
@@ -295,6 +297,13 @@ class Core(
         return changed()
     }
 
+    /** What the person made that names [key] goes on without it, or with [heir] in its place: a test of something else is not lost with a habit. */
+    private fun Mine.passedOn(key: String, heir: String?): Mine {
+        fun to(k: String?) = if (k == key) heir else k
+        return copy(merged = if (heir == null) merged else merged.filterKeys { it != heir }.mapValues { (_, v) -> to(v)!! },
+            tests = tests.mapNotNull { t -> to(t.result)?.let { r -> t.copy(result = r, from = to(t.from)?.takeIf { it != r }) } },
+            words = words.mapNotNull { w -> val a = to(w.a); val b = to(w.b); if (a == null || b == null || a == b || (w.reason == key && heir == null)) null else w.copy(a = a, b = b, reason = to(w.reason)) })
+    }
     /** A stopped habit goes for good, with what the person wrote down for it. What other sources say about the same signal stays. */
     private fun forgetHabit(id: String) {
         val h = ledger.mine.habits.firstOrNull { it.id == id && !it.active } ?: throw CannotRead("gone"); val key = h.key
@@ -305,7 +314,7 @@ class Core(
         store.together {
             if (typed && heir != null) store.handOver(key, heir) else if (typed && others.isEmpty()) (if (same) listOf(key) else one).forEach(store::dropMine)
             ledger.change { m -> m.copy(habits = m.habits - h).let { x -> if (same || !(own || store.held(key) == 0)) x else
-                x.copy(merged = if (heir == null) x.merged else x.merged.filterKeys { it != heir }.mapValues { (_, v) -> if (v == key) heir else v }).without(key) } }
+                x.passedOn(key, heir).without(key) } }
             if (own && !same) unname(key)
         }
         back = null
@@ -434,8 +443,8 @@ class Core(
             val until = minOf(ledger.today(), sum.lastMs?.let { dayAt(it, zone()).plusDays(1) } ?: ledger.today())
             Signals.SENSITIVE.forEach { k -> val m = ledger.mine
                 if (m.off(k) && !there.off(k)) ledger.change { x -> x.closed(k, until) { it.id !in here } }
-                if (!m.off(k) && there.off(k)) { val since = there.habits.filter { it.key == k && it.active }.map { it.since + "/" }
-                    ledger.change { x -> x.copy(habits = x.habits.map { h -> if (h.key != k) h else if (h.id !in here && h.active) h.copy(since = maxOf(h.since, ledger.today().toString())) else h.copy(earlier = h.earlier.filterNot { e -> since.any(e::startsWith) }) }) } } }
+                if (there.off(k)) { val since = there.habits.filter { it.key == k && it.active }.map { it.since + "/" }
+                    ledger.change { x -> x.copy(habits = x.habits.map { h -> if (h.key != k) h else if (h.id !in here) (if (m.off(k) || !h.active) h else h.copy(since = maxOf(h.since, ledger.today().toString()))) else h.copy(earlier = h.earlier.filterNot { e -> since.any(e::startsWith) }) }) } } }
             Habits.declare(ledger.mine)
             sum.copy(stopped = (own.takenOut().keys - own.counts().keys).filterTo(HashSet()) { it in told }) to apart.filterTo(HashSet()) { ledger.mine.off(it) }
         }.also { again() } } catch (e: IllegalArgumentException) { again(); throw CannotRead("damaged") }
@@ -462,7 +471,7 @@ class Core(
         private const val SAMPLE = "touch.sample"; private const val UNWIPED = "touch.unwiped"; private const val BACKED = "touch.backed"; private const val OPENED = "touch.opened"; private const val MADE = "touch.made"
         private const val TOLD = "touch.steps.told"; internal const val NO_STEPS = "touch.steps.out"
         /** One answer a day, and not an amount. */
-        internal fun Mine.single(key: String) = habits.any { it.key == key && it.active && Habits.single(it) }
+        internal fun Mine.single(key: String) = habits.any { it.key == key && it.active && it.how != HabitHow.AUTOMATIC && Habits.single(it) }
         /** What can be taken back from the row of [key]: a tick takes no amounts along. */
         internal fun Mine.own(key: String): Set<String> = one(key).filterTo(HashSet()) { it == key || !single(key) || single(it) }
         /** Everything that is one with [key], itself among it. */

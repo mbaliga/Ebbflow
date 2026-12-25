@@ -70,7 +70,8 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     override fun resumeSource(src: String): Int = db.prepareStatement("UPDATE obs SET retracted = NULL, retracted_by = NULL WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'").use { it.setString(1, src); it.executeUpdate() }
     override fun daysOf(keys: Collection<String>): Map<String, Int> = if (keys.isEmpty()) emptyMap() else
         all("SELECT key, COUNT(DISTINCT day) FROM obs WHERE key IN (${marks(keys.size)}) GROUP BY key", *keys.toTypedArray()) { getString(1) to getInt(2) }.toMap()
-    override fun thinBaselines(keys: Collection<String>) = without { it in keys }
+    override fun dropBaselines(ids: Collection<String>) = change("DELETE FROM baselines WHERE id = ?", ids) { setString(1, it) }
+    override fun thinBaselines(keys: Collection<String>) = together { super.thinBaselines(keys) }
     override fun drop(keys: Collection<String>): Int = together {
         without { it in keys }
         keys.sumOf { key -> db.prepareStatement("DELETE FROM obs WHERE key = ?").use { it.setString(1, key); it.executeUpdate() } }
@@ -158,13 +159,13 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     fun unlabel(): Set<String> { val here = refs("").map { it.deviceId }.toSet(); return labels().keys.filterTo(HashSet()) { it.startsWith("device:") && it !in here }.also { gone -> change("DELETE FROM labels WHERE key = ?", gone) { setString(1, it) } } }
     /** Which of [keys] have readings here: those that count, or any that a source brought, taken out or not. */
     fun told(keys: Collection<String>, byMe: Boolean): Set<String> = all("SELECT DISTINCT key FROM obs WHERE key IN (${marks(keys.size)}) AND " + if (byMe) "retracted IS NULL" else "src <> '${Mine.ME}' AND (retracted IS NULL OR retracted_by = '${Reconcile.BY_PERSON}')", *keys.toTypedArray()) { getString(1) }.toSet()
-    /** What the person wrote down for [key] is [heir]'s from now on. Where [heir] has a day of its own, that stands. */
+    /** What the person wrote down for [key] is [heir]'s from now on. Where [heir] has a day of its own, that stands. The ids are new, or the same reading typed or brought in again would take its place. */
     fun handOver(key: String, heir: String) = together { without { it == key }
         change("DELETE FROM obs WHERE key = ? AND src = '${Mine.ME}' AND (retracted IS NOT NULL OR day IN (SELECT day FROM obs WHERE key = ? AND src = '${Mine.ME}' AND retracted IS NULL))", listOf(key)) { setString(1, it); setString(2, heir) }
-        change("UPDATE obs SET key = ? WHERE key = ? AND src = '${Mine.ME}'", listOf(key)) { setString(1, heir); setString(2, it) } }
+        change("UPDATE OR REPLACE obs SET key = ?, id = id || '+' WHERE key = ? AND src = '${Mine.ME}'", listOf(key)) { setString(1, heir); setString(2, it) } }
     /** What the person wrote down for a signal, for good. */
     fun dropMine(key: String) = together { without { it == key }; change("DELETE FROM obs WHERE key = ? AND src = '${Mine.ME}'", listOf(key)) { setString(1, it) } }
-    private fun without(gone: (String) -> Boolean) = change("UPDATE baselines SET file = ? WHERE id = ?", baselines().map { b -> b to b.without(b.signals.map { it.key }.filter(gone)) }.filter { (was, now) -> was != now }) { (_, now) -> setString(1, now.toJson()); setString(2, now.id) }
+    private fun without(gone: (String) -> Boolean) = thinBaselines(baselines().flatMapTo(HashSet()) { b -> b.signals.map { it.key }.filter(gone) })
     /** Readings the person took out count again: these, and no others of their source. */
     fun resume(ids: Collection<String>) = change("UPDATE obs SET retracted = NULL, retracted_by = NULL WHERE id = ? AND retracted_by = '${Reconcile.BY_PERSON}'", ids) { setString(1, it) }
 
