@@ -69,6 +69,10 @@ final class JourneyTests: XCTestCase {
         room("Time"); shot("health-day"); app.buttons["Day before"].tap(); shot("health-yesterday"); app.swipeUp(); shot("health-yesterday-lower")
         XCTAssert(app.staticTexts["Garmin Forerunner 265"].exists, "the watch has its own line")
         app.swipeDown(); room("Today"); app.navigationBars.buttons["Settings"].tap(); tap(app.buttons["Devices"], "devices"); shot("health-devices")
+        // Stopping takes everything out, and allowing it again brings everything back.
+        back(); tap(app.buttons["Privacy"], "privacy"); tap(app.buttons["Stop and remove Health"], "stop"); tap(app.buttons["Remove"].firstMatch, "remove")
+        back(); tap(app.buttons["Allow"], "allow"); back()
+        XCTAssert(app.descendants(matching: .any)["row.steps"].firstMatch.waitForExistence(timeout: 120), "the steps are back"); shot("health-again")
     }
 
     /// The same rooms at the largest text and in the other light.

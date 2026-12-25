@@ -18,7 +18,7 @@ class DeskTest {
     private val zone = TimeZone.of("Asia/Kolkata")
     private var now = Instant.parse("2026-12-23T11:00:00Z").toEpochMilliseconds()
     private val today = Instant.fromEpochMilliseconds(now).let { localDay(now, zone) }
-    private fun desk(store: RecordStore = SqlStore(JdbcSql())) = Desk.of(store, false, "t", { zone }, { Instant.fromEpochMilliseconds(now) })
+    private fun desk(store: SqlStore = SqlStore(JdbcSql())) = Desk.of(store, false, "t", { zone }, { Instant.fromEpochMilliseconds(now) })
     private fun obj(s: String) = Json.parseToJsonElement(s).jsonObject
     private fun String.text(k: String) = obj(this)[k]!!.jsonPrimitive.content
 
@@ -76,6 +76,40 @@ class DeskTest {
         e.deleteEverything(); assertTrue(e.empty); assertEquals("0", e.settings().text("readings"))
     }
 
+    @Test fun `stopping Health takes all of it out, and reading again brings all of it back`() {
+        val d = desk().month(); d.keepIdea("water.ml"); d.log("water.ml", 250.0, now)
+        val before = d.settings().text("readings"); val steps = d.day(today.toEpochDay(), "steps"); val f = File.createTempFile("ebb", ".age"); d.export(f.path, "correct horse battery")
+        d.forgetHealth(null)
+        assertEquals("1", d.settings().text("readings")); assertFalse("import:healthkit" in d.exported())
+        d.month(); assertEquals(before, d.settings().text("readings")); assertEquals(steps, d.day(today.toEpochDay(), "steps"))
+        d.forgetHealth(null); d.restore(f.path, "correct horse battery"); assertEquals(before, d.settings().text("readings")); f.delete()
+    }
+
+    @Test fun `a sensitive signal that is off is neither kept nor exported`() {
+        val d = desk().month(); d.choose("weight.kg", true); d.choose("mood", true)
+        fun health() { val b = Batch(); b.reading("weight.kg", now - 60_000, 0, 71.5, "kg", "session", "com.scale", "Scale", "Scale", "scale", zone.id, "hk-raw/1"); d.follow(b, today.startMs(zone), now, "weight.kg"); d.settle() }
+        health(); d.log("mood", 4.0, now)
+        assertTrue("weight.kg" in d.opened() && "71.5" in d.exported())
+        d.choose("weight.kg", false); d.forgetHealth("weight.kg"); d.choose("mood", false)
+        fun moods(t: String) = t.lines().count { "\"mood\"" in it && "\"me\"" in it }
+        d.exported().let { assertFalse("71.5" in it); assertEquals(0, moods(it)) }; d.choose("mood", true); assertTrue(moods(d.exported()) > 0); d.choose("mood", false)
+        assertTrue(obj(d.day(today.toEpochDay(), "steps"))["text"] != null)
+        // The locked backup keeps what the person wrote down, and a restore does not bring Health's back while it is off.
+        val f = File.createTempFile("ebb", ".age"); d.export(f.path, "correct horse battery"); val e = desk(); e.restore(f.path, "correct horse battery"); f.delete()
+        assertEquals(d.settings().text("readings"), e.settings().text("readings")); assertFalse("weight.kg" in e.opened())
+        d.choose("weight.kg", true); health(); assertTrue("71.5" in d.exported())
+    }
+
+    @Test fun `a backup of an empty record is a good one`() {
+        val f = File.createTempFile("ebb", ".age"); desk().export(f.path, "correct horse battery"); assertEquals("ok", desk().check(f.path, "correct horse battery").text("state")); f.delete()
+    }
+
+    /** Everything in an export that is not locked, as text. */
+    private fun Desk.exported(): String {
+        val f = File.createTempFile("ebb", ".zip"); export(f.path, null)
+        return java.util.zip.ZipFile(f).use { z -> z.entries().toList().joinToString("\n") { it.name + "\n" + z.getInputStream(it).readBytes().decodeToString() } }.also { f.delete() }
+    }
+
     @Test fun `a rule is tried before it is kept, and undone`() {
         val d = desk().month()
         assertEquals("40 of 40 days", d.preview("steps", listOf("device:iphone"), "lead", emptyList()))
@@ -97,7 +131,7 @@ class DeskTest {
     }
 
     @Test fun `every screen of the sample draws`() {
-        val d = Desk.of(MemoryStore(), true, "t", { zone }, { Instant.fromEpochMilliseconds(now) }).also { it.fill() }
+        val d = Desk.of(SqlStore(JdbcSql()), true, "t", { zone }, { Instant.fromEpochMilliseconds(now) }).also { it.fill() }
         val out = File("build/sample").apply { mkdirs() }
         fun keep(name: String, s: String?) { assertNotNull(s, name); File(out, "$name.json").writeText(s) }
         keep("today", d.today(0, -1)); keep("weeks", d.weeks()); keep("year", d.year("steps", 0)); keep("measure", d.measure("sleep.minutes", 0, -1)); keep("habits", d.habits())

@@ -45,7 +45,7 @@ class Batch {
  * The shared engine as the iPhone app uses it: one record, plain calls, and answers as JSON that Swift reads
  * into its own values. Nothing is worked out here that the engine works out. Calls block and come one at a time.
  */
-class Desk internal constructor(private val store: RecordStore, val sample: Boolean, private val version: String, private val zone: () -> TimeZone, private val clock: () -> Instant) {
+class Desk internal constructor(private val store: SqlStore, val sample: Boolean, private val version: String, private val zone: () -> TimeZone, private val clock: () -> Instant) {
     private var ledger = Ledger(store, version, zone, clock)
     private var held: Pair<String, Analysis>? = null
     private var back: (() -> Unit)? = null
@@ -271,11 +271,15 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
 
     // Taking it along, and taking it away.
 
+    /** Sensitive signals that are off here. */
+    private fun off() = Signals.SENSITIVE - ledger.mine.open
+
+    /** An export that is not locked leaves out sensitive signals that are off. A locked backup keeps what the person wrote down. */
     @Throws(Exception::class)
     fun export(path: String, pass: String?) {
         val out = fileOut(path)
         val sink = ZipSink(if (pass == null) out else Age.encrypt(out, pass.toCharArray()))
-        ledger.export(sink); sink.close()
+        (if (pass == null) Ledger(Without(store, off()), version, zone, clock) else ledger).export(sink); sink.close()
     }
 
     fun check(path: String, pass: String?): String = json(Found.serializer(), try {
@@ -284,7 +288,11 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
     } catch (e: Locked) { Found("locked") } catch (e: Age.WrongPassphrase) { Found("wrong") } catch (e: Exception) { Found("bad") })
 
     @Throws(Exception::class)
-    fun restore(path: String, pass: String?) { open(path, pass) { ledger.restore(it) }; back = null; touched() }
+    fun restore(path: String, pass: String?) {
+        open(path, pass) { ledger.restore(it) }
+        off().forEach { store.erase(Batch.SRC, it) }
+        back = null; touched()
+    }
 
     private class Locked : Exception()
     private fun <T> open(path: String, pass: String?, use: (ByteSource) -> T): T {
@@ -294,8 +302,15 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
         return fileIn(path).use { f -> if (locked) Age.decrypt(f, pass!!.toCharArray()).use(use) else use(f) }
     }
 
-    /** Everything Ebbflow read from Health is withdrawn. Health itself is never touched. */
-    fun withdrawHealth() { ledger.withdraw(listOf(Batch.SRC)); store.text("ios.marks")?.let { store.putText("ios.marks", null) }; back = null; touched() }
+    /**
+     * Everything Ebbflow read from Health goes, or one kind of it ([key] as in [follow]). It is deleted, not marked: Health
+     * still has it, so no export may carry it on, and reading Health again brings all of it back.
+     */
+    fun forgetHealth(key: String?) {
+        store.erase(Batch.SRC, key)
+        if (key == null || key.endsWith(".") || Resolver.isBody(key)) ledger.settleAll()
+        back = null; touched()
+    }
     fun deleteEverything() { store.clear(); ledger = Ledger(store, version, zone, clock); back = null; touched() }
 
     companion object {
@@ -314,7 +329,7 @@ class Desk internal constructor(private val store: RecordStore, val sample: Bool
         /** The clock's style, once at the start. */
         fun clock24(on: Boolean) { Say.h24 = on }
 
-        internal fun of(store: RecordStore, sample: Boolean, version: String = "ios", zone: () -> TimeZone = { TimeZone.currentSystemDefault() }, clock: () -> Instant = { Clock.System.now() }) = Desk(store, sample, version, zone, clock)
+        internal fun of(store: SqlStore, sample: Boolean, version: String = "ios", zone: () -> TimeZone = { TimeZone.currentSystemDefault() }, clock: () -> Instant = { Clock.System.now() }) = Desk(store, sample, version, zone, clock)
     }
 }
 

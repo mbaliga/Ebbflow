@@ -43,10 +43,12 @@ struct Section2<Content: View>: View {
 struct Empty: View {
     let symbol: String
     let button: String
+    var note: String?
     let action: () -> Void
     var body: some View {
         VStack(spacing: 26) {
             Image(systemName: symbol).font(.system(size: 88, weight: .ultraLight)).foregroundStyle(Look.ink.opacity(0.22)).accessibilityHidden(true)
+            if let note { Text(note).foregroundStyle(Look.mid).multilineTextAlignment(.center) }
             Button(button, action: action).buttonStyle(.borderedProminent).controlSize(.large).tint(Look.button)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 90)

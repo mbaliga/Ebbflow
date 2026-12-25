@@ -29,7 +29,7 @@ enum Backup {
 
     static var due: Bool { state.on && (state.last.map { Date.now.timeIntervalSince($0) > 20 * 3600 } ?? true) }
 
-    /// `write` makes the locked file, `check` opens it again the way a restore would. Only then does it count.
+    /// `write` makes the locked file, `check` opens the copy in the folder the way a restore would. Only then does it count.
     static func run(write: (URL, String) throws -> Void, check: (URL, String) throws -> Void) {
         do {
             guard let mark = defaults.data(forKey: "backup.folder"), let pass = Secret.read() else { throw Trouble("Pick the folder again") }
@@ -41,9 +41,11 @@ enum Backup {
             if let no = refuses(folder) { throw Trouble(no) }
             let made = FileManager.default.temporaryDirectory.appendingPathComponent("backup.age")
             defer { try? FileManager.default.removeItem(at: made) }
-            try write(made, pass); try check(made, pass)
+            try write(made, pass)
             let stamp = Date.now.formatted(.iso8601.year().month().day()) + "-\(Int(Date.now.timeIntervalSince1970) % 100_000)"
-            try FileManager.default.copyItem(at: made, to: folder.appendingPathComponent("ebbflow-\(stamp).zip.age"))
+            let there = folder.appendingPathComponent("ebbflow-\(stamp).zip.age")
+            try FileManager.default.copyItem(at: made, to: there)
+            do { try check(there, pass) } catch { try? FileManager.default.removeItem(at: there); throw error }
             let old = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.lastPathComponent.hasPrefix("ebbflow-") && $0.lastPathComponent.hasSuffix(".zip.age") }.sorted { $0.lastPathComponent > $1.lastPathComponent }
             for f in old.dropFirst(7) { try? FileManager.default.removeItem(at: f) }

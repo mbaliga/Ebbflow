@@ -37,7 +37,9 @@ struct Words: View {
 
 /// A day as lines: who was recording, who was believed, and what the phone was doing.
 private struct DayLinesView: View {
+    @Environment(AppModel.self) private var model
     @State private var day = Date.now.epochDay
+    @State private var today = Date.now.epochDay
     @SceneStorage("time.key") private var key = "steps"
     @State private var touched: Piece?
     @State private var choosing = false
@@ -73,6 +75,8 @@ private struct DayLinesView: View {
             }
             .sheet(item: $touched) { StretchSheet(piece: $0, key: p.key) }
         }
+        // Someone who looked at today still looks at today after midnight.
+        .onChange(of: model.turn) { let now = Date.now.epochDay; if self.day == today { self.day = now }; today = now }
         .sheet(isPresented: $choosing) {
             DatePicker("Day", selection: Binding(get: { self.day.date }, set: { self.day = $0.epochDay; choosing = false }), in: ...Date.now, displayedComponents: .date)
                 .datePickerStyle(.graphical).labelsHidden().padding().tint(Look.violet).halfSheet()

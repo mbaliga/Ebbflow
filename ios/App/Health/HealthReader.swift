@@ -27,11 +27,17 @@ struct HealthReader {
         return try encode(r.newAnchor)
     }
 
-    /// The earliest reading that was added, or everything recent when one was deleted: Health says that a reading is gone, not when it was.
-    func since(_ t: HealthTypes, _ mark: Data, recent: Date) async throws -> Since {
-        let anchor = try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: mark)
-        let r = try await HKAnchoredObjectQueryDescriptor(predicates: [.sample(type: t.sampleType, predicate: HKQuery.predicateForSamples(withStart: recent, end: nil))], anchor: anchor).result(for: store)
-        return Since(mark: try encode(r.newAnchor), from: r.addedSamples.map(\.startDate).min(), all: !r.deletedObjects.isEmpty)
+    /// The earliest reading that was added since [mark], and whether one was deleted: Health says that a reading is gone, not when it was.
+    func since(_ t: HealthTypes, _ mark: Data) async throws -> Since {
+        guard var anchor = try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: mark) else { throw CocoaError(.coderReadCorrupt) }
+        var out = Since(mark: mark, from: nil, all: false)
+        while true {
+            let r = try await HKAnchoredObjectQueryDescriptor(predicates: [.sample(type: t.sampleType)], anchor: anchor, limit: 5000).result(for: store)
+            out.from = ([out.from] + r.addedSamples.map(\.startDate)).compactMap { $0 }.min()
+            out.all = out.all || !r.deletedObjects.isEmpty
+            anchor = r.newAnchor; out.mark = try encode(anchor)
+            if r.addedSamples.count + r.deletedObjects.count < 5000 { return out }
+        }
     }
 
     private func encode(_ a: HKQueryAnchor) throws -> Data { try NSKeyedArchiver.archivedData(withRootObject: a, requiringSecureCoding: true) }

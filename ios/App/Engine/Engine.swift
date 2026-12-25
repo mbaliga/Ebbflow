@@ -68,10 +68,19 @@ actor Engine {
     private var allowed: [HealthTypes] { let open = Set(record?.opened() ?? []); return HealthTypes.all.filter { !$0.sensitive || open.contains($0.key) } }
     func askHealth() async throws { try await reader.ask(allowed) }
 
-    func listen(_ changed: @escaping @Sendable () async -> Void) { reader.watch(allowed, changed) }
+    private var watched: Set<String> = []
+    func listen(_ changed: @escaping @Sendable () async -> Void) {
+        let new = allowed.filter { !watched.contains($0.id) }
+        watched.formUnion(new.map(\.id)); reader.watch(new, changed)
+    }
+
+    /// Goes up when Health is stopped or a kind is switched off, so a sync that is still reading writes nothing more.
+    private var turn = 0
+    private var reading = 0
 
     func sync(health: Bool, partly: @Sendable () async -> Void) async {
         guard self.open(), let record else { return }
+        reading = turn
         for l in Inbox.waiting() { record.log(key: l.key, value: l.value, at: l.at.ms); Inbox.done(l) }
         let events = FocusLog.events()
         if let first = events.first {
@@ -90,18 +99,25 @@ actor Engine {
 
     private static let day = 86_400.0
 
-    /// Everything new since the last look, and the last two days again, because their readings still grow.
+    private func keep(_ record: Desk, _ name: String, _ text: String) throws {
+        guard reading == turn else { throw CancellationError() }
+        record.keep(name: name, text: text)
+    }
+
+    /// Everything new since the last look, however long ago that was, and the last two days again, because their readings still grow.
+    /// What is new but older than three months is left to the walk through older days.
     private func recent(_ t: HealthTypes, _ record: Desk) async throws {
-        let name = "hk.mark.\(t.id)"
+        let name = "hk.mark.\(t.id)", near = Date.now.addingTimeInterval(-90 * Self.day)
         if let text = record.note(name: name), let mark = Data(base64Encoded: text) {
-            let s = try await reader.since(t, mark, recent: .now.addingTimeInterval(-35 * Self.day))
-            let changed = s.all ? Date.now.addingTimeInterval(-30 * Self.day) : s.from ?? Date.now, from = min(changed, Date.now.addingTimeInterval(-2 * Self.day))
-            try await read(t, from: from, until: .now, record)
-            record.keep(name: name, text: s.mark.base64EncodedString())
+            let s = try await reader.since(t, mark)
+            let changed = min(s.from ?? Date.now, s.all ? Date.now.addingTimeInterval(-30 * Self.day) : Date.now)
+            try await read(t, from: max(near, min(changed, Date.now.addingTimeInterval(-2 * Self.day))), until: .now, record)
+            if changed < near { try keep(record, "hk.back.\(t.id)", String(start(near, t).ms)) }
+            try keep(record, name, s.mark.base64EncodedString())
         } else {
-            let mark = try await reader.mark(t), from = Date.now.addingTimeInterval(-90 * Self.day)
-            try await read(t, from: from, until: .now, record)
-            record.keep(name: "hk.back.\(t.id)", text: String(start(from, t).ms)); record.keep(name: name, text: mark.base64EncodedString())
+            let mark = try await reader.mark(t)
+            try await read(t, from: near, until: .now, record)
+            try keep(record, "hk.back.\(t.id)", String(start(near, t).ms)); try keep(record, name, mark.base64EncodedString())
         }
     }
 
@@ -111,7 +127,7 @@ actor Engine {
         struct Back { var type: HealthTypes, until: Date, bare = 0 }
         func name(_ t: HealthTypes) -> String { "hk.back.\(t.id)" }
         var left = types.compactMap { t in record.note(name: name(t)).flatMap { Int64($0) }.map { Back(type: t, until: Date(ms: $0)) } }
-        while !left.isEmpty, !Task.isCancelled {
+        while !left.isEmpty, !Task.isCancelled, reading == turn {
             var next: [Back] = []
             for b in left {
                 let from = start(b.until.addingTimeInterval(-61 * Self.day), b.type)
@@ -120,6 +136,7 @@ actor Engine {
                 next.append(Back(type: b.type, until: from, bare: n == 0 ? b.bare + 1 : 0))
             }
             record.settle()
+            guard reading == turn else { return }
             left = next.filter { b in
                 let more = b.bare < 6 && b.until > .now.addingTimeInterval(-3650 * Self.day)
                 record.keep(name: name(b.type), text: more ? String(b.until.ms) : "done")
@@ -148,6 +165,8 @@ actor Engine {
                 for p in x.parts { batch.stage(from: p.from.ms, until: p.until.ms, stage: p.stage.rawValue) }
             }
             }
+            // Stopped, or switched off, while Health was answering.
+            guard reading == turn else { throw CancellationError() }
             record.follow(batch: batch, from: a.ms, until: b.ms, owns: t.key)
             n += Int(batch.size); a = b
         }
@@ -155,10 +174,14 @@ actor Engine {
     }
 
     /// Looks through all of Health again, for an app that has just brought old readings in.
-    func readAgain() { for t in HealthTypes.all { record?.keep(name: "hk.mark.\(t.id)", text: nil); record?.keep(name: "hk.back.\(t.id)", text: nil) } }
+    func readAgain() { HealthTypes.all.forEach(unmark) }
+    private func unmark(_ t: HealthTypes) { record?.keep(name: "hk.mark.\(t.id)", text: nil); record?.keep(name: "hk.back.\(t.id)", text: nil) }
     func firstAllowed() async -> Date? { await reader.firstAllowed(allowed) }
 
-    func withdrawHealth() { record?.withdrawHealth(); readAgain() }
+    /// Stops for good: nothing from Health stays, and reading it again starts from the beginning.
+    func forgetHealth() { turn += 1; record?.forgetHealth(key: nil); readAgain() }
+    /// A sensitive kind that was switched off. Health still has it, for when it is switched on again.
+    func forget(_ key: String) { turn += 1; for t in HealthTypes.all where t.key == key && t.sensitive { record?.forgetHealth(key: key); unmark(t) } }
 
     // MARK: Taking it along, and taking it away
 

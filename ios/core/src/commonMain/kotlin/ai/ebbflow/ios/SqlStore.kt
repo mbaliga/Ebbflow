@@ -73,6 +73,13 @@ class SqlStore(private val db: Sql) : RecordStore {
         return db.changed()
     }
 
+    /** Deletes what a source wrote, all of it or one key, or the keys that begin with one ending in a dot. The source still has it. */
+    fun erase(src: String, key: String? = null) {
+        if (key == null) db.run("DELETE FROM observations WHERE src = ?", listOf(listOf(src)))
+        else if (key.endsWith(".")) db.run("DELETE FROM observations WHERE src = ? AND substr(key, 1, ?) = ?", listOf(listOf(src, key.length.toLong(), key)))
+        else db.run("DELETE FROM observations WHERE src = ? AND key = ?", listOf(listOf(src, key)))
+    }
+
     private fun rows(where: String, args: List<Any?>) = db.all("SELECT $COLUMNS FROM observations WHERE $where ORDER BY at", args, ::observation)
 
     override fun between(from: Long, until: Long) = rows("day BETWEEN ? AND ?", listOf(from, until))
@@ -129,4 +136,18 @@ class SqlStore(private val db: Sql) : RecordStore {
         val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = false }
         fun marks(n: Int) = List(n) { "?" }.joinToString()
     }
+}
+
+/** The record without some signals, for an export that is not locked. */
+internal class Without(private val all: RecordStore, private val off: Set<String>) : RecordStore by all {
+    private fun List<Observation>.kept() = filter { it.key !in off }
+    override fun between(from: Long, until: Long) = all.between(from, until).kept()
+    override fun ofSource(src: String, from: Long, until: Long) = all.ofSource(src, from, until).kept()
+    override fun body(from: Long, until: Long) = all.body(from, until).kept()
+    override fun bodySeen(from: Long, until: Long) = all.bodySeen(from, until).filter { it.key !in off }
+    override fun plainDays() = all.plainDays().filter { it.key !in off }
+    override fun plainSources() = all.plainSources().filter { it.key !in off }
+    override fun plainReadings(keys: Collection<String>, from: Long, until: Long) = all.plainReadings(keys.filter { it !in off }, from, until)
+    override fun settled() = all.settled().filter { it.key !in off }
+    override fun opening() = RecordStore.Opening(settled(), plainDays(), plainSources())
 }

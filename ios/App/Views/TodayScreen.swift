@@ -10,7 +10,7 @@ struct TodayScreen: View {
         let like = self.like
         ScrollView {
             if model.ready && model.empty && !model.sample && !model.syncing {
-                Empty(symbol: "circle.dotted.circle", button: model.healthAsked ? "Open Health" : "Connect Health") { Task { if model.healthAsked { await UIApplication.shared.open(URL(string: "x-apple-health://")!) } else { await model.connectHealth() } } }
+                Empty(symbol: "circle.dotted.circle", button: model.healthAsked ? "Open Health" : "Connect Health", note: model.healthAsked ? "Nothing yet. Let your watch app write to Health." : nil) { Task { if model.healthAsked { await UIApplication.shared.open(URL(string: "x-apple-health://")!) } else { await model.connectHealth() } } }
             } else {
                 Asking(like, { $0.today(day: 0, like: Int32(like)) }) { (t: TodayView) in
                     VStack(alignment: .leading, spacing: 30) {

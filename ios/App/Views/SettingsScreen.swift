@@ -8,7 +8,7 @@ struct SettingsScreen: View {
     var body: some View {
         List {
             Section {
-                if model.healthAsked { LabeledContent { Text(model.lastSync.map { $0.formatted(.relative(presentation: .named)) } ?? "–") } label: { Label("Health", systemImage: "heart.text.square") } }
+                if model.healthAsked { Button { UIApplication.shared.open(URL(string: "x-apple-health://")!) } label: { LabeledContent { Text(model.lastSync.map { $0.formatted(.relative(presentation: .named)) } ?? "–") } label: { Label("Health", systemImage: "heart.text.square") } }.tint(Look.ink).accessibilityHint("Opens Health") }
                 else { LabeledContent { Button("Allow") { Task { await model.connectHealth() } } } label: { Label("Health", systemImage: "heart.text.square") } }
                 if let d = model.healthSince { LabeledContent("Allowed from", value: d.formatted(date: .abbreviated, time: .omitted)) }
                 row("Focus", "moon.circle", .focus)
@@ -156,7 +156,7 @@ struct SignalsScreen: View {
     var body: some View {
         Asking(0, { $0.settings() }) { (s: SettingsPicture) in
             List {
-                if sensitive { ForEach(s.signals.filter(\.sensitive)) { toggle($0) } } else {
+                if sensitive { Section { ForEach(s.signals.filter(\.sensitive)) { toggle($0) } } footer: { Text("Off: not read, and not in an export.") } } else {
                     ForEach(Self.groups, id: \.0) { g in
                         let own = s.signals.filter { $0.category == g.0 && !$0.sensitive }
                         if !own.isEmpty { Section(g.1) { ForEach(own) { toggle($0) } } }
@@ -277,7 +277,7 @@ struct MoveScreen: View {
             Section {
                 if let e = exported { ShareLink("Save or send", item: e) }
                 else { Button { working = true; Task { exported = await model.export(); working = false; if exported == nil { problem = "No room. Free some space." } } } label: { HStack { Text("Export"); Spacer(); if working { ProgressView() } } }.disabled(working || model.sample) }
-            } footer: { Text("Opens on Android and Ubuntu Touch. Not locked.") }
+            } footer: { Text("Opens on Android and Ubuntu Touch. Not locked. Sensitive signals that are off stay out.") }
             Section { Button("Restore") { picking = true }.disabled(working || model.sample) }
             if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Look.warn) }
         }

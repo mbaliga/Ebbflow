@@ -51,11 +51,12 @@ final class AppModel {
 
     func listen() { if healthAsked { Task { await engine.listen { await AppModel.shared.sync() } } } }
 
-    /// One sync at a time; asking again while one runs waits for that one.
-    func sync() async {
+    /// One sync at a time; asking while one runs waits for that one. [again] looks once more after it, for a kind it did not know of.
+    func sync(again: Bool = false) async {
         guard started else { return }
         if !ready { ready = await engine.open() }
         guard ready else { return }
+        if let r = running { await r.value; if !again { return } }
         if let r = running { return await r.value }
         let health = healthAsked
         let job = Task {
@@ -69,6 +70,9 @@ final class AppModel {
         if healthAsked { healthSince = await engine.firstAllowed() }
         await show()
     }
+
+    /// Back in the app, or a new day: today is today at once, then what is new comes in.
+    func comeBack() async { if ready { await show() }; await sync() }
 
     private func show() async {
         sample = await engine.sample; empty = await engine.empty; backup = Backup.state
@@ -118,10 +122,11 @@ final class AppModel {
     /// A sensitive signal is asked of Health only here, at the moment it is switched on.
     func choose(_ s: SignalRow, _ on: Bool) async {
         await tell { $0.choose(key: s.key, on: on) }
-        if on, s.sensitive, healthAsked, !sample { try? await engine.askHealth(); await sync() }
+        guard s.sensitive, !sample else { return }
+        if on { if healthAsked { try? await engine.askHealth(); listen(); await sync(again: true) } } else { await engine.forget(s.key); await show(); await sync(again: true) }
     }
 
-    func withdrawHealth() async { healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.withdrawHealth(); await show() }
+    func withdrawHealth() async { healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.forgetHealth(); await show() }
     func readAgain() async { await engine.readAgain(); await sync() }
 
     // MARK: Export, restore, backup, delete
