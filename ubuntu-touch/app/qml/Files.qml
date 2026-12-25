@@ -49,5 +49,6 @@ Page {
             Field { id: two; hidden: true; hint: qsTr("Again") }
             T { width: parent.width; size: 13; color: Ui.warn; text: two.text !== "" && one.text !== two.text ? qsTr("Not the same") : qsTr("Nobody can reset it.") }
             Word { strong: true; text: qsTr("Lock and save"); enabled: one.text.length >= 12 && one.text === two.text; onClicked: { var p = one.text; one.text = ""; two.text = ""; open.on = false; desk.write("backup", { pass: p }) } } }
-        Row2 { text: qsTr("Export"); value: qsTr("Not locked"); onClicked: desk.write("export", {}) } }
+        Row2 { text: qsTr("Export"); value: qsTr("Not locked"); onClicked: desk.write("export", {}) }
+        T { visible: text !== ""; width: parent.width; color: Ui.warn; text: desk.without ? qsTr("Off, so not in it: %1").arg(desk.without) : "" } }
 }

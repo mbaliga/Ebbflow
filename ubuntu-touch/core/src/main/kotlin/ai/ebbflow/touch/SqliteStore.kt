@@ -132,7 +132,7 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
      * After something was deleted for good. What is deleted is written over with zeros, but a page that was moved can leave an old copy
      * of a reading in the empty part of another. So the file is written anew, and the log beside it is emptied.
      */
-    fun scrub() { run("VACUUM"); run("PRAGMA wal_checkpoint(TRUNCATE)") }
+    fun scrub() { try { run("VACUUM") } finally { run("PRAGMA wal_checkpoint(TRUNCATE)") } }
 
     /** Every device that recorded something, as its own name has it. */
     fun devices(): List<SourceRef> = refs("WHERE body = 1 AND $LIVE")
@@ -153,6 +153,10 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
         change("DELETE FROM labels WHERE key = ?", (was - left)) { setString(1, it) }
         was - left
     }
+    /** The names of devices that have no reading here any more go. Which ones. */
+    fun unlabel(): Set<String> { val here = refs("").map { it.deviceId }.toSet(); return labels().keys.filterTo(HashSet()) { it.startsWith("device:") && it !in here }.also { gone -> change("DELETE FROM labels WHERE key = ?", gone) { setString(1, it) } } }
+    /** Sensitive or not: which of [keys] have readings that count, and by whom. */
+    fun told(keys: Collection<String>, byMe: Boolean): Set<String> = all("SELECT DISTINCT key FROM obs WHERE key IN (${marks(keys.size)}) AND retracted IS NULL" + if (byMe) "" else " AND src <> '${Mine.ME}'", *keys.toTypedArray()) { getString(1) }.toSet()
     /** What the person wrote down for a signal, for good. */
     fun dropMine(key: String) = together { without { it == key }; change("DELETE FROM obs WHERE key = ? AND src = '${Mine.ME}'", listOf(key)) { setString(1, it) } }
     private fun without(gone: (String) -> Boolean) = change("UPDATE baselines SET file = ? WHERE id = ?", baselines().map { b -> b to b.without(b.signals.map { it.key }.filter(gone)) }.filter { (was, now) -> was != now }) { (_, now) -> setString(1, now.toJson()); setString(2, now.id) }

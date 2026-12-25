@@ -188,10 +188,10 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     // Habits.
 
     /** One that is joined to another has its days there. */
-    private fun daysOf(h: Habit) = a.days.days(mine.merged[h.key]?.takeIf { !mine.off(it) } ?: h.key)
+    private fun daysOf(h: Habit) = a.days.days(mine.merged[h.key] ?: h.key)
     private fun habit(h: Habit, day: LocalDate): JsonObject {
-        val days = daysOf(h); val v = days[day]
-        val logged = ledger.store.ofSource(Mine.ME, day.toEpochDay(), day.toEpochDay()).filter { it.key == h.key && it.isActive }.maxByOrNull { it.atMs }
+        val days = daysOf(h); val v = days[day]; val one = with(Core) { mine.one(h.key) }
+        val logged = ledger.store.ofSource(Mine.ME, day.toEpochDay(), day.toEpochDay()).filter { it.key in one && it.isActive }.maxByOrNull { it.atMs }
         return buildJsonObject {
             put("id", h.id); put("key", h.key); put("label", mine.names[h.key] ?: h.label); put("how", h.how.name.lowercase()); put("step", h.step); h.daysAWeek?.let { put("daysAWeek", it) }
             put("value", v ?: 0.0); put("known", v != null); put("text", if (v == null) "" else if (h.how == HabitHow.SCALE) Habits.scale(h.key).getOrNull(Math.round(v).toInt() - Habits.lowest(h.key)) ?: "" else say(h.key, v)); put("stepText", say(h.key, h.step))
@@ -222,7 +222,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
         put("found", buildJsonArray { all.found.forEach { f -> addJsonObject { put("id", f.id); put("label", f.label); put("days", Say.weekdays(f.days)); put("seen", f.seen); put("of", f.of) } } })
         put("tests", buildJsonArray { all.tests.forEach { add(test(it)) } })
         put("ready", buildJsonArray { Habits.IDEAS.filter { r -> habits.none { it.active && it.key == r.key } }.forEach { i -> addJsonObject { put("key", i.key); put("label", i.label); put("how", i.how.name.lowercase()); put("step", i.step); put("sensitive", i.key in Signals.SENSITIVE) } } })
-        put("ended", buildJsonArray { habits.filter { h -> !h.active && mine.habits.none { it.active && it.key == h.key } }.forEach { addJsonObject { put("id", it.id); put("label", it.label) } } })
+        put("ended", buildJsonArray { habits.filter { h -> !h.active && mine.habits.none { it.active && it.key == h.key } }.forEach { addJsonObject { put("id", it.id); put("label", mine.names[it.key] ?: it.label) } } })
     }
 
     // Tests: one change, on days picked at random.
