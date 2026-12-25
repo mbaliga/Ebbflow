@@ -13,6 +13,9 @@ import ai.ebbflow.rhythm.Relation
 import ai.ebbflow.rhythm.Say
 import ai.ebbflow.rhythm.Step
 import ai.ebbflow.rhythm.Thing
+import ai.ebbflow.rhythm.Analysis
+import ai.ebbflow.rhythm.Web
+import ai.ebbflow.rhythm.Webs
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,9 +39,9 @@ import androidx.compose.ui.unit.dp
 
 /** The living map. Cells that move together sit side by side; a tap lights up what is joined. */
 @Composable
-fun GraphRoom(s: Scene, act: Acts, start: String? = null) {
+fun GraphRoom(s: Scene, act: Acts, start: String? = null, first: Int = 0) {
     val a = s.a
-    var view by rememberSaveable { mutableIntStateOf(0) }; var picked by rememberSaveable { mutableStateOf(start) }; var month by rememberSaveable { mutableIntStateOf(-1) }; var search by rememberSaveable { mutableStateOf<String?>(null) }
+    var view by rememberSaveable { mutableIntStateOf(first) }; var picked by rememberSaveable { mutableStateOf(start) }; var month by rememberSaveable { mutableIntStateOf(-1) }; var search by rememberSaveable { mutableStateOf<String?>(null) }
     val g by produceState<LifeGraph?>(null, a) { value = a?.let { act.graph(it) } }
     val sources = remember(a) { a?.let { LifeGraph.sources(it, s.nameOf) } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -50,7 +53,10 @@ fun GraphRoom(s: Scene, act: Acts, start: String? = null) {
         val frame = graph.frames.getOrNull(if (month < 0 || view == 1) graph.frames.lastIndex else month) ?: graph.frames.last()
         search?.let { q -> Column(Modifier.padding(horizontal = EDGE)) { Field(q, { search = it.take(30) }, "Find"); graph.nodes.filter { q.isNotBlank() && it.label.contains(q.trim(), true) }.take(5).forEach { n -> Line(n.label, { picked = n.id; search = null }, hint = thing(n.kind), go = false) } } }
         if (graph.map.cells.size < 3) { Column(Modifier.padding(horizontal = EDGE)) { Emblem(Modifier.fillMaxWidth().height(260.dp).padding(vertical = 20.dp)); Mid(if (view == 0) "Needs a week of readings." else "Nothing connected.", Type.label) }; return@Column }
-        TissueMap(graph.map, things(graph, frame), threads(graph, frame), picked, { picked = it }, "${graph.nodes.size} things, ${frame.links.size} links", Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+        val web = remember(graph, frame) { if (frame === graph.frames.last()) graph.web else Webs.then(graph.web, frame.links + graph.edges.filter { it.a in frame.alive && it.b in frame.alive }) }
+        val said = remember(graph, web, picked, a) { said(graph, web, picked, a, view == 0 && month < 0) }
+        val near = remember(web, picked) { picked?.let { id -> Webs.around(web, id) { said[it]?.run { listOfNotNull(name, more).joinToString("\n") } ?: "" } } }
+        WebMap(web, near, picked?.let { web.home(it)?.id }, said, { picked = it }, "${graph.nodes.size} things, ${frame.links.size} links", Modifier.padding(horizontal = 6.dp))
         if (view == 0) MonthSlider(graph.frames.map { it.label }, graph.frames.indexOf(frame), { month = if (it == graph.frames.lastIndex) -1 else it }, Modifier.padding(horizontal = EDGE))
         Column(Modifier.padding(horizontal = EDGE)) {
             val n = picked?.let(graph::node)
@@ -90,13 +96,16 @@ private fun relation(e: LifeEdge, me: String) = when (e.relation) {
     Relation.CHANGES -> if (e.a == me) "Changes" else "Changed by"; Relation.MEASURES -> if (e.a == me) "Watches" else "Watched by"; Relation.PART_OF -> "Part of"
 }
 
-/** Texture says what kind of thing, strength how much hangs on it. */
-private fun things(g: LifeGraph, f: Frame): Map<String, Tissue> { val alive = f.alive.toSet(); return g.nodes.associate { n ->
-    val t = when (n.kind) { Thing.EVENT, Thing.CONTEXT -> Texture.CROSS; Thing.TEST, Thing.RULE -> Texture.CHECKS; Thing.BEHAVIOUR, Thing.STATE -> Texture.LINES; else -> when (n.category) { Category.SLEEP, Category.HEART -> Texture.HATCH; Category.DEVICE -> Texture.DOTS; Category.PRACTICE, Category.MIND -> Texture.LINES; else -> Texture.SOLID } }
-    n.id to Tissue(n.id, n.label, t, n.weight, n.id in alive, n.label)
-} }
-
-private fun threads(g: LifeGraph, f: Frame): List<Thread> = f.links.map { Thread(it.a, it.b, it.step?.ordinal ?: 1, it.effect > 0) } + g.edges.filter { it.a in f.alive && it.b in f.alive }.map { Thread(it.a, it.b, 1, true) }
+/** The names in the drawing, what the picked one does to each, and what is out of the usual today. */
+private fun said(g: LifeGraph, web: Web, picked: String?, a: Analysis, now: Boolean): Map<String, Said> {
+    val odd = if (now) a.views.today(a.today).rows.filter { it.place == ai.ebbflow.rhythm.Place.HIGHEST || it.place == ai.ebbflow.rhythm.Place.LOWEST }.map { it.key }.toSet() else emptySet()
+    val home = picked?.let { web.home(it)?.id }
+    return g.nodes.associate { n ->
+        val top = home?.takeIf { it != n.id }?.let { h -> web.all.firstOrNull { (it.a == n.id && it.b == h) || (it.b == n.id && it.a == h) }?.of?.firstOrNull { it.relation == Relation.LINK && (h == picked || it.a == picked || it.b == picked) } }
+        val more = top?.let { e -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag }?.effect }
+        n.id to Said(n.label, more, n.id in odd || g.web.cell(n.id)?.parts?.any { it.id in odd } == true)
+    }
+}
 
 /** A signal as the person wants it: its name, joined with another, or off the screens. */
 @Composable

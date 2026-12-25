@@ -36,7 +36,9 @@ data class LifeEdge(val a: String, val b: String, val relation: Relation, val st
 data class Frame(val label: String, val until: Long, val alive: List<String>, val links: List<LifeEdge>)
 
 @Serializable
-data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a link: it does not change from month to month. */ val edges: List<LifeEdge>, /** Oldest first; the last is now. */ val frames: List<Frame>, val map: CellMap) {
+data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a link: it does not change from month to month. */ val edges: List<LifeEdge>, /** Oldest first; the last is now. */ val frames: List<Frame>, val map: CellMap,
+    /** How it is drawn. [map] is the first drawing, kept until every app has this one. */
+    val web: Web) {
     fun node(id: String) = nodes.firstOrNull { it.id == id }
 
     companion object {
@@ -86,7 +88,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
             val joins = HashMap<String, Int>(); (edges + frames.last().links).forEach { e -> joins[e.a] = (joins[e.a] ?: 0) + 1; joins[e.b] = (joins[e.b] ?: 0) + 1 }
             val most = (joins.values.maxOrNull() ?: 1).toFloat()
             val weighted = nodes.values.map { it.copy(weight = 0.25f + 0.75f * sqrt((joins[it.id] ?: 0) / most)) }
-            return LifeGraph(weighted, edges, frames, Cells.map(weighted, edges + frames.last().links))
+            return LifeGraph(weighted, edges, frames, Cells.map(weighted, edges + frames.last().links), Webs.of(weighted, edges + frames.last().links))
         }
 
         const val WEEKEND = "context:weekend"
@@ -117,7 +119,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
                     when (n.kind) { SourceGraph.Kind.SIGNAL -> a.labelOf(n.id); SourceGraph.Kind.DECIDER -> "${a.labelOf(n.id.removePrefix("decider:"))} rule"; else -> nameOf(n.id) },
                     if (n.kind == SourceGraph.Kind.SIGNAL) Signals.kindOf(n.id).category else Category.DEVICE, if (n.kind == SourceGraph.Kind.DEVICE) 1f else if (n.kind == SourceGraph.Kind.DECIDER) 0.4f else 0.5f)
             }
-            return LifeGraph(nodes, edges, listOf(Frame("Now", a.today.toEpochDay(), nodes.map { it.id }, emptyList())), Cells.map(nodes, edges))
+            return LifeGraph(nodes, edges, listOf(Frame("Now", a.today.toEpochDay(), nodes.map { it.id }, emptyList())), Cells.map(nodes, edges), Webs.of(nodes, edges))
         }
     }
 }
