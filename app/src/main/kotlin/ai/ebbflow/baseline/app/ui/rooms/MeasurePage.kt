@@ -57,7 +57,7 @@ fun MeasurePage(s: Scene, act: Acts, key: String, day: Long) {
 
         if (m.changes.isNotEmpty()) { Part("Changes"); m.changes.take(4).forEach { ChangeLine(it, act, named = false) } }
         val links = remember(a) { a.linkViews.filter { (it.a == key || it.b == key) && it.explainedBy == null && it.say == null } }
-        if (links.isNotEmpty()) { Part("Links"); links.take(5).forEach { LinkLine(it, act) } }
+        if (links.isNotEmpty()) { var every by remember(key) { mutableStateOf(false) }; Part("Links"); (if (every) links else links.take(5)).forEach { LinkLine(it, act) }; if (links.size > 5) Word(if (every) "Fewer" else "All ${links.size}", { every = !every }, Modifier.flush(), strong = false) }
 
         if (Resolver.settles(key)) {
             val told by produceState<ai.ebbflow.rhythm.DayLines?>(null, a, day) { value = act.lines(date, key) }

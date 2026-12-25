@@ -30,7 +30,9 @@ class OffTest {
 
     @Test fun aBackupOfAStoppedSourceComesBackToo() {
         val old = ledger(); old.add((1..10).map(::steps)); old.withdraw(listOf(hc)); val file = zip(old, locked = true)
-        val fresh = ledger(); fresh.restore(BytesIn(file)); assertEquals(10, fresh.analyse().days.days("steps").size, "it is not stopped here")
+        val fresh = ledger(); val told = fresh.restore(BytesIn(file)); assertEquals(setOf(hc), told.stopped); assertTrue(fresh.analyse().days.days("steps").isEmpty(), "stopped stays stopped"); fresh.resume(listOf(hc)); assertEquals(10, fresh.analyse().days.days("steps").size)
+        fresh.follow(hc, today.minusDays(29).startMs(zone), today.plusDays(1).startMs(zone), emptyList()); fresh.settleChanged(); assertEquals(10, fresh.analyse().days.days("steps").size)
+        val reading = ledger(); reading.add(listOf(steps(0))); assertTrue(reading.restore(BytesIn(file)).stopped.isEmpty()); assertEquals(11, reading.analyse().days.days("steps").size, "it is being read here")
         val stopped = ledger(); stopped.restore(BytesIn(file), setOf(hc)); assertTrue(stopped.analyse().days.days("steps").isEmpty()); stopped.resume(listOf(hc)); assertEquals(10, stopped.analyse().days.days("steps").size)
     }
 

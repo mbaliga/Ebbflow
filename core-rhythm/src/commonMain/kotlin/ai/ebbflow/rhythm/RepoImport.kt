@@ -24,6 +24,8 @@ data class EbbflowState(
     /** What the person made. */
     val mine: Mine? = null,
     val schema: String = "ebbflow-state/1",
+    /** Signals switched off one by one. Null in files from before 25 December 2026: then [selected] is the whole choice. */
+    val unselected: Set<String>? = null,
 ) {
     companion object {
         const val PATH = "local/ebbflow/state.json"
@@ -57,6 +59,8 @@ class RepoImport(private val limits: Limits = Limits()) {
         val readings: Int, val baselines: Int, val firstMs: Long?, val lastMs: Long?,
         /** Readings that were not brought in, because their sensitive signal is off here: how many of each. */
         val leftOut: Map<String, Int> = emptyMap(),
+        /** Sources that were stopped where the file was made and stay stopped here: their `src`. */
+        val stopped: Set<String> = emptySet(),
     )
 
     interface Keeper {

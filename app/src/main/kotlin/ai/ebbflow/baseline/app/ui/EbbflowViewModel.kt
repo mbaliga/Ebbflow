@@ -10,6 +10,7 @@ import ai.ebbflow.baseline.app.rhythm.SourceIds
 import ai.ebbflow.rhythm.Age
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
+import ai.ebbflow.rhythm.Habits
 import ai.ebbflow.rhythm.Mine
 import ai.ebbflow.rhythm.NotARecord
 import ai.ebbflow.rhythm.Say
@@ -20,6 +21,8 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.database.sqlite.SQLiteFullException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,9 +57,11 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     val scene: StateFlow<Scene> = combine(repo.state, busy, incoming, turn) { s, b, i, _ -> scene(s, b, i) }.stateIn(viewModelScope, SharingStarted.Eagerly, scene(repo.state.value, false, null))
 
     private var opened = false
-    init { run { repo.redraw(); repo.sync(); opened = true } }
+    init { run { repo.redraw(); opened = true; repo.sync() } }
 
-    private fun run(what: suspend CoroutineScope.() -> Unit) { viewModelScope.launch(block = what) }
+    /** A full phone must not close the app: what is there can still be read and exported. */
+    private val full = CoroutineExceptionHandler { _, e -> if (generateSequence(e) { it.cause }.any { it is SQLiteFullException || it is java.io.IOException }) say("This phone is full. Not saved.") else throw e }
+    private fun run(what: suspend CoroutineScope.() -> Unit) { viewModelScope.launch(full, block = what) }
     fun say(text: String?, undo: (suspend () -> Unit)? = null) { told.value = text?.let { Told(it, undo) } }
     fun undo() { val t = told.value; told.value = null; t?.undo?.let { u -> run { u() } } }
 
@@ -72,10 +77,14 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     fun samples(on: Boolean) = run { if (on) repo.enterSample() else { repo.leaveSample(); repo.sync() }; home() }
 
     fun change(say: String?, by: (Mine) -> Mine) = run { val was = repo.change(by); if (say != null) say(say) { repo.change { was } } }
-    fun log(h: Habit, day: LocalDate, value: Double?) = run { val o = repo.log(h, now(day), value); if (h.how == HabitHow.AMOUNT) say(Say.size(h.key, o.value)) { repo.takeBack(o) } }
+    fun log(h: Habit, day: LocalDate, value: Double?) = run {
+        val d = now(day); val was = if (Habits.single(h)) repo.logged(h, d) else emptyList(); val o = repo.log(h, d, value)
+        if (h.how == HabitHow.AMOUNT) say(Say.size(h.key, o.value)) { repo.takeBack(o); if (was.isNotEmpty()) repo.putBack(was) }
+    }
     fun unlog(h: Habit, day: LocalDate) = run { val gone = repo.unlog(h, now(day)); if (h.how != HabitHow.DONE) say("Cleared") { repo.putBack(gone) } }
     /** What the screen calls today is today, also when midnight passed while it was open. */
     private fun now(day: LocalDate): LocalDate = if (day == repo.state.value.a?.today) repo.today() else day
+    fun hush(id: String) = run { repo.hush(id) }
     fun drop(key: String) = run { repo.dropKept(key); say("Deleted") }
     fun rules(r: SourceRules) = run { val was = repo.state.value.a?.rules ?: SourceRules(); repo.setRules(r); say("Settled again") { repo.setRules(was) } }
     fun select(key: String, on: Boolean) = run { repo.select(key, on) }
@@ -93,17 +102,22 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveNormal(uri: Uri) = run {
+        if (repo.sampleMode) { say("Samples are never saved"); return@run }
         val text = repo.state.value.a?.snapshot?.baseline?.toJson() ?: return@run
         val ok = runCatching { withContext(Dispatchers.IO) { files.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } } }.isSuccess
         say(if (ok) "Saved" else "Couldn't write there")
     }
 
     private fun backing(what: suspend () -> Boolean) = run { busy.value = true; val ok = runCatching { what() }.getOrDefault(false); busy.value = false; turn.value++; say(if (ok) "Backed up" else "Not written") }
-    fun backupStart(folder: Uri, pass: String) = backing { backups.start(folder, pass.toCharArray()) }
+    /** Typed before the folder is picked. It waits here, not in what Android keeps on disk while the picker is open. */
+    var passphrase: String? = null
+    fun backupStart(folder: Uri) { val pass = passphrase; passphrase = null; if (pass == null) say("Type the passphrase again") else backupStart(folder, pass) }
+    private fun backupStart(folder: Uri, pass: String) = backing { backups.start(folder, pass.toCharArray()) }
     fun backupNow() = backing { backups.run() }
     fun backupStop() { backups.stop(); turn.value++; say("Off. Your files stay.") }
 
-    fun restoreFrom(uri: Uri) { picked = uri to null; look() }
+    /** Samples are made up and go without a word: what comes in belongs to the person's own record. */
+    fun restoreFrom(uri: Uri) = run { if (repo.sampleMode) repo.leaveSample(); picked = uri to null; look() }
     fun restoreUnlock(pass: String) { picked = picked?.copy(second = pass.toCharArray()); look() }
     fun restoreCancel() { picked = null; incoming.value = null }
 
@@ -135,7 +149,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>(); val src = s.sources; val b = backups.status()
         return Scene(s.a, s.habits, s.firstLook, s.names::of, s.names::kindOf, s.names.devices.sorted(), rows(src), extras(src), s.undecided(),
             BackupRow(b.on, b.folder, b.lastMs?.let { ms -> localTime(ms, TimeZone.currentSystemDefault()).let { t -> Say.near(t.date, s.a?.today ?: t.date) + " " + Say.clock(t.hour * 60 + t.minute) } }, b.problem, busy),
-            incoming, s.started, s.sample, s.syncing, Reminders.allowed(app), RhythmRepository.VERSION, Shared.readers(app))
+            incoming, s.started, s.sample, s.syncing, Reminders.allowed(app), RhythmRepository.VERSION, Shared.readers(app), quiet = src.quiet)
     }
 
     private fun rows(s: RhythmState.Sources): List<SourceRow> = buildList {
@@ -145,6 +159,8 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
             when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; n(SourceIds.HEALTH) > 0 -> null; s.healthOn -> "Nothing in it yet. Switch on Health Connect in your watch's app."; else -> "Sleep, steps, heart, workouts" }))
         add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { n(SourceIds.USAGE) == 0L }))
         add(SourceRow(SourceIds.PHONE, "Phone state", state(SourceIds.PHONE, repo.watchesPhone()), n(SourceIds.PHONE), "Sound, Do Not Disturb, theme".takeIf { n(SourceIds.PHONE) == 0L }))
+        if (n(SourceIds.EEG) > 0 || SourceIds.EEG in s.off) add(SourceRow(SourceIds.EEG, "Headset minutes", state(SourceIds.EEG, true), n(SourceIds.EEG)))
+        s.off.filter { it.startsWith("src:") }.forEach { add(SourceRow(it, if (it.endsWith("healthkit")) "Apple Health" else it.substringAfterLast(':'), SourceRow.State.STOPPED, hint = "From your backup")) }
         s.feeds.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L)) }
     }
 

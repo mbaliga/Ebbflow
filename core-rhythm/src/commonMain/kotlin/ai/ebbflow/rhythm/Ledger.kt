@@ -157,9 +157,20 @@ class Ledger(
         get() = store.text(SELECTED)?.let { t -> t.split('\n').filter { it.isNotEmpty() }.toSet() }
         set(value) = store.putText(SELECTED, value?.sorted()?.joinToString("\n"))
 
-    fun select(key: String, on: Boolean) { val now = selected(keys()); chosen = if (on) now + key else now - key }
+    /** The signals the person switched off, one by one. Null in a record from before this was kept. */
+    private var unchosen: Set<String>?
+        get() = store.text(UNSELECTED)?.let { t -> t.split('\n').filter { it.isNotEmpty() }.toSet() }
+        set(value) = store.putText(UNSELECTED, value?.sorted()?.joinToString("\n"))
 
-    private fun selected(available: Collection<String>): Set<String> = (chosen ?: available.filterNotTo(HashSet()) { it.startsWith(Signals.APP_MINUTES_PREFIX) }).filterTo(HashSet()) { it in available }
+    /** Only [key] changes. What isn't here now, because its source is stopped or it was joined to another, keeps its place. */
+    fun select(key: String, on: Boolean) {
+        val yes = chosen; val no = unchosen ?: if (yes == null) emptySet() else keys().filterTo(HashSet()) { byItself(it) && it !in yes }
+        chosen = if (on) yes.orEmpty() + key else yes.orEmpty() - key; unchosen = if (on) no - key else no + key
+    }
+
+    /** Followed unless the person says otherwise: everything but each single app. */
+    private fun byItself(key: String) = !key.startsWith(Signals.APP_MINUTES_PREFIX)
+    private fun selected(available: Collection<String>): Set<String> { val yes = chosen; val no = unchosen; return available.filterTo(HashSet()) { if (yes != null && no == null) it in yes else it in yes.orEmpty() || (byItself(it) && it !in no.orEmpty()) } }
 
     var mine: Mine
         get() = read(MINE, Mine.serializer()) ?: Mine()
@@ -305,8 +316,8 @@ class Ledger(
         fun goes(o: Observation) = if (m.off(o.key)) locked && o.src == Mine.ME else locked || o.isActive
         repo.writeManifest(sink)
         val on = store.counts().keys; val devices = if (locked) emptySet() else store.bodySeen(0, Long.MAX_VALUE).mapTo(HashSet()) { it.ref.deviceId }
-        repo.writeState(sink, if (locked) EbbflowState(store.labels(), chosen, off, store.coverage().mapValues { EbbflowState.ranges(it.value) }, rules, m)
-            else EbbflowState(store.labels().filterKeys { !m.off(it) && !gone(it) }, chosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }, emptySet(), store.coverage().filterKeys { it in on }.mapValues { EbbflowState.ranges(it.value) }, rules.only(devices, ::gone), m.forOthers(::gone)))
+        repo.writeState(sink, if (locked) EbbflowState(store.labels(), chosen, off, store.coverage().mapValues { EbbflowState.ranges(it.value) }, rules, m, unselected = unchosen)
+            else EbbflowState(store.labels().filterKeys { !m.off(it) && !gone(it) }, chosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }, emptySet(), store.coverage().filterKeys { it in on }.mapValues { EbbflowState.ranges(it.value) }, rules.only(devices, ::gone), m.forOthers(::gone), unselected = unchosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }))
         store.span()?.let { span ->
             var month = YearMonth.from(dayOf(span.first)); val last = YearMonth.from(dayOf(span.last))
             while (month <= last) {
@@ -326,23 +337,27 @@ class Ledger(
      * same file can be restored twice. Habits, tests, named days and rules of both are kept; where they speak about the same thing,
      * this phone wins. A backup never switches a sensitive signal on where the person has made choices of their own: what a
      * source said about one that is off is left out and counted, what the person wrote down is kept, hidden.
-     * [stopped] are the sources stopped on this phone: what they wrote comes in hidden. All of it happens, or none.
+     * [stopped] are the sources stopped on this phone: what they wrote comes in hidden. A source that was stopped where the file was made
+     * stays stopped, unless this phone is reading it: [RepoImport.Summary.stopped] names them, for the app to show as stopped. All of it
+     * happens, or none.
      */
     fun restore(file: ByteSource, stopped: Set<String> = emptySet()): RepoImport.Summary {
         var state: EbbflowState? = null; val own = store.text(MINE) != null
-        val out = HashMap<String, Int>(); val wait = ArrayList<Observation>()
+        val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>()
         val summary = store.together {
             val latest = HashMap<String, Long>()
             fun keep(rows: List<Observation>, m: Mine) {
                 // Taken back here because the source no longer had it, and still in the backup: the person asks for it again.
-                rows.filter { it.isActive && it.src !in stopped && it.src != Mine.ME }.groupBy { it.src }.forEach { (src, own) -> latest[src] = maxOf(latest[src] ?: 0L, own.maxOf { it.atMs })
-                    val back = store.withdrawnAmong(own.map { it.id }).toHashSet(); if (back.isNotEmpty()) { val d = own.map { Series.localDate(it).toEpochDay() }; store.replace(store.ofSource(src, d.min(), d.max()).filter { it.id in back && it.retractedBy == Reconcile.BY_SOURCE }.map { it.copy(retractedAtMs = null, retractedBy = null) }) } }
+                rows.filter { it.retractedBy != Reconcile.BY_SOURCE && it.src != Mine.ME }.groupBy { it.src }.forEach { (src, own) -> latest[src] = maxOf(latest[src] ?: 0L, own.maxOf { it.atMs })
+                    if (src in stopped) return@forEach
+                    val back = store.withdrawnAmong(own.filter { it.isActive }.map { it.id }).toHashSet(); if (back.isNotEmpty()) { val d = own.map { Series.localDate(it).toEpochDay() }; store.replace(store.ofSource(src, d.min(), d.max()).filter { it.id in back && it.retractedBy == Reconcile.BY_SOURCE }.map { it.copy(retractedAtMs = null, retractedBy = null) }) } }
                 val (yes, no) = rows.partition { it.src == Mine.ME || !m.off(it.key) }
                 no.forEach { out[it.key] = (out[it.key] ?: 0) + 1 }
                 store.insert(yes.map { o -> when {
                     o.src == Mine.ME || (o.retractedBy == Reconcile.BY_SOURCE) -> o
                     o.src in stopped -> if (o.isActive) o.copy(retractedAtMs = now(), retractedBy = Reconcile.BY_PERSON) else o
-                    // Stopped where the file was made, and not here.
+                    // Stopped where the file was made: it stays so, unless it is being read here.
+                    o.retractedBy == Reconcile.BY_PERSON && o.src !in here -> o.also { halted += o.src }
                     else -> if (o.retractedBy == Reconcile.BY_PERSON) o.copy(retractedAtMs = null, retractedBy = null) else o
                 } })
             }
@@ -360,7 +375,7 @@ class Ledger(
                 val here = store.labels().keys
                 store.putLabels(took.labels.filterKeys { it !in here })
                 took.coverage.forEach { (src, ranges) -> store.cover(src, EbbflowState.days(ranges)) }
-                if (chosen == null) chosen = took.selected
+                if (chosen == null) { chosen = took.selected; unchosen = took.unselected }
                 took.rules?.let { r -> write(RULES, SourceRules.serializer(), if (store.text(RULES) == null) r else rules.with(r)) }
                 // Which apps may read is asked on every phone anew.
                 took.mine?.let { mine = if (own) mine.with(it) else it.copy(readers = emptySet()) }
@@ -369,7 +384,7 @@ class Ledger(
             s
         }
         settleAll()
-        return summary.copy(leftOut = out)
+        return summary.copy(leftOut = out, stopped = halted)
     }
 
     private fun <T> read(name: String, of: kotlinx.serialization.KSerializer<T>): T? = store.text(name)?.let { runCatching { JSON.decodeFromString(of, it) }.getOrNull() }
@@ -381,6 +396,7 @@ class Ledger(
         /** Names of the ledger's texts in the store. */
         const val RULES = "rules"
         const val SELECTED = "selected"
+        private const val UNSELECTED = "unselected"
         const val MINE = "mine"
         private const val ALGO = "settled.algo"
         private val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = false }

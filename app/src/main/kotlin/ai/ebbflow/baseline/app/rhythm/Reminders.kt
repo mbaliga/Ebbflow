@@ -80,7 +80,7 @@ object Reminders {
 
 class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val s = RhythmRepository.get(applicationContext).current(); val a = s.a; val h = s.habits
+        val s = RhythmRepository.get(applicationContext).current(plan = false); val a = s.a; val h = s.habits
         if (a == null || h == null || s.sample) return Result.success()
         val kind = runCatching { Nudge.Kind.valueOf(inputData.getString("kind").orEmpty()) }.getOrNull() ?: return Result.success()
         val id = inputData.getString("id").orEmpty(); val at = inputData.getLong("at", 0L)

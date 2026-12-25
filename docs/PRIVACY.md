@@ -11,7 +11,8 @@ included, receives any of it. The record is left out of cloud backup and phone-t
 
 ## What it reads
 
-Only what you allow, one source at a time, and nothing before you press Start.
+Only what you allow, and nothing before you press Start. Each source can be stopped by itself. Allowing phone use
+also starts phone state, which can be stopped alone.
 
 - **Health Connect:** steps, distance, floors, active energy, workouts, heart rate, resting heart rate,
   heart rate variability, breathing rate, blood oxygen, skin temperature, sleep, water, caffeine (the only

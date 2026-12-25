@@ -36,7 +36,8 @@ abstract class AppDatabase : RoomDatabase() {
          */
         fun sample(context: Context): AppDatabase = sample ?: synchronized(this) {
             sample ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, SAMPLE_NAME)
-                .build().also { sample = it }
+                // Made up: after an update it is made again, never moved over.
+                .fallbackToDestructiveMigration().build().also { sample = it }
         }
 
         /** Closes and deletes the sample file. The person's record is not touched. */

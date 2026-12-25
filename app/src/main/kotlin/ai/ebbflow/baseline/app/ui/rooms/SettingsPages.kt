@@ -205,7 +205,7 @@ fun DeletePage(s: Scene, act: Acts) {
 fun PrivacyPage(onBack: () -> Unit) = Page("Privacy", onBack) {
     listOf(
         "Stays here" to "Everything is kept and worked out on this phone. Ebbflow has no internet permission, no account and no ads.",
-        "Reads" to "Only what you allow, one source at a time. Health Connect: steps, distance, floors, workouts, energy, heart, breathing, oxygen, skin temperature, sleep, water, caffeine, mindfulness, and weight and periods if you turn them on. Android: which app was open and when, screen, sound mode, Do Not Disturb, theme. Your own apps' feeds. An EEG headset's signal quality.",
+        "Reads" to "Only what you allow. Each source can be stopped by itself; phone use and phone state start together. Health Connect: steps, distance, floors, workouts, energy, heart, breathing, oxygen, skin temperature, sleep, water, caffeine, mindfulness, and weight and periods if you turn them on. Android: which app was open and when, screen, sound mode, Do Not Disturb, theme. Your own apps' feeds. An EEG headset's signal quality.",
         "Never reads" to "What is on your screen, messages, calls, your location or the microphone.",
         "Leaves only by you" to "An export, a locked backup, or an app you switch on under Sharing.",
         "Yours to remove" to "Stop a source, or switch off something sensitive: it isn't read, and what is here is hidden and in no open export. Sensitive can delete what it kept. Delete everything wipes the phone's copy at once.",

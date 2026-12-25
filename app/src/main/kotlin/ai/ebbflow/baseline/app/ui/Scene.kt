@@ -63,6 +63,8 @@ data class Scene(
     val started: Boolean = true, val sample: Boolean = false, val syncing: Boolean = false, val reminders: Boolean = false, val version: String = "",
     /** Apps of A System of Cells on this phone that may read the normal and the links, by package. */
     val readers: List<Pair<String, String>> = emptyList(),
+    /** Sources Today doesn't ask about any more. */
+    val quiet: Set<String> = emptySet(),
 )
 
 /** Everything a screen can ask for. The preview answers with nothing. */
@@ -87,6 +89,8 @@ interface Acts {
     suspend fun graph(a: Analysis): LifeGraph = LifeGraph.of(a)
     /** Removes for good what is kept of a sensitive signal that is off. */
     fun drop(key: String) {}
+    /** Not now: Today stops asking for this source. */
+    fun hush(id: String) {}
     suspend fun preview(r: SourceRules): List<RulesPreview> = emptyList()
 
     fun export() {}
