@@ -36,9 +36,20 @@ data class Mine(
     fun off(key: String): Boolean = key in Signals.SENSITIVE && key !in open
 
     /** What is shown as one now. A signal that is off takes part in nothing: it adds nothing to another, and hides none. */
-    val joins: Map<String, String> get() = merged.filterNot { off(it.key) || off(it.value) }
+    val joins: Map<String, String> get() = merged.keys.filterNot(::off).associateWith(::end).filter { it.key != it.value }
+    /** Where [key] ends up when joined signals are joined again: the last one that is on. */
+    private fun end(key: String): String {
+        val way = mutableListOf(key)
+        while (true) { val next = merged[way.last()] ?: return way.last(); if (off(next)) return way.last(); if (next in way) return way.min(); way += next }
+    }
+    /** Every signal that [keys] were joined into, however many joins on, whatever is on now. */
+    fun into(keys: Collection<String>): Set<String> {
+        val out = LinkedHashSet<String>(); var last = keys.toSet()
+        while (last.isNotEmpty()) { last = last.mapNotNullTo(HashSet()) { merged[it] }.also { it.removeAll(out) }; out += last }
+        return out
+    }
     /** Signals that hold a sensitive one's readings as well. A normal of theirs is not kept, because it would outlive the switch. */
-    val mixed: Set<String> get() = merged.filterKeys { it in Signals.SENSITIVE }.values.toSet()
+    val mixed: Set<String> get() = into(Signals.SENSITIVE)
 
     /** Tests about signals that are on. */
     fun shownTests(): List<SelfTest> = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }

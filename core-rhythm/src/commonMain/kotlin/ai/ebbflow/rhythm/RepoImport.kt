@@ -26,6 +26,10 @@ data class EbbflowState(
     val schema: String = "ebbflow-state/1",
     /** Signals switched off one by one. Null in files from before 25 December 2026: then [selected] is the whole choice. */
     val unselected: Set<String>? = null,
+    /** No kept normal in this file holds a sensitive signal under another's name. False in files from before 26 December 2026. */
+    val apart: Boolean = false,
+    /** In a locked backup: since when what is hidden has been hidden. */
+    val hid: Map<String, Long> = emptyMap(),
 ) {
     companion object {
         const val PATH = "local/ebbflow/state.json"

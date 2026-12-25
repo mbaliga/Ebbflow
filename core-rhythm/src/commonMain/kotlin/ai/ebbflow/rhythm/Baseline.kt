@@ -44,8 +44,8 @@ data class BaselineFile(
 
     fun signal(key: String): SignalNormal? = signals.firstOrNull { it.key == key }
 
-    /** The same normal without some of its signals. */
-    fun without(keys: Collection<String>): BaselineFile = if (signals.none { it.key in keys }) this else copy(signals = signals.filterNot { it.key in keys })
+    /** The same normal without some of its signals. It has another id, because the first was made from all of them and could be worked back. */
+    fun without(keys: Collection<String>): BaselineFile = if (signals.none { it.key in keys }) this else signals.filterNot { it.key in keys }.let { copy(signals = it, id = idFor(window.until, it), supersedes = null) }
 
     fun toJson(): String = JSON.encodeToString(serializer(), this)
 
@@ -56,6 +56,8 @@ data class BaselineFile(
     data class Window(val from: String, val until: String, val days: Int)
 
     companion object {
+        internal fun idFor(until: String, signals: List<SignalNormal>): String = "$until-baseline-" + hex(sha256(signals.joinToString("|") { "${it.key}:${it.n}:${it.center}:${it.spread}" }.encodeToByteArray()), 3)
+
         const val SCHEMA = "baseline/1"
         const val ALGO = "baseline-community/2"
 
@@ -172,7 +174,7 @@ class BaselineCalculator(
         val window = BaselineFile.Window(from.toString(), until.toString(), windowDays)
         val at = isoOffset(computedAt, zone)
         return BaselineFile(
-            id = idFor(until, signals),
+            id = BaselineFile.idFor(until.toString(), signals),
             at = at,
             ver = BaselineFile.Version(appVersion),
             window = window,
@@ -219,10 +221,6 @@ class BaselineCalculator(
         )
     }
 
-    private fun idFor(until: LocalDate, signals: List<SignalNormal>): String {
-        val digest = sha256(signals.joinToString("|") { "${it.key}:${it.n}:${it.center}:${it.spread}" }.encodeToByteArray())
-        return "$until-baseline-" + hex(digest, 3)
-    }
 
     private fun abs(x: Double) = kotlin.math.abs(x)
 

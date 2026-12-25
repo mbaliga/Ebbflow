@@ -61,8 +61,15 @@ interface RecordStore {
 
     /** Keeps a Baseline file; one with the same id is left as it is. */
     fun keepBaseline(file: BaselineFile)
+    fun dropBaselines(ids: Collection<String>)
     /** Takes [keys] out of every kept Baseline, and leaves their readings. */
-    fun thinBaselines(keys: Collection<String>)
+    fun thinBaselines(keys: Collection<String>) {
+        val all = baselines(); val less = all.filter { f -> f.signals.any { it.key in keys } }.associate { it.id to it.without(keys) }; if (less.isEmpty()) return
+        // Nor may the next one still name the old id.
+        val rest = all.filter { it.id in less || it.supersedes in less }
+        dropBaselines(rest.map { it.id })
+        rest.map { f -> (less[f.id] ?: f).copy(supersedes = f.supersedes?.let { s -> if (s in less) less.getValue(s).takeIf { it.signals.isNotEmpty() }?.id else s }) }.filter { it.signals.isNotEmpty() }.asReversed().forEach(::keepBaseline)
+    }
     /** Newest first. */
     fun baselines(): List<BaselineFile>
 
@@ -126,7 +133,7 @@ class MemoryStore : RecordStore {
     override fun cover(src: String, days: Collection<Long>) { covered.getOrPut(src) { HashSet() }.addAll(days) }
     override fun coverage(): Map<String, Collection<Long>> = covered
     override fun keepBaseline(file: BaselineFile) { if (file.id !in files) files[file.id] = file }
-    override fun thinBaselines(keys: Collection<String>) { files.values.toList().forEach { files[it.id] = it.without(keys) } }
+    override fun dropBaselines(ids: Collection<String>) { ids.forEach(files::remove) }
     override fun baselines() = files.values.reversed().sortedByDescending { it.window.until }
     override fun putLabels(labels: Map<String, String>) { names.putAll(labels) }
     override fun labels(): Map<String, String> = names.toMap()
