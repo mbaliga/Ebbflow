@@ -44,7 +44,17 @@ jobs:
     env: { CLICKABLE_NON_INTERACTIVE: "1" }
     steps:
       - uses: actions/checkout@v4
+      # The machine's own Java 21 when it has one, so a build does not wait on a download site.
+      - name: Java on this machine
+        id: java
+        run: |
+          home=$(env | grep -iE '^JAVA_HOME_21_(arm64|x64)=' | head -1 | cut -d= -f2-)
+          if [ -d "$home/jmods" ]; then
+            cat "$home/release"
+            echo "JAVA_HOME=$home" >> "$GITHUB_ENV"; echo "$home/bin" >> "$GITHUB_PATH"; echo "found=yes" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
+        if: steps.java.outputs.found != 'yes'
         with: { distribution: temurin, java-version: "21" }
       - uses: actions/download-artifact@v4
         with: { name: jars, path: ubuntu-touch/core/build/jars }
