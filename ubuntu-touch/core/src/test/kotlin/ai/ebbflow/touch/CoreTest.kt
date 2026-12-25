@@ -267,7 +267,7 @@ class CoreTest {
         for (off in listOf(true, false)) { val file = made(off); core().use { b -> at(5); b.ask("habit", """{"label":"Tea"}"""); if (off) b.ask("habit", """{"label":"Smoking","key":"smoking.count","how":"amount"}""")
             for (i in 5 downTo 0) { at(i); b.ask("log", """{"key":"habit.tea"}""") }; b.ask("bring", """{"file":"$file","pass":"correct horse battery"}"""); if (!off) b.ask("select", """{"key":"smoking.count","on":true}""")
             val h = b.ask("habits").list("habits").single { it["label"].text == "Smoking" }; val g = h.list("grid"); val t = h["todayAt"].jsonPrimitive.int
-            assertEquals("9.0", g[t - 35].text); assertEquals("off there or unread here", "null", g[t - 15].toString()); assertEquals("known up to the last thing written: $off", "null", g[t - 25].toString()) } }
+            assertEquals("9.0", g[t - 35].text); assertEquals("off there or unread here", "null", g[t - 15].toString()); assertEquals("known up to the day of the backup: $off", if (off) "null" else "0.0", g[t - 25].toString()) } }
         now = was }
 
     @Test fun `a found habit beside a typed one replaces nothing, and a habit that goes leaves tests of something else`() { val home = folder.newFolder(); core(home).use { c ->
