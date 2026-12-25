@@ -67,6 +67,8 @@ class RepoImport(private val limits: Limits = Limits()) {
         val stopped: Set<String> = emptySet(),
         /** Every source that was stopped there, by the name the app gave it, also one that had told nothing yet. */
         val off: Set<String> = emptySet(),
+        /** When the file was made. */
+        val madeMs: Long? = null,
     )
 
     interface Keeper {
@@ -80,7 +82,7 @@ class RepoImport(private val limits: Limits = Limits()) {
     fun read(input: ByteSource, keep: Keeper = object : Keeper {}): Summary {
         var files = 0; var readings = 0; var baselines = 0
         var first: Long? = null; var last: Long? = null
-        var manifest = false
+        var manifest = false; var made: Long? = null
         var expected: Pair<String, String>? = null // folder and sha256 promised by the sidecar before the data
         val counted = Counted(input, limits.totalBytes)
         try {
@@ -93,7 +95,8 @@ class RepoImport(private val limits: Limits = Limits()) {
                     if (name.endsWith("/")) continue
                     when {
                         name == "manifest.json" -> {
-                            val format = runCatching { json.parseToJsonElement(small(zip, budget)).jsonObject["format"]?.jsonPrimitive?.int }.getOrNull()
+                            val told = runCatching { json.parseToJsonElement(small(zip, budget)).jsonObject }.getOrNull(); val format = runCatching { told?.get("format")?.jsonPrimitive?.int }.getOrNull()
+                            made = runCatching { kotlinx.datetime.Instant.parse(told!!["created"]!!.jsonPrimitive.content).toEpochMilliseconds() }.getOrNull()
                             if (format != 1) throw NotARecord("This export was made by a newer app, or is not an Ebbflow export.")
                             manifest = true
                         }
@@ -134,7 +137,7 @@ class RepoImport(private val limits: Limits = Limits()) {
             throw NotARecord("This export is cut off, so nothing was restored.")
         }
         if (!manifest) throw NotARecord("This is not an Ebbflow export.")
-        return Summary(readings, baselines, first, last)
+        return Summary(readings, baselines, first, last, madeMs = made)
     }
 
     private fun observation(line: String): Observation? = runCatching { json.decodeFromString(Observation.serializer(), line) }.getOrNull()

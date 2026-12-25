@@ -180,9 +180,9 @@ class KeepTest {
 
     @Test fun aRestoredHabitKeepsTheDaysItWasNotDone() {
         val here = Habit("own-read", "habit.read", "Read", HabitHow.DONE, since = "2026-12-20"); val old = here.copy(id = "h-read", since = "2026-10-20", earlier = listOf("2026-08-01/2026-08-09"))
-        val both = Mine(habits = listOf(here)).with(Mine(habits = listOf(old))); val h = both.habits.single()
+        val both = Mine(habits = listOf(here)).with(Mine(habits = listOf(old)), today = LocalDate(2026, 12, 20)); val h = both.habits.single()
         assertEquals("own-read", h.id); assertEquals("2026-12-20", h.since); assertEquals(listOf("2026-08-01/2026-08-09", "2026-10-20/2026-12-20"), h.earlier)
-        assertTrue(h.keptOn(LocalDate(2026, 11, 3))); assertFalse(h.keptOn(LocalDate(2026, 9, 3))); assertEquals(both, both.with(Mine(habits = listOf(old))), "twice changes nothing"); assertEquals(both, both.with(both))
+        assertTrue(h.keptOn(LocalDate(2026, 11, 3))); assertFalse(h.keptOn(LocalDate(2026, 9, 3))); assertEquals(both, both.with(Mine(habits = listOf(old)), LocalDate(2026, 12, 20)), "twice changes nothing"); assertEquals(both, both.with(both, LocalDate(2026, 12, 20)))
     }
 
     @Test fun aDayWhoseLogBreaksOffTakesItsTotal() {
