@@ -70,6 +70,7 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     override fun resumeSource(src: String): Int = db.prepareStatement("UPDATE obs SET retracted = NULL, retracted_by = NULL WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'").use { it.setString(1, src); it.executeUpdate() }
     override fun daysOf(keys: Collection<String>): Map<String, Int> = if (keys.isEmpty()) emptyMap() else
         all("SELECT key, COUNT(DISTINCT day) FROM obs WHERE key IN (${marks(keys.size)}) GROUP BY key", *keys.toTypedArray()) { getString(1) to getInt(2) }.toMap()
+    override fun thinBaselines(keys: Collection<String>) = without { it in keys }
     override fun drop(keys: Collection<String>): Int = together {
         without { it in keys }
         keys.sumOf { key -> db.prepareStatement("DELETE FROM obs WHERE key = ?").use { it.setString(1, key); it.executeUpdate() } }

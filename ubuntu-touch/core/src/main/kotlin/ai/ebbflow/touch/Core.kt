@@ -48,8 +48,6 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -213,32 +211,22 @@ class Core(
         if (on) ledger.change { it.copy(hidden = it.hidden - key) }
         if (key !in Signals.SENSITIVE) return
         back = null
-        if (on) { ledger.change { it.copy(open = it.open + key) }; apart(); return }
+        if (on == key in ledger.mine.open) return
+        if (on) { ledger.change { it.opened(key).copy(open = it.open + key) }; return }
         // Off: hidden and out of every number and every open file. What is here stays, and is back when it is on again.
-        ledger.change { it.copy(open = it.open - key) }; apart(); File(cache, "out").deleteRecursively()
+        ledger.change { it.closed(key).copy(open = it.open - key) }; File(cache, "out").deleteRecursively()
     }
-    /**
-     * While a signal is off it stands apart from what it was joined with, or one would speak for the other. And the days it was off
-     * were no days without: its habit was not kept then. Both are put right when it is on again.
-     */
-    private fun apart() {
-        val was = store.text(APART)?.let { JSON.decodeFromString<Map<String, String>>(it) }.orEmpty(); val m = ledger.mine; val today = ledger.today().toString()
-        val (off, on) = (was + m.merged).entries.partition { (k, v) -> m.off(k) || m.off(v) }
-        val back = on.filter { (k, v) -> m.merged[k] == v || (v !in m.merged && k !in m.merged.values) }.associate { it.toPair() }
-        if (back != m.merged) ledger.change { it.copy(merged = back) }
-        if (off.size != was.size || off.any { (k, v) -> was[k] != v }) store.putText(APART, off.associate { it.toPair() }.takeIf { it.isNotEmpty() }?.let { JSON.encodeToString(it) })
-        for (key in Signals.SENSITIVE) { val since = store.text(OFF + key)
-            if (m.off(key)) { if (since == null && m.habits.any { it.key == key && it.active }) store.putText(OFF + key, today) }
-            else if (since != null) { store.putText(OFF + key, null)
-                if (since < today) ledger.change { x -> x.copy(habits = x.habits.map { h -> if (h.key != key || !h.active || h.since >= today) h else h.copy(since = today, earlier = if (h.since < since) h.earlier + "${h.since}/$since" else h.earlier) }) } } }
-    }
+    /** The days a signal is off are no days without: its habits' stretch ends when it goes off, and goes on from the day it is on again. */
+    private fun Mine.closed(key: String, only: (Habit) -> Boolean = { true }): Mine { val today = ledger.today().toString()
+        return copy(habits = habits.map { h -> if (h.key != key || !h.active || h.since >= today || !only(h)) h else h.copy(since = today, earlier = h.earlier + "${h.since}/$today") }) }
+    private fun Mine.opened(key: String): Mine { val today = ledger.today().toString()
+        return copy(habits = habits.map { h -> if (h.key != key || !h.active || h.since >= today) h else h.copy(since = today) }) }
     /** Devices that are gone are in no name and no rule. */
     private fun unnamed(gone: Set<String>) { if (gone.isNotEmpty()) { ledger.change { it.copy(names = it.names - gone) }; ledger.rules = ledger.rules.let { r -> r.only(r.named() - gone) { false } } } }
     /** What is kept of a sensitive signal that is off goes for good, with the habits, tests and words about it. */
     private fun dropKept(key: String) {
         if (!ledger.mine.off(key)) throw CannotRead("gone")
-        store.together { ledger.change { it.without(key) }; ledger.dropKept(key); unname(key); unnamed(store.unlabel()); store.putText(OFF + key, null)
-            store.text(APART)?.let { t -> store.putText(APART, JSON.decodeFromString<Map<String, String>>(t).filterNot { (k, v) -> k == key || v == key }.takeIf { it.isNotEmpty() }?.let { JSON.encodeToString(it) }) } }
+        store.together { ledger.change { it.without(key) }; ledger.dropKept(key); unname(key); unnamed(store.unlabel()) }
         back = null
     }
     private fun Mine.without(key: String) = copy(habits = habits.filterNot { it.key == key }, names = names - key, hidden = hidden - key, merged = merged.filterNot { (k, v) -> k == key || v == key }, notHabits = notHabits.filterNotTo(HashSet()) { it.substringBefore('@') == key },
@@ -269,7 +257,7 @@ class Core(
     }
 
     /** The engine learns a person's own habits as signals: counted by the day, and nothing means it did not happen. */
-    private fun declareHabits() = ledger.also { apart() }.mine.let { m -> m.habits.forEach { h -> runCatching { Habits.declare(m.copy(habits = listOf(h))) } } }
+    private fun declareHabits() = ledger.mine.let { m -> m.habits.forEach { h -> runCatching { Habits.declare(m.copy(habits = listOf(h))) } } }
 
     /** A habit the engine saw in the days: kept, or not one. */
     private fun found(a: JsonObject): JsonElement {
@@ -296,7 +284,7 @@ class Core(
             (a.maybe("key") == null && it.key.startsWith(Habits.PREFIX) && (ledger.mine.names[it.key] ?: it.label).equals(label, ignoreCase = true))) }
         var old = kept()
         val how = a.maybe("how")?.let { HabitHow.valueOf(it.uppercase()) } ?: old?.how ?: HabitHow.DONE
-        val key = old?.key ?: a.maybe("key") ?: Habits.keyFor(label, ledger.mine.habits.map { it.key }.toSet())
+        val key = old?.key ?: a.maybe("key") ?: Habits.keyFor(label, ledger.mine.run { habits.map { it.key }.toSet() + merged.keys + merged.values })
         val id = old?.id ?: ("h-" + key.removePrefix(Habits.PREFIX).filter { it.isLetterOrDigit() || it == '-' }).let { i -> if (ledger.mine.habits.none { it.id == i }) i else i + "-" + UUID.randomUUID().toString().take(4) }
         if (key in Signals.SENSITIVE && key !in ledger.mine.open) { select(key, true); old = old?.let { o -> ledger.mine.habits.first { it.id == o.id } } }
         // Started again: the days it was stopped were not missed, and those before it still count.
@@ -313,8 +301,10 @@ class Core(
         // Joined with another habit, its days are that one's too, and stay.
         val one = ledger.mine.one(key); val alone = key.startsWith(Habits.PREFIX) && ledger.mine.habits.none { it.id != id && it.key in one }
         store.together {
-            ledger.change { m -> m.copy(habits = m.habits - h).let { if (alone) it.without(key) else it } }
-            if (h.how != HabitHow.AUTOMATIC && ledger.mine.habits.none { it.key in one && it.how != HabitHow.AUTOMATIC }) store.dropMine(key); if (alone) unname(key)
+            // The last of what was one: the days of those that went before it go too.
+            val all = if (alone) one.filter { it.startsWith(Habits.PREFIX) } else listOf(key)
+            ledger.change { m -> m.copy(habits = m.habits - h).let { if (alone) all.fold(it) { x, k -> x.without(k) } else it } }
+            if (h.how != HabitHow.AUTOMATIC && ledger.mine.habits.none { it.key in one && it.how != HabitHow.AUTOMATIC }) all.forEach(store::dropMine); if (alone) all.forEach(::unname)
         }
         back = null
     }
@@ -323,26 +313,28 @@ class Core(
         val asked = a.text("key"); val day = a.day("day") ?: ledger.today(); val today = day == ledger.today(); val one = ledger.mine.one(asked)
         if (day > ledger.today()) throw CannotRead("future")
         if (ledger.mine.off(asked)) throw CannotRead("off")
-        // A tick or a scale is one a day; amounts add up, and of two that are joined only one counts, so they go there.
-        val single = ledger.mine.habits.any { it.key == asked && it.active && Habits.single(it) }; val key = if (single) asked else ledger.mine.merged[asked] ?: asked
+        val single = ledger.mine.single(asked)
         val value = a.number("value") ?: 1.0
         val at = if (today) now() else day.atMs(12, 0, zone())
         // Two taps in one moment on a past day are two readings, so a counter moves the second.
         val before = store.ofSource(Mine.ME, day.toEpochDays().toLong(), day.toEpochDays().toLong()).filter { it.key in one && it.isActive }
+        // A tick or a scale is one a day. Amounts add up; of two that are joined only one counts a day, so they go where the day is.
+        val key = if (single) asked else ((before.firstOrNull { it.key == ledger.mine.joins[asked] } ?: before.firstOrNull())?.key ?: asked).takeIf { (it in Signals.SENSITIVE) == (asked in Signals.SENSITIVE) } ?: asked
         val o = Observation.of(key, at + if (today) 0 else before.size * 60_000L, value, Signals.kindOf(key).unit, Resolution.SAMPLE, Mine.ME, zone().id, algo = "me/1")
         val replaces = a.flag("instead") || single
-        if (replaces) store.withdraw(before.map { it.id }, now(), Reconcile.BY_PERSON)
+        val old = if (single) before.filter { it.key == asked || ledger.mine.single(it.key) } else before
+        if (replaces) store.withdraw(old.map { it.id }, now(), Reconcile.BY_PERSON)
         ledger.addNewest(listOf(if (before.any { it.id == o.id } || o.id in store.withdrawnAmong(listOf(o.id))) o.copy(id = UUID.randomUUID().toString().take(20)) else o))
         changed()
         val id = store.ofSource(Mine.ME, day.toEpochDays().toLong(), day.toEpochDays().toLong()).last { it.key == key && it.isActive }.id
-        back = { store.withdraw(listOf(id), now(), Reconcile.BY_PERSON); if (replaces) store.replace(before) }
+        back = { store.withdraw(listOf(id), now(), Reconcile.BY_PERSON); if (replaces) store.replace(old) }
         return buildJsonObject { put("id", id) }
     }
 
     /** Takes back all the person wrote for a habit on one day. */
     private fun clear(a: JsonObject): JsonElement {
         val day = (a.day("day") ?: ledger.today()).toEpochDays().toLong()
-        val rows = store.ofSource(Mine.ME, day, day).filter { it.key in ledger.mine.one(a.text("key")) && it.isActive }
+        val key = a.text("key"); val rows = store.ofSource(Mine.ME, day, day).filter { it.isActive && it.key in ledger.mine.own(key) }
         store.withdraw(rows.map { it.id }, now(), Reconcile.BY_PERSON); back = { store.replace(rows) }
         return changed()
     }
@@ -386,17 +378,10 @@ class Core(
             val end = minOf(until, dayAt(t, z).plusDays(1).atMs(0, 0, z))
             add(Observation.of("steps", t, n * (end - t) / (until - from), "count", Resolution.SAMPLE, STEPS_SRC, z.id, untilMs = end, algo = "step-counter/1", app = "ubuntu-touch", deviceKind = DeviceKind.PHONE)); t = end
         } }
-        own.together { ledger.add(rows); if (boot != "") own.putText(TOLD, "$boot $total $until"); ledger.known(STEPS_SRC, until) }
+        own.together { ledger.add(rows); if (boot != "") own.putText(TOLD, "$boot $total $until"); ledger.readUntil(STEPS_SRC, until, body = true) }
         ledger.settleChanged() // now: no page may ask for it before the window closes
         if (sample != null) return DONE
         return changed()
-    }
-
-    /** How far a source was read: nobody looked after that, so the day is judged up to there. */
-    private fun Ledger.known(src: String, ms: Long) {
-        // An older file takes nothing back, and a time that hasn't come yet is from a clock that was ahead.
-        fun told(of: String) = store.text("until:$of")?.toLongOrNull()?.takeIf { it <= now() } ?: Long.MIN_VALUE
-        val at = maxOf(minOf(ms, now()), told(src)); readUntil(src, at, body = at >= told(Resolver.SRC))
     }
 
     // Files.
@@ -422,7 +407,7 @@ class Core(
                 val names = read.readings.mapNotNull { o -> o.device?.let { SourceRef.of(o).deviceId to it } }.toMap()
                 // Bringing a file in again is a yes to what is in it, and not to all that was ever taken out.
                 val src = read.readings.first().src; val again = src in own.takenOut()
-                own.together { if (again) own.resume(read.readings.map { it.id }); ledger.addNewest(read.readings, names); ledger.known(src, read.readings.maxOf { it.untilMs ?: it.atMs }) }
+                own.together { if (again) own.resume(read.readings.map { it.id }); ledger.addNewest(read.readings, names); ledger.readUntil(src, read.readings.maxOf { it.untilMs ?: it.atMs }, body = true) }
                 if (again) ledger.settleAll() else ledger.settleChanged()
                 span = read.readings.minOf { it.atMs }..read.readings.maxOf { it.atMs }
             }
@@ -436,11 +421,15 @@ class Core(
     }
 
     /** Reads an export or an opened backup through once, and then keeps it. Of sensitive signals that are off here, what the person typed is kept and hidden. What a source said is left out: of which. */
-    private fun restore(open: () -> InputStream): Pair<RepoImport.Summary, Set<String>> {
-        val told = HashSet<String>(); val apart = HashSet<String>()
-        open().use { RepoImport().read(it.asByteSource(), object : RepoImport.Keeper { override fun readings(rows: List<Observation>) { rows.mapTo(told) { it.src }; rows.filter { it.key in Signals.SENSITIVE && it.src != Mine.ME && it.isActive }.mapTo(apart) { it.key } } }) }
+    private fun restore(file: () -> InputStream): Pair<RepoImport.Summary, Set<String>> {
+        val told = HashSet<String>(); val apart = HashSet<String>(); var open = emptySet<String>(); val here = ledger.mine.habits.map { it.id }.toSet()
+        file().use { RepoImport().read(it.asByteSource(), object : RepoImport.Keeper {
+            override fun state(s: EbbflowState) { open = s.mine?.open.orEmpty() }
+            override fun readings(rows: List<Observation>) { rows.mapTo(told) { it.src }; rows.filter { it.key in Signals.SENSITIVE && it.src != Mine.ME && it.isActive }.mapTo(apart) { it.key } } }) }
         try { return own.together {
-            val sum = open().use { ledger.restore(it.asByteSource(), own.takenOut().keys - own.counts().keys + listOfNotNull(own.text(NO_STEPS)?.let { STEPS_SRC })) }
+            val sum = file().use { ledger.restore(it.asByteSource(), own.takenOut().keys - own.counts().keys + listOfNotNull(own.text(NO_STEPS)?.let { STEPS_SRC })) }
+            // On where the file was made and off here: from now on nobody writes it down.
+            open.filter { ledger.mine.off(it) }.forEach { k -> ledger.change { m -> m.closed(k) { it.id !in here } } }
             Habits.declare(ledger.mine)
             sum.copy(stopped = (own.takenOut().keys - own.counts().keys).filterTo(HashSet()) { it in told }) to apart.filterTo(HashSet()) { ledger.mine.off(it) }
         }.also { again() } } catch (e: IllegalArgumentException) { again(); throw CannotRead("damaged") }
@@ -466,9 +455,12 @@ class Core(
     companion object {
         private const val SAMPLE = "touch.sample"; private const val UNWIPED = "touch.unwiped"; private const val BACKED = "touch.backed"; private const val OPENED = "touch.opened"; private const val MADE = "touch.made"
         private const val TOLD = "touch.steps.told"; internal const val NO_STEPS = "touch.steps.out"
-        private const val APART = "touch.apart"; private const val OFF = "touch.off."
+        /** One answer a day, and not an amount. */
+        internal fun Mine.single(key: String) = habits.any { it.key == key && it.active && Habits.single(it) }
+        /** What can be taken back from the row of [key]: a tick takes no amounts along. */
+        internal fun Mine.own(key: String): Set<String> = one(key).filterTo(HashSet()) { it == key || !single(key) || single(it) }
         /** Everything that is one with [key], itself among it. */
-        internal fun Mine.one(key: String): Set<String> { val stays = merged[key] ?: key; return merged.filterValues { it == stays }.keys + stays + key }
+        internal fun Mine.one(key: String): Set<String> { val stays = joins[key] ?: key; return joins.filterValues { it == stays }.keys + stays + key }
         private const val DAY_MS = 86_400_000L
         const val STEPS_SRC = "import:phone-steps"
         const val MIN_PASS = 12

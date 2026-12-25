@@ -188,9 +188,9 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     // Habits.
 
     /** One that is joined to another has its days there. */
-    private fun daysOf(h: Habit) = a.days.days(mine.merged[h.key] ?: h.key)
+    private fun daysOf(h: Habit) = a.days.days(mine.joins[h.key] ?: h.key)
     private fun habit(h: Habit, day: LocalDate): JsonObject {
-        val days = daysOf(h); val v = days[day]; val one = with(Core) { mine.one(h.key) }
+        val days = daysOf(h); val v = days[day]; val one = with(Core) { mine.own(h.key) }
         val logged = ledger.store.ofSource(Mine.ME, day.toEpochDay(), day.toEpochDay()).filter { it.key in one && it.isActive }.maxByOrNull { it.atMs }
         return buildJsonObject {
             put("id", h.id); put("key", h.key); put("label", mine.names[h.key] ?: h.label); put("how", h.how.name.lowercase()); put("step", h.step); h.daysAWeek?.let { put("daysAWeek", it) }
@@ -319,7 +319,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     /** One signal as the person wants it: its name, what it is joined with, and whether it shows. */
     fun thing(key: String): JsonElement = buildJsonObject {
         put("key", key); put("label", label(key)); put("hidden", key in mine.hidden)
-        put("same", buildJsonArray { if (!Resolver.settles(key)) a.available.filter { it != key && it !in mine.hidden && !app(it) && !Resolver.settles(it) && unit(it) == unit(key) }.sortedBy(::label).forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
+        put("same", buildJsonArray { if (!Resolver.settles(key)) a.available.filter { it != key && it !in mine.hidden && !app(it) && !Resolver.settles(it) && unit(it) == unit(key) && (it in Signals.SENSITIVE) == (key in Signals.SENSITIVE) }.sortedBy(::label).forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
         put("joined", buildJsonArray { mine.merged.filterValues { it == key }.keys.filterNot(mine::off).forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
     }
 
