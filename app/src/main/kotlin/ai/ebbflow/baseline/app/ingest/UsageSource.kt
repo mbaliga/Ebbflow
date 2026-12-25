@@ -135,7 +135,8 @@ class UsageSource(private val context: Context) {
             events.getNextEvent(e)
             when (e.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.FRONT)
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.BACK)
+                // Not ACTIVITY_STOPPED: it comes a moment after the app's next screen has opened, and would end that one.
+                UsageEvents.Event.ACTIVITY_PAUSED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.BACK)
                 UsageEvents.Event.SCREEN_INTERACTIVE -> screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.ON)
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE -> { screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.OFF); apps += UsageEvent(null, e.timeStamp, UsageEvent.Type.DARK) }
                 UsageEvents.Event.KEYGUARD_SHOWN -> apps += UsageEvent(null, e.timeStamp, UsageEvent.Type.DARK)

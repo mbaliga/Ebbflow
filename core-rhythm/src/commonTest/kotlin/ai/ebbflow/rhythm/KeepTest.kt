@@ -3,6 +3,7 @@ package ai.ebbflow.rhythm
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.isoDayNumber
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -198,5 +199,26 @@ class KeepTest {
         val l = ledger(hour = 17); l.add((2..60).flatMap { d -> (0..22).map { beat(d, it) } + walk(d, 8, 2000.0) + walk(d, 14, 5000.0) } + (0..10).map { beat(1, it) } + walk(1, 8, 7000.0) + (0..9).map { beat(0, it) } + walk(0, 8, 2010.0)); l.readUntil(hc, today.atMs(17, 0, zone), body = true); l.settleChanged()
         val v = l.analyse().views; val t = v.today(); assertFalse(t.headline.contains("below") || t.headline.contains("Few"), t.headline)
         val y = v.today(today.minusDays(1)); assertFalse(y.headline.contains("Heart"), y.headline)
+    }
+
+    @Test fun anAppWithTwoScreensIsOneVisit() {
+        val t = today.atMs(9, 0, zone); fun e(pkg: String?, s: Int, type: UsageEvent.Type) = UsageEvent(pkg, t + s * 1000L, type)
+        val chat = UsageSessions.sessions(listOf(e("chat", 0, UsageEvent.Type.FRONT), e("chat", 10, UsageEvent.Type.BACK), e("chat", 10, UsageEvent.Type.FRONT), e("chat", 610, UsageEvent.Type.BACK), e("mail", 611, UsageEvent.Type.FRONT), e("mail", 620, UsageEvent.Type.BACK),
+            e("mail", 700, UsageEvent.Type.FRONT), e("mail", 710, UsageEvent.Type.BACK), e(null, 711, UsageEvent.Type.DARK), e("mail", 712, UsageEvent.Type.FRONT), e("mail", 720, UsageEvent.Type.BACK)), t - 1000, t + 3_600_000)
+        assertEquals(610_000L, chat.filter { it.pkg == "chat" }.sumOf { it.span.length }); assertEquals(1, chat.count { it.pkg == "chat" && it.startedHere }); assertEquals(3, chat.count { it.pkg == "mail" && it.startedHere })
+    }
+
+    @Test fun aRestoreThatWasCutOffIsSettledTheNextTime() {
+        val old = ledger(); old.add((0..60).map(::steps)); old.settleChanged(); val file = zip(old)
+        val store = MemoryStore(); val l = Ledger(store, "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(19, 0, zone)) }); l.settleChanged()
+        // What the store holds when the app is closed right after the readings are in: all of it, and nothing settled.
+        l.restore(BytesIn(file)); store.settle(store.bodyDays(), emptyList()); store.putText("settled.algo", null)
+        val next = Ledger(store, "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(19, 0, zone)) }); next.settleChanged(); assertEquals(61, next.analyse().days.days("steps").size)
+    }
+
+    @Test fun anEarlierWeekCanBeLookedAtAndPutRight() {
+        val l = ledger(); val h = Habit("own", "habit.read", "Read", HabitHow.DONE, since = today.minusDays(20).toString()); l.change { it.copy(habits = listOf(h)) }; val monday = today.minusDays(today.dayOfWeek.isoDayNumber - 1 + 7); val sunday = monday.plusDays(6)
+        l.log(h, sunday); val w = HabitsView.week(l.analyse(), monday).single(); assertEquals(Cell.DONE, w.week[6]); assertEquals(Cell.MISSED, w.week[0]); assertEquals("1 day", w.text)
+        l.unlog(h, sunday); assertEquals(Cell.MISSED, HabitsView.week(l.analyse(), monday).single().week[6])
     }
 }

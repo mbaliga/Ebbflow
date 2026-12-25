@@ -194,6 +194,9 @@ data class HabitsView(
                 rows.filter { it.how != HabitHow.AUTOMATIC && it.today == null })
         }
 
+        /** An earlier week, to look at and to put right. */
+        fun week(a: Analysis, monday: LocalDate): List<HabitRow> = a.mine.habits.filter { it.active && !a.mine.off(it.key) }.map { row(it, a, monday) }
+
         fun row(h: Habit, a: Analysis, monday: LocalDate): HabitRow {
             val days = a.days.days(h.key); val since = LocalDate.parse(h.since)
             val cells = (0..6).map { i ->
@@ -210,7 +213,7 @@ data class HabitsView(
             val seen = { d: LocalDate -> h.how != HabitHow.AUTOMATIC || Habits.happened(h, a, d) == true }
             val today = days[a.today]?.takeIf { (it > 0 || h.how == HabitHow.SCALE) && seen(a.today) }
             val done = cells.count { it == Cell.DONE }
-            val words = when {
+            val words = if (monday.plusDays(6) < a.today) Say.count(done, "day") else when {
                 h.daysAWeek != null -> "$done of ${h.daysAWeek}"
                 (h.how == HabitHow.AMOUNT || h.how == HabitHow.SCALE) && today != null -> text(today)
                 h.how == HabitHow.AMOUNT || h.how == HabitHow.SCALE -> "–"

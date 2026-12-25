@@ -8,6 +8,7 @@ import ai.ebbflow.baseline.app.ui.SourceRow
 import ai.ebbflow.baseline.app.ui.kit.*
 import ai.ebbflow.rhythm.DeviceKind
 import ai.ebbflow.rhythm.Overlap
+import ai.ebbflow.rhythm.Habits
 import ai.ebbflow.rhythm.Resolver
 import ai.ebbflow.rhythm.RulesPreview
 import ai.ebbflow.rhythm.Say
@@ -45,6 +46,7 @@ fun SettingsPage(s: Scene, act: Acts) = Page("Settings", act::back) {
     if (a != null) {
         val m = a.mine
         Switch(m.checkin.on, "Evening check-in", { on -> act.change(null) { it.copy(checkin = it.checkin.copy(on = on)) }; if (on) act.remind() })
+        if (m.checkin.on) NoReminders(s, act)
         if (m.checkin.on) Stepper("At", Say.clock(m.checkin.at), { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at - 30).mod(1440))) } }, { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at + 30).mod(1440))) } })
         var asked by rememberSaveable { mutableStateOf(false) }; var typed by rememberSaveable { mutableStateOf("") }
         Switch(m.latitude != null || asked, "Day length", { on -> asked = on && m.latitude == null; if (!on) act.change(null) { it.copy(latitude = null) } }, tip = "Daylight can be the reason two things move together. Only a whole degree of latitude is kept.")
@@ -144,6 +146,8 @@ fun SensitivePage(s: Scene, act: Acts) {
     Page("Sensitive", act::back) {
         Mid("Off means not read, not asked, not shown.", Type.label, Modifier.padding(vertical = 10.dp))
         Signals.SENSITIVE.sortedBy { Signals.kindOf(it).label }.forEach { k -> Switch(k in a.mine.open, Signals.kindOf(k).label, { on -> act.change(null) { it.copy(open = if (on) it.open + k else it.open - k) }; if (on) act.allow(k) })
+            // On, and nowhere to write it down yet.
+            if (k in a.mine.open && a.mine.habits.none { it.active && it.key == k }) Habits.IDEAS.firstOrNull { it.key == k }?.let { i -> Word("Add to habits", { act.change("Added") { m -> m.adding(of(i, a.today.toString())) } }, Modifier.flush(), about = i.label) }
             // What was read or written down before stays, hidden, until it is on again or the person deletes it.
             a.kept[k]?.let { n -> if (dropping == k) { T("Deletes ${Say.count(n, "day")} for good.", Type.label); Row(Modifier.flush()) { Word("Delete", { dropping = null; act.drop(k) }); Word("Keep", { dropping = null }, strong = false) } } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Mid("${Say.count(n, "day")} kept, hidden", Type.label, Modifier.weight(1f)); Word("Delete", { dropping = k }, strong = false) } }
         }

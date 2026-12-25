@@ -84,7 +84,13 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     fun leaveSamplesFor(then: () -> Unit) = run { told.value = null; repo.leaveSample(); then(); repo.sync() }
 
     fun change(say: String?, by: (Mine) -> Mine) = run { val was = repo.change(by); if (say != null) say(say) { repo.change { was } } }
+    /** What was tapped and isn't on the screen yet: a second tap on the same thing is impatience, not a second glass. */
+    private val tapped = HashSet<Triple<String, LocalDate, Double?>>()
     fun log(h: Habit, day: LocalDate, value: Double?) = run {
+        val t = Triple(h.id, day, value); if (!tapped.add(t)) return@run
+        try { write(h, day, value) } finally { tapped -= t }
+    }
+    private suspend fun write(h: Habit, day: LocalDate, value: Double?) {
         val d = now(day); val was = if (Habits.single(h)) repo.logged(h, d) else emptyList(); val o = repo.log(h, d, value)
         if (h.how == HabitHow.AMOUNT) say(Say.size(h.key, o.value)) { repo.takeBack(o); if (was.isNotEmpty()) repo.putBack(was) }
     }

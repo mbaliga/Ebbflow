@@ -178,10 +178,13 @@ class Ledger(
         set(value) = write(MINE, Mine.serializer(), value)
 
     /** Stops [srcs]: what they wrote is kept, hidden and out of every number, until [resume]. */
-    fun withdraw(srcs: List<String>): Int { val n = srcs.sumOf { store.withdrawSource(it, now()) }; if (n > 0) settleAll(); return n }
+    fun withdraw(srcs: List<String>): Int { owed(); val n = srcs.sumOf { store.withdrawSource(it, now()) }; settleAll(); return n }
+
+    /** Everything has to be settled again. Written down first, so that it is done also when the app is closed halfway. */
+    private fun owed() = store.putText(ALGO, null)
 
     /** Reads [srcs] again: everything they wrote before they were stopped is back. */
-    fun resume(srcs: List<String>): Int { val n = srcs.filter { it != Mine.ME }.sumOf { store.resumeSource(it) }; if (n > 0) settleAll(); return n }
+    fun resume(srcs: List<String>): Int { owed(); val n = srcs.filter { it != Mine.ME }.sumOf { store.resumeSource(it) }; settleAll(); return n }
 
     /** Removes what is kept of a sensitive signal that is off, for good. */
     fun dropKept(key: String): Int = if (mine.off(key)) store.drop(listOf(key)) else 0
@@ -376,6 +379,7 @@ class Ledger(
         val had = keys().toHashSet(); val yes = chosen; val no = unchosen ?: yes?.let { y -> had.filterTo(HashSet()) { byItself(it) && it !in y } }
         val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>()
         val summary = store.together {
+            owed()
             val latest = HashMap<String, Long>()
             fun keep(rows: List<Observation>, m: Mine) {
                 // Taken back here because the source no longer had it, and still in the backup: the person asks for it again.

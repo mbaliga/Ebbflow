@@ -160,7 +160,7 @@ object Say {
     fun stepInfo(s: Step): String = when (s) {
         Step.E0 -> "Both are in your record."
         Step.E1 -> "They move together beyond weekday, slow drift and carry-over."
-        Step.E2 -> "Still there after training, travel, illness and the day before."
+        Step.E2 -> "Still there after the day before and the kinds of day you marked."
         Step.E3 -> "Improves the forecast on days it never saw."
         Step.E4 -> "A planned before and after. Not in this version."
         Step.E5 -> "You tested it, on days picked at random."

@@ -12,6 +12,7 @@ import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.HabitIdea
 import ai.ebbflow.rhythm.HabitRow
 import ai.ebbflow.rhythm.Habits
+import ai.ebbflow.rhythm.HabitsView
 import ai.ebbflow.rhythm.Say
 import ai.ebbflow.rhythm.toEpochDay
 import ai.ebbflow.rhythm.Signals
@@ -47,26 +48,30 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun HabitsRoom(s: Scene, act: Acts) {
     val h = s.habits; val a = s.a
-    var open by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var open by remember { mutableStateOf<Pair<String, Int>?>(null) }; var back by rememberSaveable { mutableIntStateOf(0) }
+    val monday = h?.let { dayOf(it.week).plusDays(-7 * back) }; val rows = if (h == null || a == null || back == 0) h?.rows.orEmpty() else remember(a, back) { HabitsView.week(a, monday!!) }; val lit = if (back == 0) h?.today ?: -1 else -1
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Mid(if (h != null && a != null) Say.days(dayOf(h.week), dayOf(h.week).plusDays(6), a.today) else "", Type.label, Modifier.weight(1f)); Icon(Mark.ADD, "Add a habit", { act.go(Place.EditHabit(null)) }); SettingsDoor(act)
+            if (rows.isNotEmpty()) Icon(Mark.BACK, "Week before", { open = null; if (back < 52) back++ })
+            Mid(if (monday != null && a != null) Say.days(monday, monday.plusDays(6), a.today) else "", Type.label, if (rows.isEmpty()) Modifier.weight(1f) else Modifier)
+            if (rows.isNotEmpty()) { Icon(Mark.NEXT, "Week after", { open = null; if (back > 0) back-- }, enabled = back > 0); Spacer(Modifier.weight(1f)) }
+            Icon(Mark.ADD, "Add a habit", { act.go(Place.EditHabit(null)) }); SettingsDoor(act)
         }
-        if (h == null || a == null) return@Column
+        if (h == null || a == null || monday == null) return@Column
         Column(Modifier.padding(horizontal = EDGE)) {
-            if (h.rows.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 8.dp).clearAndSetSemantics {}) { DayNames.week().forEachIndexed { i, d -> T(d.take(1), Type.small, Modifier.weight(1f), if (i == h.today) hyle().textHigh else hyle().textMid, TextAlign.Center) } }
-            h.rows.forEach { r ->
+            if (rows.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 8.dp).clearAndSetSemantics {}) { DayNames.week().forEachIndexed { i, d -> T(d.take(1), Type.small, Modifier.weight(1f), if (i == lit) hyle().textHigh else hyle().textMid, TextAlign.Center) } }
+            rows.forEach { r ->
                 val habit = a.mine.habits.first { it.id == r.id }
                 Column(Modifier.padding(vertical = 5.dp)) {
                     Row(Modifier.fillMaxWidth().press(onClick = { act.go(Place.EditHabit(r.id)) }).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) { T(r.label, Type.body, Modifier.weight(1f), lines = 1); T(r.text, Type.label, color = hyle().textMid) }
-                    WeekCells(r.week, h.today, r.label, r.texts, r.how != HabitHow.AUTOMATIC, { i ->
-                        val day = dayOf(h.week).plusDays(i)
+                    WeekCells(r.week, lit, r.label, r.texts, r.how != HabitHow.AUTOMATIC, { i ->
+                        val day = monday.plusDays(i)
                         if (r.how == HabitHow.DONE) { if (r.week[i] == Cell.DONE) act.unlog(habit, day) else act.log(habit, day, null) } else open = if (open == r.id to i) null else r.id to i
                     })
-                    open?.takeIf { it.first == r.id }?.let { (_, i) -> LogRow(r, i, { v -> act.log(habit, dayOf(h.week).plusDays(i), v); if (r.how == HabitHow.SCALE) open = null }, { act.unlog(habit, dayOf(h.week).plusDays(i)); open = null }) }
+                    open?.takeIf { it.first == r.id }?.let { (_, i) -> LogRow(r, i, { v -> act.log(habit, monday.plusDays(i), v); if (r.how == HabitHow.SCALE) open = null }, { act.unlog(habit, monday.plusDays(i)); open = null }) }
                 }
             }
-            if (h.rows.isEmpty()) Ideas(h.ideas, act, a.today.toString())
+            if (rows.isEmpty()) Ideas(h.ideas, act, a.today.toString())
             if (h.found.isNotEmpty()) { Part("Seen in your days", tip = "Something you do at about the same time on most such days."); h.found.forEach { Found(it, act, a.today.toString()) } }
             Part("Tests", tip = "One change, on days picked at random. The only way here to call something a likely cause.") { Word("New", { act.go(Place.NewTest()) }) }
             h.tests.forEach { t -> Line(t.title, { act.go(Place.Test(t.id)) }, hint = "${t.result}   ${listOfNotNull(t.word, t.effect).joinToString("  ")}", value = t.today?.let { if (it) "Today: yes" else "Today: no" }) }
@@ -104,7 +109,15 @@ private fun Ideas(ideas: List<HabitIdea>, act: Acts, today: String) {
     Line("Your own", { act.go(Place.EditHabit(null)) }, value = "Name it", go = false)
 }
 
-private fun of(i: HabitIdea, today: String) = Habit("h-" + i.key.filter { it.isLetterOrDigit() }, i.key, i.label, i.how, i.step, since = today)
+private val STEPS = listOf(1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 50, 60, 100, 200, 250, 500)
+
+/** A reminder that is on and can't come says so, where it is switched on. */
+@Composable
+internal fun NoReminders(s: Scene, act: Acts, quiet: (() -> Unit)? = null) {
+    if (!s.reminders && !s.sample) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Line("Reminders are off in Android", null, Modifier.weight(1f)); Word("Allow", { act.remind() }, about = "reminders"); quiet?.let { Word("Not now", it, strong = false, about = "reminders") } }
+}
+
+internal fun of(i: HabitIdea, today: String) = Habit("h-" + i.key.filter { it.isLetterOrDigit() }, i.key, i.label, i.how, i.step, since = today)
 
 /** A new habit, or one that is kept. */
 @Composable
@@ -112,10 +125,11 @@ fun HabitPage(s: Scene, act: Acts, id: String?) {
     val a = s.a ?: return; val h = s.habits; val old = a.mine.habits.firstOrNull { it.id == id }; val row = h?.rows?.firstOrNull { it.id == id }
     var name by rememberSaveable { mutableStateOf(old?.label.orEmpty()) }; var how by rememberSaveable { mutableIntStateOf(if (old == null || old.how == HabitHow.DONE) 0 else if (old.how == HabitHow.SCALE) 2 else 1) }
     var goal by rememberSaveable { mutableIntStateOf(old?.daysAWeek ?: 0) }; var remind by rememberSaveable { mutableStateOf(old?.remind ?: false) }; var at by rememberSaveable { mutableIntStateOf(old?.at ?: 20 * 60) }
+    var step by rememberSaveable { mutableIntStateOf((old?.step ?: 1.0).toInt().coerceAtLeast(1)) }; val steps = if (old == null) how == 1 else old.how == HabitHow.AMOUNT && old.key.startsWith(Habits.PREFIX)
     val today = a.today.toString()
     fun save(m: ai.ebbflow.rhythm.Mine): ai.ebbflow.rhythm.Mine {
-        val made = old?.copy(label = name.trim(), daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind || old.at != null) at else null)
-            ?: Habits.keyFor(name, m.habits.map { it.key }.toSet()).let { k -> Habit("h-" + k.removePrefix(Habits.PREFIX), k, name.trim(), HabitHow.entries[how], daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind) at else null, since = today) }
+        val made = old?.copy(label = name.trim(), daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind || old.at != null) at else null).let { if (steps) it.copy(step = step.toDouble()) else it }
+            ?: Habits.keyFor(name, m.habits.map { it.key }.toSet()).let { k -> Habit("h-" + k.removePrefix(Habits.PREFIX), k, name.trim(), HabitHow.entries[how], if (how == 1) step.toDouble() else 1.0, daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind) at else null, since = today) }
         // One that was ended and is named again goes on as the one it was, with its past.
         val was = if (old == null) m.habits.firstOrNull { !it.active && it.label.equals(made.label, true) && it.how == made.how } else null
         if (was != null) return m.adding(was.copy(ended = null, since = today)).let { x -> x.copy(habits = x.habits.map { if (it.id == was.id) it.copy(daysAWeek = made.daysAWeek, remind = made.remind, at = made.at) else it }) }
@@ -130,8 +144,9 @@ fun HabitPage(s: Scene, act: Acts, id: String?) {
         if (row != null) { Steady(row.weeks, row.goal, "Last ${row.weeks.size} weeks: ${row.weeks.joinToString(", ")} days", Modifier.padding(top = 16.dp)); Mid("${row.weeks.size} weeks", modifier = Modifier.padding(top = 4.dp)) }
         Field(name, { name = it.take(40) }, "Name", Modifier.padding(top = 20.dp))
         if (old == null) { Words(listOf("Done", "Amount", "1 to 5"), how, { how = it }, Modifier.padding(top = 12.dp)) }
+        if (steps) Stepper("One tap adds", "$step", { step = STEPS.lastOrNull { it < step } ?: 1 }, { step = STEPS.firstOrNull { it > step } ?: step }, Modifier.padding(top = 14.dp))
         Stepper("Days a week", if (goal == 0) "Any" else "$goal", { if (goal > 0) goal-- }, { if (goal < 7) goal++ }, Modifier.padding(top = 14.dp))
-        if (old?.how != HabitHow.AUTOMATIC) { Switch(remind, "Remind me", { remind = it }); if (remind) Stepper("At", Say.clock(at), { at = (at - 30).mod(1440) }, { at = (at + 30).mod(1440) }) }
+        if (old?.how != HabitHow.AUTOMATIC) { Switch(remind, "Remind me", { remind = it }); if (remind) Stepper("At", Say.clock(at), { at = (at - 30).mod(1440) }, { at = (at + 30).mod(1440) }); if (old?.remind == true) NoReminders(s, act) }
         if (old == null && h != null && h.ideas.isNotEmpty()) { Part("Or"); h.ideas.forEach { i -> Line(i.label, { act.change("Added") { m -> m.adding(of(i, today)) }; act.back() }, value = "Add", go = false) } }
         if (old != null && old.key in a.days.keys) Line("Days and hours", { act.go(Place.Measure(old.key, a.today.toEpochDays().toLong())) }, Modifier.padding(top = 10.dp))
     }
