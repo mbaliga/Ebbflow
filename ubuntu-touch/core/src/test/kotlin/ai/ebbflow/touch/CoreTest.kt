@@ -394,6 +394,21 @@ class CoreTest {
             java.util.zip.ZipFile(c.ask("backup", """{"pass":"correct horse battery"}""").let { c.ask("export")["file"].text }).use { z -> for (e in z.entries()) { val t = z.getInputStream(e).readBytes().decodeToString(); assertFalse(e.name, "PRIYA" in t || "watch-a" in t) } } }
     }
 
+    @Test fun `what is taken out here is named when a backup brings it, and keeps its rules`() {
+        core().use { c -> c.ask("bring", """{"file":"${table().path}"}"""); val w = c.ask("sources").list("devices").first { it["name"].text == "Watch A" }["id"].text
+            val rules = c.ask("sources")["rules"].jsonObject; c.ask("rules", """{"rules":${JsonObject(rules + ("main" to kotlinx.serialization.json.JsonPrimitive(w)))}}""")
+            val file = File(c.ask("export")["file"].text).copyTo(File(folder.newFolder(), "e.zip")); val t = now.toEpochMilliseconds(); c.ask("steps", """{"from":${t - 600_000},"until":$t,"n":100}""")
+            c.ask("remove", """{"src":"import:table"}"""); assertEquals(listOf("import:table"), c.ask("bring", """{"file":"$file"}""").jsonObject["stopped"]!!.jsonArray.map { it.jsonPrimitive.content })
+            c.ask("remove", """{"src":"${Core.STEPS_SRC}"}"""); c.ask("forget", """{"src":"${Core.STEPS_SRC}"}"""); c.ask("putback", """{"src":"import:table"}"""); assertEquals(w, c.ask("sources")["rules"]["main"].text) }
+    }
+
+    @Test fun `one of two habits for the same thing goes without the other's days`() {
+        core().use { c -> c.ask("habit", """{"label":"Reading","key":"reading.minutes","how":"amount","step":10}"""); c.ask("log", """{"key":"reading.minutes","value":10}""")
+            val id = c.ask("habits").list("habits").single()["id"].text; c.ask("habit", """{"label":"Reading too","key":"reading.minutes","how":"automatic","id":"found-x"}""")
+            val two = c.ask("habits").list("habits").map { it["id"].text }; assertEquals(2, two.size); two.forEach { c.ask("habit.end", """{"id":"$it"}""") }; c.ask("habit.forget", """{"id":"${two.first { it != id }}"}""")
+            c.ask("habit.again", """{"id":"$id"}"""); assertEquals(10.0, c.ask("habits").list("habits").single()["value"].jsonPrimitive.double, 0.01) }
+    }
+
     @Test fun `a pause is no miss beside an older habit either`() {
         core().use { c -> c.ask("habit", """{"label":"Read"}"""); c.ask("habit", """{"label":"Walk far"}"""); fun walk() = c.ask("habits").list("habits").single { it["label"].text == "Walk far" }
             val id = walk()["id"].text; c.ask("log", """{"key":"${walk()["key"].text}","value":1}"""); now = Instant.parse("2026-12-26T06:00:00Z"); c.ask("habit.end", """{"id":"$id"}"""); now = Instant.parse("2027-01-18T06:00:00Z"); c.ask("habit.again", """{"id":"$id"}""")

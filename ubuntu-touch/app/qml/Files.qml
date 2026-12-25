@@ -20,6 +20,7 @@ Page {
             Item { width: 1; height: Ui.dp(14) }
             T { visible: text !== ""; width: parent.width; color: Ui.warn; bottomPadding: Ui.dp(14); text: r.left && r.left.length ? qsTr("Off, so left out: %1").arg(r.left.join(", ")) : "" }
             T { visible: text !== ""; width: parent.width; color: Ui.warn; bottomPadding: Ui.dp(14); text: r.stopped && r.stopped.length ? qsTr("Taken out before, so not counted: %1").arg(r.stopped.map(Ui.source).join(", ")) : "" }
+            Word { visible: r.stopped ? r.stopped.length > 0 : false; text: qsTr("Devices"); onClicked: window.push("Sources", {}) }
             Word { visible: r.left ? r.left.length > 0 : false; text: qsTr("Signals"); onClicked: window.push("Signals", {}) } } }
     Word { visible: desk.results.some(function(r) { return !r.no }); strong: true; text: qsTr("See it"); onClicked: window.home(0) }
 

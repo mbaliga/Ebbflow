@@ -111,8 +111,8 @@ class Core(
         "select" -> { select(a.text("key"), a.flag("on")); changed() }
         "remove" -> { val src = a.text("src"); ledger.withdraw(listOf(src)); if (src == STEPS_SRC) store.putText(NO_STEPS, "1"); back = { putBack(src) }; changed() }
         "putback" -> { putBack(a.text("src")); changed() }
-        "forget" -> { store.together { val gone = store.forget(a.text("src")); val rest = store.bodySeen(0, Long.MAX_VALUE).map { it.ref.deviceId }.toSet()
-            if (gone.isNotEmpty()) { ledger.change { it.copy(names = it.names - gone) }; ledger.rules = ledger.rules.only(rest) { false } } }; back = null; scrub(); changed() }
+        "forget" -> { store.together { val gone = store.forget(a.text("src"));
+            if (gone.isNotEmpty()) { ledger.change { it.copy(names = it.names - gone) }; ledger.rules = ledger.rules.let { r -> r.only(r.named() - gone) { false } } } }; back = null; scrub(); changed() }
         "undo" -> { (back ?: throw CannotRead("gone"))(); back = null; declareHabits(); changed() }
 
         "log" -> log(a)
@@ -212,6 +212,8 @@ class Core(
         store.together { hush { it.copy(open = it.open - key) }; ledger.dropKept(key); unname(key) }
         scrub(); back = null
     }
+    /** Every device a rule is about. */
+    private fun SourceRules.named() = (listOfNotNull(main) + activities.values + measures.values.flatMap { it.first + it.leftOut } + stretches.map { it.device } + leftOut).toSet()
     private fun putBack(src: String) { ledger.resume(listOf(src)); if (src == STEPS_SRC) store.putText(NO_STEPS, null) }
     /** Not even its name stays among the signals that were switched. */
     private fun unname(key: String) = listOf(Ledger.SELECTED, "unselected").forEach { t -> store.text(t)?.let { store.putText(t, it.split('\n').minus(key).joinToString("\n")) } }
@@ -278,7 +280,7 @@ class Core(
         store.together {
             ledger.change { m -> m.copy(habits = m.habits - h).let { if (!alone) it else it.copy(names = it.names - key, hidden = it.hidden - key, merged = it.merged.filterNot { (k, v) -> k == key || v == key },
                 tests = it.tests.filterNot { t -> t.from == key || t.result == key }, words = it.words.filterNot { w -> w.a == key || w.b == key || w.reason == key }) } }
-            store.dropMine(key); if (alone) unname(key)
+            if (h.how != HabitHow.AUTOMATIC && ledger.mine.habits.none { it.key == key && it.how != HabitHow.AUTOMATIC }) store.dropMine(key); if (alone) unname(key)
         }
         back = null; scrub()
     }
@@ -392,7 +394,8 @@ class Core(
 
     /** Reads an export or an opened backup through once, and then keeps it. A sensitive signal that is off here stays out: which ones did. */
     private fun restore(open: () -> InputStream): Pair<Set<String>, RepoImport.Summary> {
-        open().use { RepoImport().read(it) }
+        val told = HashSet<String>()
+        open().use { RepoImport().read(it.asByteSource(), object : RepoImport.Keeper { override fun readings(rows: List<Observation>) { rows.mapTo(told) { it.src } } }) }
         val shown = if (ledger.chosen == null) view().analysis.selected else emptySet() // what shows here goes on showing
         val held = Signals.SENSITIVE.filter { own.held(it) > 0 }.toSet()
         try { return own.together {
@@ -400,7 +403,7 @@ class Core(
             // On this phone off is not kept either, also when the person wrote it down somewhere else.
             val mine = Signals.SENSITIVE.filter { it !in held && ledger.mine.off(it) && own.held(it) > 0 }
             own.drop(mine); hush(); Habits.declare(ledger.mine); ledger.chosen?.let { ledger.chosen = it + shown }
-            (sum.leftOut.keys + mine).toSortedSet() to sum
+            (sum.leftOut.keys + mine).toSortedSet() to sum.copy(stopped = (own.takenOut().keys - own.counts().keys).filterTo(HashSet()) { it in told })
         }.also { scrub(); again()
         } } catch (e: IllegalArgumentException) { again(); throw CannotRead("damaged") }
     }
