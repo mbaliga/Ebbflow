@@ -71,5 +71,7 @@ void Steps::told(quint32 count)
     const quint32 before = s.value("steps/count").toUInt(); const bool same = then > 0 && qAbs(s.value("steps/boot").toLongLong() - boot) < 120 && count >= before;
     if (same && count == before) return; // the next steps count from here on, and until then nothing is known to have happened
     if (same) emit walked(then, now, int(count - before));
+    // The phone started again since the last look: the chip counts from there, so the whole count is new.
+    else if (then > 0 && boot * 1000 > then && boot * 1000 < now) emit walked(boot * 1000, now, int(count));
     s.setValue("steps/at", now); s.setValue("steps/count", count); s.setValue("steps/boot", boot);
 }

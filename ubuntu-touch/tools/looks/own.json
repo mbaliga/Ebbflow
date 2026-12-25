@@ -8,6 +8,13 @@
  {"do": "home(3)", "shot": "25-graph"},
  {"do": "push('Sources', {})", "shot": "26-devices"},
  {"do": "stack.itemAt(0).item.up('phone')", "wait": 8, "shot": "27-preview"},
+ {"do": "home(2); change('habit', {label: 'Mood', key: 'mood', how: 'scale'}); change('log', {key: 'mood', value: 4})", "wait": 4},
+ {"do": "push('Signals', {})", "wait": 3},
+ {"do": "stack.itemAt(0).item.flick.contentY = 9999; stack.itemAt(0).item.flick.returnToBounds()", "shot": "27b-sensitive"},
+ {"do": "stack.itemAt(0).item.sensitive(stack.itemAt(0).item.d.sensitive.filter(function(m) { return m.key === 'mood' })[0])", "wait": 3, "shot": "27c-turn-off"},
+ {"do": "sheet.open = false; change('remove', {src: 'import:table'}); push('Sources', {})", "wait": 6},
+ {"do": "stack.itemAt(1).item.flick.contentY = 9999; stack.itemAt(1).item.flick.returnToBounds()", "shot": "27d-taken-out"},
+ {"do": "change('putback', {src: 'import:table'}); home(0); push('Files', {}); stack.itemAt(0).item.result = {kind: 'locked', added: 8204, skipped: 0, from: '3 Jan', until: '23 Dec', left: ['Mood', 'Weight']}", "wait": 6, "shot": "27e-left-out"},
  {"do": "home(0); push('Files', {}); stack.itemAt(0).item.write('backup', {pass: 'correct horse battery'})", "wait": 10, "shot": "28-saved"},
  {"do": "change('erase'); home(0)", "wait": 5, "shot": "29-erased"},
  {"do": "ask('look', {file: '@HOME@/nothing'})", "shot": "30-trouble"}

@@ -52,7 +52,8 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
 /** Each screen as numbers and short words, worked out from one [Analysis] by the engine's own views. */
-internal class Views(private val ledger: Ledger, val analysis: Analysis, devices: List<SourceRef>, private val zone: TimeZone) {
+internal class Views(private val ledger: Ledger, val analysis: Analysis, private val store: SqliteStore, private val zone: TimeZone) {
+    private val devices: List<SourceRef> = store.devices()
     private val a = analysis
     private val today = a.today
     private val mine: Mine = a.mine
@@ -298,7 +299,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
     fun signals(): JsonElement = buildJsonObject {
         val every = (a.available + mine.open).distinct().filterNot { it.startsWith(Signals.APP_MINUTES_PREFIX) || Resolver.isRaw(it) }
         put("signals", buildJsonArray { ordered(every.filter { it !in Signals.SENSITIVE }).forEach { k -> addJsonObject { put("key", k); put("label", label(k)); put("on", k in a.selected && k !in mine.hidden); put("days", a.days.days(k).size) } } })
-        put("sensitive", buildJsonArray { Signals.SENSITIVE.sorted().forEach { k -> addJsonObject { put("key", k); put("label", label(k)); put("on", k in mine.open); put("days", a.days.days(k).size) } } })
+        put("sensitive", buildJsonArray { Signals.SENSITIVE.sorted().forEach { k -> addJsonObject { put("key", k); put("label", label(k)); put("on", k in mine.open); put("held", store.held(k)) } } })
     }
 
     /** One signal as the person wants it: its name, what it is joined with, and whether it shows. */
@@ -321,6 +322,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, devices
             put("devices", buildJsonArray { a.sources.behind(k).forEach { add(JsonPrimitive(it.from)) } })
         } } })
         put("files", buildJsonArray { a.counts.filterKeys { it != Mine.ME }.entries.sortedByDescending { it.value }.forEach { (src, n) -> addJsonObject { put("src", src); put("n", n) } } })
+        put("out", buildJsonArray { store.takenOut().forEach { (src, n) -> addJsonObject { put("src", src); put("n", n) } } })
     }
 
     fun preview(rules: SourceRules): JsonElement = buildJsonObject {

@@ -195,6 +195,54 @@ class CoreTest {
         c.ask("erase"); assertTrue(c.ask("hello")["empty"].jsonPrimitive.boolean)
     }
 
+    /** All that is written of the readings and what comes from them; not the list of choices. */
+    private fun zipped(f: File) = java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().filterNot { it.isDirectory || it.name.endsWith("state.json") }.joinToString("\n") { e -> z.getInputStream(e).readBytes().let { b -> if (e.name.endsWith(".gz")) java.util.zip.GZIPInputStream(b.inputStream()).readBytes() else b }.toString(Charsets.UTF_8) } }
+    private fun Core.sensitive(key: String) = ask("signals").list("sensitive").first { it["key"].text == key }
+
+    @Test fun `off is not kept, not shown and not written out`() = core().use { c ->
+        c.ask("habit", """{"label":"Weight","key":"weight.kg","how":"amount"}"""); c.ask("habit", """{"label":"Tea"}""")
+        for (i in 1..9) { c.ask("log", """{"key":"weight.kg","value":7$i,"day":"2026-12-1$i"}"""); c.ask("log", """{"key":"habit.tea","day":"2026-12-1$i"}""") }
+        c.ask("day"); assertEquals(9, c.sensitive("weight.kg")["held"].jsonPrimitive.int)
+        assertTrue("on, it is written out", "weight.kg" in zipped(File(c.ask("export")["file"].text)))
+        c.ask("select", """{"key":"weight.kg","on":false}""")
+        assertEquals(0, c.sensitive("weight.kg")["held"].jsonPrimitive.int)
+        assertEquals(listOf("Tea"), c.ask("habits").list("habits").map { it["label"].text })
+        refuses("off") { c.ask("log", """{"key":"weight.kg","value":70}""") }
+        val out = zipped(File(c.ask("export")["file"].text)); assertFalse("weight.kg" in out); assertTrue("habit.tea" in out)
+        assertFalse(c.ask("day").list("signals").any { it["key"].text == "weight.kg" })
+    }
+
+    @Test fun `a backup brings a sensitive signal only where it is on`() {
+        val file = core().use { a ->
+            a.ask("habit", """{"label":"Mood","key":"mood","how":"scale"}"""); a.ask("log", """{"key":"mood","value":4}"""); a.ask("habit", """{"label":"Tea"}"""); a.ask("log", """{"key":"habit.tea"}""")
+            File(a.ask("export")["file"].text).copyTo(File(folder.newFolder(), "a.zip"))
+        }
+        core().use { b -> // a new phone goes by the choices in the file
+            assertEquals(0, b.ask("bring", """{"file":"$file"}""").list("left").size); assertEquals(1, b.sensitive("mood")["held"].jsonPrimitive.int)
+        }
+        core().use { b -> // one in use goes by its own
+            b.ask("habit", """{"label":"Coffee"}""")
+            val r = b.ask("bring", """{"file":"$file"}"""); assertEquals(listOf("Mood"), r.list("left").map { it.text }); assertEquals(1, r["added"].jsonPrimitive.int); assertEquals(0, b.sensitive("mood")["held"].jsonPrimitive.int)
+            b.ask("select", """{"key":"mood","on":true}"""); assertEquals("turned on, the same file brings it", 0, b.ask("bring", """{"file":"$file"}""").list("left").size); assertEquals(1, b.sensitive("mood")["held"].jsonPrimitive.int)
+        }
+    }
+
+    @Test fun `what was taken out stays in sight, to put back or delete`() = core().use { c ->
+        val t = now.toEpochMilliseconds(); c.ask("steps", """{"from":${t - 3_600_000},"until":$t,"n":1200}""")
+        c.ask("remove", """{"src":"import:phone-steps"}"""); assertEquals(0, c.ask("day").list("signals").size)
+        val backup = File(c.ask("export")["file"].text).copyTo(File(folder.newFolder(), "c.zip")); c.ask("bring", """{"file":"$backup"}""")
+        assertEquals("import:phone-steps", c.ask("sources").list("out").single()["src"].text)
+        c.ask("putback", """{"src":"import:phone-steps"}"""); assertEquals(1200.0, c.ask("day").list("signals").single()["value"].jsonPrimitive.double, 1.0); assertEquals(0, c.ask("sources").list("out").size)
+        c.ask("remove", """{"src":"import:phone-steps"}"""); c.ask("forget", """{"src":"import:phone-steps"}"""); assertEquals(0, c.ask("sources").list("out").size); assertTrue(c.ask("hello")["empty"].jsonPrimitive.boolean)
+    }
+
+    @Test fun `after midnight today is the new day, and a tick lands on it`() = core().use { c ->
+        c.ask("habit", """{"label":"Tea"}"""); c.ask("hello"); assertEquals("2026-12-23", c.ask("day")["day"].text)
+        now = Instant.parse("2026-12-23T18:31:00Z") // one minute past, in the same open window
+        c.ask("log", """{"key":"habit.tea"}"""); assertEquals("2026-12-24", c.ask("hello")["today"].text); assertEquals("2026-12-24", c.ask("day")["day"].text)
+        assertEquals(1.0, c.ask("day").list("habits").single()["value"].jsonPrimitive.double, 0.0); assertEquals(0.0, c.ask("day", """{"day":"2026-12-23"}""").list("habits").single()["value"].jsonPrimitive.double, 0.0)
+    }
+
     @Test fun `every answer is one line, whatever is asked`() = core().use { c ->
         for (q in listOf("", "{", "{}", """{"id":4,"op":"nothing"}""", """{"id":5,"op":"signal","args":{}}""", """{"id":6,"op":"look","args":{"file":"/nowhere"}}""", """{"id":7,"op":"day","args":{"day":"never"}}""")) {
             val said = answer(c, q); assertFalse('\n' in said); assertTrue(said, "\"no\":" in said)

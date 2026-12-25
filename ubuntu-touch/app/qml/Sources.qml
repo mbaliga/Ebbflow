@@ -32,4 +32,7 @@ Page {
 
     Section { visible: page.d && page.d.files.length > 0; text: qsTr("Brought in") }
     Repeater { model: page.d ? page.d.files : []; Row2 { text: Ui.source(modelData.src); value: Ui.count(modelData.n); onClicked: window.choose(Ui.source(modelData.src), [{ id: "remove", label: qsTr("Take out") }, { id: "", label: qsTr("Keep") }], function(id) { var src = modelData.src; if (id) window.change("remove", { src: src }, function() { window.say(qsTr("%1 taken out").arg(Ui.source(src)), qsTr("Undo"), function() { window.change("putback", { src: src }) }) }) }) } }
+
+    Section { visible: page.d && page.d.out.length > 0; text: qsTr("Taken out"); about: qsTr("Not counted. Still on this phone, and in backups.") }
+    Repeater { model: page.d ? page.d.out : []; Row2 { text: Ui.source(modelData.src); value: Ui.count(modelData.n); onClicked: window.choose(Ui.source(modelData.src), [{ id: "putback", label: qsTr("Put back") }, { id: "forget", label: qsTr("Delete for good") }], function(id) { window.change(id, { src: modelData.src }) }) } }
 }

@@ -6,6 +6,7 @@ import ai.ebbflow.rhythm.DayKind
 import ai.ebbflow.rhythm.DayNames
 import ai.ebbflow.rhythm.dayOf
 import ai.ebbflow.rhythm.DeviceKind
+import ai.ebbflow.rhythm.EbbflowState
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.Habits
@@ -47,6 +48,7 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -82,7 +84,7 @@ class Core(
     /** The analysis is worked out once and again only after something changed or the hour did. */
     private fun view(): Views {
         val a = worked?.takeIf { it.today == ledger.today() && it.hour == hour() } ?: ledger.run { settleChanged(); analyse() }.also { worked = it }
-        return Views(ledger, a, store.devices(), zone())
+        return Views(ledger, a, store, zone())
     }
     private fun hour() = java.time.Instant.ofEpochMilli(now()).atZone(ZoneId.of(zone().id)).hour
     private fun now() = clock().toEpochMilliseconds()
@@ -106,6 +108,7 @@ class Core(
         "select" -> { ledger.analyseFirst(); select(a.text("key"), a.flag("on")); changed() }
         "remove" -> { ledger.withdraw(listOf(a.text("src"))); changed() }
         "putback" -> { store.putBack(a.text("src")); ledger.settleAll(); changed() }
+        "forget" -> { store.forget(a.text("src")); changed() }
 
         "log" -> log(a)
         "unlog" -> { store.withdraw(listOf(a.text("id")), now(), Reconcile.BY_PERSON); changed() }
@@ -186,9 +189,16 @@ class Core(
     private fun Ledger.analyseFirst() { if (chosen == null) chosen = view().analysis.selected }
 
     private fun select(key: String, on: Boolean) {
-        if (key in Signals.SENSITIVE) ledger.mine = ledger.mine.let { it.copy(open = if (on) it.open + key else it.open - key) }
         ledger.select(key, on)
+        if (key !in Signals.SENSITIVE) return
+        if (on) { ledger.change { it.copy(open = it.open + key) }; return }
+        // Off is not kept either: what was there goes, and a habit kept in it ends.
+        store.together {
+            ledger.change { m -> m.copy(open = m.open - key, habits = m.habits.map { if (it.key == key && it.active) it.copy(ended = ledger.today().toString()) else it }) }
+            store.drop(key)
+        }
     }
+    private fun off(open: Set<String>) = Signals.SENSITIVE - open
 
     private fun mine(change: (Mine) -> Mine): JsonElement { ledger.mine = change(ledger.mine); declareHabits(); return changed() }
 
@@ -229,6 +239,7 @@ class Core(
     private fun log(a: JsonObject): JsonElement {
         val key = a.text("key"); val day = a.day("day") ?: ledger.today(); val today = day == ledger.today()
         if (day > ledger.today()) throw CannotRead("future")
+        if (key in off(ledger.mine.open)) throw CannotRead("off")
         val value = a.number("value") ?: 1.0
         val at = if (today) now() else day.atMs(12, 0, zone())
         // Two taps in one moment on a past day are two readings, so a counter moves the second.
@@ -281,15 +292,12 @@ class Core(
         if (sample != null) throw CannotRead("sample")
         val kind = Files.recognise(file)
         val before = own.counts().values.sum()
-        var skipped = 0
+        var skipped = 0; var left = emptySet<String>()
         when (kind) {
-            FileKind.EBBFLOW -> file.inputStream().buffered().use { ledger.restore(it.asByteSource()) }
+            FileKind.EBBFLOW -> left = restore { file.inputStream().buffered() }
             FileKind.LOCKED -> {
-                // Opened and read through once before anything is kept.
                 val word = pass ?: throw CannotRead("locked")
-                fun opened(): InputStream = Age.decrypt(file.inputStream().buffered(), word.toCharArray())
-                opened().use { RepoImport().read(it) }
-                opened().use { ledger.restore(it.asByteSource()) }
+                left = restore { Age.decrypt(file.inputStream().buffered(), word.toCharArray()) }
             }
             else -> {
                 val read = Files.read(file, ZoneId.of(zone().id), cache, now())
@@ -305,9 +313,22 @@ class Core(
         declareHabits(); changed()
         val span = own.span()
         return buildJsonObject {
-            put("kind", kind.name.lowercase()); put("added", own.counts().values.sum() - before); put("skipped", skipped)
+            put("kind", kind.name.lowercase()); put("added", own.counts().values.sum() - before); put("skipped", skipped); put("left", JsonArray(left.map { JsonPrimitive(Signals.kindOf(it).label) }))
             span?.let { put("from", DayNames.date(dayOf(it.first), ledger.today())); put("until", DayNames.date(dayOf(it.last), ledger.today())) }
         }
+    }
+
+    /**
+     * Reads an export or an opened backup through once, and then keeps it. A sensitive signal that is off stays out: by the choices
+     * made here, or by the file's own on a phone where nothing was chosen yet. Which ones were left out.
+     */
+    private fun restore(open: () -> InputStream): Set<String> {
+        var theirs = emptySet<String>()
+        open().use { RepoImport().read(it.asByteSource(), object : RepoImport.Keeper { override fun state(state: EbbflowState) { theirs = state.mine?.open.orEmpty() } }) }
+        val into = Without(own, off(if (own.text(Ledger.MINE) != null) ledger.mine.open else theirs))
+        open().use { Ledger(into, "ebbflow-touch $version", zone, clock).restore(it.asByteSource()) }
+        ledger = Ledger(own, "ebbflow-touch $version", zone, clock)
+        return into.left.keys
     }
 
     /** The whole record as one file for the window to hand on: locked with [pass], or open. */
@@ -317,7 +338,7 @@ class Core(
         val folder = File(cache, "out").apply { deleteRecursively(); mkdirs() }
         val file = File(folder, "ebbflow-${ledger.today()}.repo.zip" + if (pass != null) ".age" else "")
         val out = file.outputStream().buffered().let { if (pass == null) it else Age.encrypt(it, pass.toCharArray()) }
-        ZipSink(out).use { ledger.export(it) }
+        ZipSink(out).use { Ledger(Without(own, off(ledger.mine.open)), "ebbflow-touch $version", zone, clock).export(it, off(ledger.mine.open)) }
         // A backup that was never opened is a hope. Open it the way a restore would.
         val sum = file.inputStream().buffered().let { if (pass == null) it else Age.decrypt(it, pass.toCharArray()) }.use { RepoImport().read(it) }
         return buildJsonObject { put("file", file.path); put("readings", sum.readings); put("bytes", file.length()) }

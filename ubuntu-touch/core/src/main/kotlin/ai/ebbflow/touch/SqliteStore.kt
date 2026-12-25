@@ -118,6 +118,19 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     /** The person changed their mind about a source they took out. */
     fun putBack(src: String) = change("UPDATE obs SET retracted = NULL, retracted_by = NULL WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it) }
 
+    /** Sources the person took out, and how many readings of each are still here. */
+    fun takenOut() = all("SELECT src, COUNT(*) FROM obs WHERE retracted_by = '${Reconcile.BY_PERSON}' AND src <> 'me' GROUP BY src ORDER BY src") { getString(1) to getLong(2) }.toMap()
+    /** Deletes what was taken out, for good. */
+    fun forget(src: String) = change("DELETE FROM obs WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it) }
+
+    /** How many readings of a signal are here, withdrawn ones too. */
+    fun held(key: String): Int = one("SELECT COUNT(*) FROM obs WHERE key = ?", key) { getInt(1) } ?: 0
+    /** Deletes a signal for good, and its part of every normal. */
+    fun drop(key: String) = together {
+        change("DELETE FROM obs WHERE key = ?", listOf(key)) { setString(1, it) }
+        change("UPDATE baselines SET file = ? WHERE id = ?", baselines().filter { it.signal(key) != null }) { f -> setString(1, f.copy(signals = f.signals.filter { it.key != key }).toJson()); setString(2, f.id) }
+    }
+
     // SQL, in small.
 
     private fun run(sql: String) { db.createStatement().use { it.execute(sql) } }

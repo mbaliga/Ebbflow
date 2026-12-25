@@ -15,8 +15,10 @@ Page {
 
     T { visible: page.busy !== ""; width: parent.width; text: page.busy; size: 24; topPadding: Ui.dp(20); bottomPadding: Ui.dp(20); SequentialAnimation on opacity { running: page.busy !== ""; loops: Animation.Infinite; NumberAnimation { to: .35; duration: 700 } NumberAnimation { to: 1; duration: 700 } } }
     Column { visible: page.result !== null; width: parent.width
-        T { width: parent.width; size: 32; text: page.result ? qsTr("%1 readings").arg(Ui.count(page.result.added)) : "" }
+        T { width: parent.width; size: 32; text: page.result ? Ui.readings(page.result.added) : "" }
         T { width: parent.width; soft: true; bottomPadding: Ui.dp(14); text: page.result ? page.names[page.result.kind] + "   " + (page.result.from || "") + " – " + (page.result.until || "") + (page.result.skipped > 0 ? "   " + qsTr("%1 lines left out").arg(page.result.skipped) : "") : "" }
+        T { visible: text !== ""; width: parent.width; color: Ui.warn; bottomPadding: Ui.dp(14); text: page.result && page.result.left.length ? qsTr("Off, so left out: %1").arg(page.result.left.join(", ")) : "" }
+        Word { visible: page.result !== null && page.result.left.length > 0; text: qsTr("Signals"); onClicked: window.push("Signals", {}) }
         Word { strong: true; text: qsTr("See it"); onClicked: window.home(0) } }
 
     Column { visible: page.kind === "locked" && page.busy === ""; width: parent.width; spacing: Ui.dp(12)

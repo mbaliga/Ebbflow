@@ -39,6 +39,8 @@ Window {
     }
     Connections { target: Phone; onChanged: { Ui.phoneDark = Phone.dark; if (Qt.application.state === Qt.ApplicationActive && ready) greet() } }
     Connections { target: Steps; onWalked: Core.ask("steps", { from: from, until: until, n: count }, function() { greet() }) }
+    // A new hour or a new day while the window stays open.
+    Timer { interval: 20000; repeat: true; running: ready && Qt.application.state === Qt.ApplicationActive; property string shown: now(); function now() { return Qt.formatDateTime(new Date(), "yyyy-MM-dd hh") } onTriggered: if (shown !== now()) { shown = now(); greet() } }
     Loader { id: inbox }
     Loader { id: sound }
     Loader { id: tick }

@@ -25,7 +25,7 @@ QtObject {
 
     function trouble(code) {
         return ({ empty: qsTr("Nothing in this file"), unknown: qsTr("Can’t read this kind of file"), damaged: qsTr("Damaged or cut off"), toobig: qsTr("Too big for this phone"), pass: qsTr("Wrong passphrase"),
-            short: qsTr("12 characters or more"), full: qsTr("Phone is full"), newer: qsTr("Made by a newer Ebbflow"), sample: qsTr("Leave the sample first"), gone: qsTr("File not found"), future: qsTr("Not yet"), refused: qsTr("Not something to test") })[code] || qsTr("That didn’t work")
+            short: qsTr("12 characters or more"), full: qsTr("Phone is full"), newer: qsTr("Made by a newer Ebbflow"), sample: qsTr("Leave the sample first"), gone: qsTr("File not found"), future: qsTr("Not yet"), refused: qsTr("Not something to test"), off: qsTr("Turned off in Signals") })[code] || qsTr("That didn’t work")
     }
     function kind(k) {
         return ({ watch: qsTr("Watch"), band: qsTr("Band"), ring: qsTr("Ring"), phone: qsTr("Phone"), chest_strap: qsTr("Chest strap"), head: qsTr("Headset"), scale: qsTr("Scale"), other: qsTr("Other"), unknown: qsTr("Unknown") })[k] || k
@@ -34,5 +34,7 @@ QtObject {
         return ({ "import:healthconnect": "Health Connect", "import:healthkit": "Apple Health", "import:gadgetbridge": "Gadgetbridge", "import:amazfish": "Amazfish", "import:fitbit": "Fitbit", "import:samsunghealth": "Samsung Health",
             "import:table": "CSV", "import:phone-steps": qsTr("Phone steps"), "import:phone": qsTr("Phone"), "import:phone-looks": qsTr("Phone"), "import:usage": qsTr("App use"), "sample:ebbflow": qsTr("Sample") })[src] || src.replace(/^(import|app):/, "")
     }
-    function count(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",") }
+    function count(n) { var s = String(n); for (var i = s.length - 3; i > 0; i -= 3) s = s.slice(0, i) + "," + s.slice(i); return s }
+    function days(n) { return n === 1 ? qsTr("1 day") : qsTr("%1 days").arg(count(n)) }
+    function readings(n) { return n === 1 ? qsTr("1 reading") : qsTr("%1 readings").arg(count(n)) }
 }
