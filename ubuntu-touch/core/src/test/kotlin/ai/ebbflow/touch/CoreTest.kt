@@ -359,6 +359,22 @@ class CoreTest {
             core().use { b -> b.ask("bring", """{"file":"${table().path}"}"""); b.ask("bring", """{"file":"$file"}"""); assertTrue(b.ask("signals").list("signals").single { it["key"].text == "steps" }["on"].jsonPrimitive.boolean) } }
     }
 
+    @Test fun `a sound record can't be begun again, and one habit that makes no sense keeps nobody out`() {
+        val home = folder.newFolder(); val cache = File(home, "cache").apply { mkdirs() }; core(home).use { it.ask("habit", """{"label":"Stretch"}""") }
+        fun sql(text: String) = java.sql.DriverManager.getConnection("jdbc:sqlite:${File(home, "record.db")}").use { c -> c.createStatement().use { it.executeUpdate(text) } }
+        val export = core(home).use { File(it.ask("export")["file"].text).copyTo(File(folder.newFolder(), "e.zip")) }
+        val bad = File(folder.newFolder(), "bad.zip"); java.util.zip.ZipFile(export).use { z -> java.util.zip.ZipOutputStream(bad.outputStream()).use { o -> for (e in z.entries()) { o.putNextEntry(java.util.zip.ZipEntry(e.name)); o.write(z.getInputStream(e).readBytes().decodeToString().replace("\"Stretch\"", "\"\"").encodeToByteArray()); o.closeEntry() } } }
+        core().use { it.ask("habit", """{"label":"Mine"}"""); refuses("damaged") { it.ask("bring", """{"file":"$bad"}""") }; assertEquals("Mine", it.ask("habits").list("habits").single()["label"].text) }
+        sql("UPDATE texts SET text = replace(text, 'Stretch', '') WHERE name = 'mine'")
+        Door(home, cache).use { d -> assertTrue(d.said("hello").toString(), "ok" in d.said("hello").jsonObject); assertEquals("unknown", d.said("afresh")["no"].text) }
+    }
+
+    @Test fun `a row that makes no sense is left out`() {
+        val home = folder.newFolder(); core(home).use { it.ask("bring", """{"file":"${table().path}"}""") }
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${File(home, "record.db")}").use { c -> c.createStatement().use { it.executeUpdate("UPDATE obs SET class = 'x' WHERE at = (SELECT max(at) FROM obs)"); it.executeUpdate("UPDATE obs SET kind = 'y' WHERE at = (SELECT min(at) FROM obs)") } }
+        core(home).use { it.ask("export"); assertTrue(it.ask("signals").list("signals").isNotEmpty()) }
+    }
+
     @Test fun `steps told twice are kept once`() = core().use { c ->
         val t = now.toEpochMilliseconds(); fun walk(from: Int, until: Int, n: Int, total: Int) = c.ask("steps", """{"from":${t - from * 60_000L},"until":${t - until * 60_000L},"n":$n,"boot":"1000000","total":$total}""")
         walk(60, 50, 500, 1500); walk(60, 40, 800, 1800); walk(60, 40, 800, 1800); walk(40, 30, 100, 1900)

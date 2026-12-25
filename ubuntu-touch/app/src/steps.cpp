@@ -68,7 +68,7 @@ void Steps::told(quint32 count)
     if (count == 0) return; // the service says nothing before the chip has spoken
     set("ready");
     QSettings s; const qint64 now = QDateTime::currentMSecsSinceEpoch(), up = upSince(), started = now - up * 1000;
-    const qint64 then = s.value("steps/at").toLongLong(), upThen = s.value("steps/up").toLongLong(); const quint32 before = s.value("steps/count").toUInt();
+    const qint64 then = s.value("steps/at").toLongLong(), upThen = s.contains("steps/up") ? s.value("steps/up").toLongLong() : qMax<qint64>(0, (then - started) / 1000); const quint32 before = s.value("steps/count").toUInt();
     // Still the same start when the chip and the time since the start both went on, and the last look was after that start by the clock.
     // A clock that was set back or a little forward does not matter.
     const bool same = then > 0 && upThen > 0 && up >= upThen && count >= before && started < then + 120000;

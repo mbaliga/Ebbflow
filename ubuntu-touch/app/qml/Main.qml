@@ -56,7 +56,7 @@ Window {
         noises(String(Phone.get("sound", "true")) === "true")
     }
     Connections { target: Phone; onChanged: { Ui.phoneDark = Phone.dark; if (Qt.application.state === Qt.ApplicationActive && (ready || stuck)) greet() } }
-    Connections { target: Steps; onWalked: Core.ask("steps", { from: from, until: until, n: count, boot: boot, total: total }, function(ok, no) { Steps.kept(!no || no === "unlikely"); if (!no) greet() }) }
+    Connections { target: Steps; onWalked: Core.ask("steps", { from: from, until: until, n: count, boot: boot, total: total }, function(ok, no) { Steps.kept(!no); if (!no) greet() }) }
     // A new hour or a new day while the window stays open.
     Timer { interval: 20000; repeat: true; running: ready && Qt.application.state === Qt.ApplicationActive; property string shown: now(); function now() { return Qt.formatDateTime(new Date(), "yyyy-MM-dd hh") } onTriggered: if (shown !== now()) { shown = now(); greet() } }
     /// The file that is being read or written. It goes on whichever page is shown.

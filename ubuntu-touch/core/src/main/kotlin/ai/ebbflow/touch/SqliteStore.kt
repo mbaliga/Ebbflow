@@ -139,8 +139,6 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     /** Deletes what was taken out, for good. */
     fun forget(src: String) = change("DELETE FROM obs WHERE src = ? AND retracted_by = '${Reconcile.BY_PERSON}'", listOf(src)) { setString(1, it) }
 
-    fun whole(): Boolean = try { one("PRAGMA quick_check(1)") { getString(1) } == "ok" } catch (e: java.sql.SQLException) { false }
-
     /** How many readings of a signal are here, withdrawn ones too. */
     fun held(key: String): Int = one("SELECT COUNT(*) FROM obs WHERE key = ?", key) { getInt(1) } ?: 0
 
@@ -162,14 +160,21 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     private fun PreparedStatement.long(i: Int, v: Long?) = if (v == null) setNull(i, Types.INTEGER) else setLong(i, v)
     private fun marks(n: Int) = List(n) { "?" }.joinToString(",")
 
-    private fun rows(where: String, vararg args: Any): List<Observation> = all("SELECT $COLUMNS FROM obs WHERE $where", *args) {
+    /** A row that makes no sense is left out: the others still count. */
+    private fun rows(where: String, vararg args: Any): List<Observation> = all("SELECT $COLUMNS FROM obs WHERE $where", *args) { try { row() } catch (e: IllegalArgumentException) { null } }.filterNotNull()
+    private fun ResultSet.row(): Observation {
         fun long(i: Int): Long? { val v = getLong(i); return if (wasNull()) null else v }
-        Observation(getString(1), getString(2), getLong(3), long(4), getDouble(5), getString(6), Resolution.valueOf(getString(7)), getString(8), getString(9), PrivacyClass.valueOf(getString(10)),
+        return Observation(getString(1), getString(2), getLong(3), long(4), getDouble(5), getString(6), Resolution.valueOf(getString(7)), getString(8), getString(9), PrivacyClass.valueOf(getString(10)),
             getString(11), getString(12), long(13), getString(14), getString(15), getString(16), kindOf(getString(17)), getString(17)?.substringAfter('~', "")?.toLongOrNull())
     }
-    private fun kindOf(text: String?): DeviceKind? = text?.substringBefore('~')?.ifEmpty { null }?.let(DeviceKind::valueOf)
+    private fun kindOf(text: String?): DeviceKind? = text?.substringBefore('~')?.let { k -> DeviceKind.entries.firstOrNull { it.name == k } }
 
     companion object {
+        /** Whether a record's file is whole, looked at from end to end. Only one that is not may ever be thrown away. */
+        fun whole(file: File): Boolean = !file.exists() || try {
+            DriverManager.getConnection("jdbc:sqlite:$file").use { c -> c.createStatement().use { s -> s.executeQuery("PRAGMA integrity_check(1)").use { it.next() && it.getString(1) == "ok" } } }
+        } catch (e: java.sql.SQLException) { (e.errorCode and 0xff) !in setOf(11, 26) }
+
         private const val VERSION = 1
         private const val COLUMNS = "id, key, at, until, value, unit, res, src, device, class, algo, zone, retracted, supersedes, retracted_by, app, kind"
         private const val LIVE = "retracted IS NULL AND id NOT IN (SELECT supersedes FROM obs WHERE supersedes IS NOT NULL)"

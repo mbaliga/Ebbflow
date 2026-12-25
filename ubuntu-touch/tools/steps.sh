@@ -17,8 +17,8 @@ if [ -z "${STILL:-}" ]; then
   # The phone was looked at an hour before it last started: what the chip counted since then is new.
   seen="at=$(((now - up - 3600) * 1000)) up=90000 boot=1 count=500" want='1[0-9]{3}'
 else
-  # STILL=1: looked at since that start, no steps until five minutes ago, and the clock was set back two hours in between.
-  seen="at=$(((now + 7200) * 1000)) up=$((up - 600)) still=$((up - 300)) boot=1 count=500" want='5[0-9]{2}'
+  # STILL=1: looked at since that start, no steps until a minute ago, and the clock was set back two hours in between.
+  seen="at=$(((now + 7200) * 1000)) up=$((up - 120)) still=$((up - 60)) boot=1 count=900" want='1[0-9]{2}\|1$'
 fi
 printf '[steps]\n%s\n' "${seen// /$'\n'}" >"$home/kept/config/ebbflow.asoc/ebbflow.ini"
 KEEP=$home/kept "$here/tools/look.sh" "$window" "$home/walk.json" "${2:-$home/pictures}"

@@ -53,23 +53,26 @@ internal class Door(private val home: File, private val cache: File) : AutoClose
     private fun tried(line: String): String {
         val q = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull(); val op = q?.get("op")?.let { it as? JsonPrimitive }?.contentOrNull
         fun said(what: String, v: JsonElement) = buildJsonObject { put("id", q?.get("id") ?: JsonPrimitive(0)); put(what, v) }.toString()
-        if (trouble != null && op == "raw") return try { said("ok", buildJsonObject { put("file", raw().path) }) } catch (e: Exception) { said("no", JsonPrimitive(Core.codeOf(e))) }
-        if (trouble == "damaged" && op == "afresh" && core?.whole() != true) { shut(); parts().forEach { it.delete() }; trouble = null; return said("ok", JsonObject(emptyMap())) }
+        if (op == "raw") return try { said("ok", buildJsonObject { put("file", raw().path) }) } catch (e: Exception) { said("no", JsonPrimitive(Core.codeOf(e))) }
+        if (trouble == "damaged" && op == "afresh" && !whole()) { shut(); parts().forEach { it.delete() }; trouble = null; return said("ok", JsonObject(emptyMap())) }
         // The other app has its copy, or did not want one.
         if (op == "sent") { File(cache, "out").deleteRecursively(); return said("ok", JsonObject(emptyMap())) }
         val open = core ?: try { Core(home, cache).also { core = it } } catch (e: Exception) {
-            val code = if (e is IllegalArgumentException) "damaged" else Core.codeOf(e); if (code == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
+            val code = Core.codeOf(e); if (code == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
             trouble = code; return said("no", JsonPrimitive(code))
         }
-        if (op == "hello" && trouble == "damaged" && !open.whole()) return said("no", JsonPrimitive("damaged"))
+        if (op == "hello" && trouble == "damaged" && !whole()) return said("no", JsonPrimitive("damaged"))
         val said = answer(open, line); val no = no(said)
         if (op == "hello") trouble = no?.takeIf { it != "damaged" }
         if (no != "damaged" && no != "broken") return said
         // That can be about a file that was brought in, or about the sample. Only a record that is not whole itself has to be saved or begun again.
-        if (!open.whole()) { trouble = "damaged"; return said("no", JsonPrimitive("damaged")) }
+        if (!whole()) { trouble = "damaged"; return said("no", JsonPrimitive("damaged")) }
         if (op == "look" || op == "bring" || !open.leaveSample()) return said
-        return answer(open, line)
+        // A question is asked again, of the person's own record. A change was meant for the sample, and is let go with it.
+        return if (op in QUESTIONS) answer(open, line) else said("no", JsonPrimitive("damaged"))
     }
+
+    private fun whole() = SqliteStore.whole(File(home, "record.db"))
 
     private fun no(said: String) = if (said.length > 200) null else (Json.parseToJsonElement(said).jsonObject["no"] as? JsonPrimitive)?.contentOrNull
     private fun parts() = listOf("", "-wal", "-shm").map { File(home, "record.db$it") }.filter { it.exists() }
@@ -84,6 +87,8 @@ internal class Door(private val home: File, private val cache: File) : AutoClose
         return zip
     }
     override fun close() = shut()
+
+    private companion object { val QUESTIONS = setOf("hello", "day", "signal", "habits", "links", "link", "graph", "weeks", "year", "thing", "signals", "sources", "preview", "habit.on", "habit.days", "test", "test.ideas", "test.least") }
 }
 
 internal fun answer(core: Core, line: String): String {
@@ -96,7 +101,7 @@ internal fun answer(core: Core, line: String): String {
     } catch (e: Exception) {
         val code = Core.codeOf(e)
         if (code == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
-        if (e is java.sql.SQLException) runCatching { core.afterFailure() }
+        if (e is java.sql.SQLException) runCatching { core.again() }
         buildJsonObject { put("id", id); put("no", code) }
     } catch (e: OutOfMemoryError) {
         buildJsonObject { put("id", id); put("no", "toobig") }

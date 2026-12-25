@@ -7,6 +7,7 @@ import ai.ebbflow.rhythm.DayNames
 import ai.ebbflow.rhythm.DeviceKind
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
+import ai.ebbflow.rhythm.EbbflowState
 import ai.ebbflow.rhythm.Habits
 import ai.ebbflow.rhythm.Ledger
 import ai.ebbflow.rhythm.LinkWord
@@ -90,7 +91,7 @@ class Core(
     private fun now() = clock().toEpochMilliseconds()
     /** A signal never seen before is shown, also when the person has chosen among the ones there were. */
     private fun greet(a: Analysis): Boolean {
-        val on = ledger.chosen ?: return false; val seen = store.text(SEEN)?.split('\n')?.toSet(); val new = a.available - seen.orEmpty(); if (new.isEmpty()) return false
+        val on = ledger.chosen ?: return false; val seen = store.text(SEEN)?.split('\n')?.toSet(); val new = a.available.filterNot { it.startsWith(Signals.APP_MINUTES_PREFIX) } - seen.orEmpty(); if (new.isEmpty()) return false
         store.putText(SEEN, (seen.orEmpty() + new).joinToString("\n")); if (seen == null || on.containsAll(new)) return false
         ledger.chosen = on + new; return true
     }
@@ -154,12 +155,10 @@ class Core(
         else -> throw CannotRead("unknown")
     }
 
-    /** Whether the person's own record is whole. A look at all of it, so only after something could not be read. */
-    fun whole(): Boolean = own.whole()
     /** The sample is what is broken: it goes, and can be made again. False when it is not showing. */
     fun leaveSample(): Boolean { if (sample == null && own.text(SAMPLE) == null) return false; own.putText(SAMPLE, null); toSample(false); worked = null; return true }
-    /** After a write that failed: what is in the store counts, and nothing of what was meant to be. */
-    fun afterFailure() { ledger = Ledger(store, "ebbflow-touch $version", zone, clock); worked = null; back = null; declareHabits() }
+    /** Reads the record again: what is in the store counts, and nothing that was only meant to be. */
+    fun again() { ledger = Ledger(store, "ebbflow-touch $version", zone, clock); worked = null; back = null; declareHabits() }
 
     private fun hello(a: JsonObject): JsonElement {
         // Java keeps the zone it started in. The window knows when the phone has moved.
@@ -238,7 +237,7 @@ class Core(
     }
 
     /** The engine learns a person's own habits as signals: counted by the day, and nothing means it did not happen. */
-    private fun declareHabits() = Habits.declare(ledger.mine)
+    private fun declareHabits() = ledger.mine.let { m -> m.habits.forEach { h -> runCatching { Habits.declare(m.copy(habits = listOf(h))) } } }
 
     /** A habit the engine saw in the days: kept, or not one. */
     private fun found(a: JsonObject): JsonElement {
@@ -382,16 +381,21 @@ class Core(
 
     /** Reads an export or an opened backup through once, and then keeps it. A sensitive signal that is off here stays out: which ones did. */
     private fun restore(open: () -> InputStream): Pair<Set<String>, RepoImport.Summary> {
-        open().use { RepoImport().read(it) }
+        var theirs: Set<String>? = null
+        open().use { RepoImport().read(it.asByteSource(), object : RepoImport.Keeper { override fun state(state: EbbflowState) { theirs = state.selected?.toSet() } }) }
+        val seen = if (ledger.chosen == null) null else store.text(SEEN)?.split('\n').orEmpty().toSet()
         val shown = if (ledger.chosen == null) view().analysis.selected else emptySet() // what shows here goes on showing
         val held = Signals.SENSITIVE.filter { own.held(it) > 0 }.toSet()
-        return own.together {
+        try { return own.together {
             val sum = open().use { ledger.restore(it.asByteSource(), own.takenOut().keys + listOfNotNull(own.text(NO_STEPS)?.let { STEPS_SRC })) }
             // On this phone off is not kept either, also when the person wrote it down somewhere else.
             val mine = Signals.SENSITIVE.filter { it !in held && ledger.mine.off(it) && own.held(it) > 0 }
-            own.drop(mine); hush(); ledger.chosen?.let { ledger.chosen = it + shown }
+            own.drop(mine); hush(); Habits.declare(ledger.mine); ledger.chosen?.let { ledger.chosen = it + shown }
             (sum.leftOut.keys + mine).toSortedSet() to sum
-        }.also { scrub(); ledger = Ledger(own, "ebbflow-touch $version", zone, clock) }
+        }.also { scrub(); again()
+            // What was switched off where the file was made does not come on here as something new.
+            theirs?.let { on -> if (seen != null) own.putText(SEEN, (seen + (ledger.run { settleChanged(); analyse() }.available - seen - on)).joinToString("\n")) }
+        } } catch (e: IllegalArgumentException) { again(); throw CannotRead("damaged") }
     }
 
     /** The whole record as one file for the window to hand on: locked with [pass], or open. */
