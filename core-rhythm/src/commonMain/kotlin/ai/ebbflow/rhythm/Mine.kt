@@ -54,7 +54,7 @@ data class DayKind(val id: String, val label: String, val apart: Boolean = true)
     companion object {
         val TRAINING = DayKind("training", "Training")
         val TRAVEL = DayKind("travel", "Travel")
-        val ILL = DayKind("ill", "Ill")
+        val ILL = DayKind("ill", "Illness")
         val OFF = DayKind("off", "Day off")
         val BUILT_IN = listOf(TRAINING, TRAVEL, ILL, OFF, DayKind("exam", "Exam", apart = false), DayKind("job", "New job", apart = false), DayKind("other", "Other", apart = false))
     }

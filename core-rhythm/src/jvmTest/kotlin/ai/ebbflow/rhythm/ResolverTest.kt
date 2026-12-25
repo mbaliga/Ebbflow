@@ -37,6 +37,19 @@ class ResolverTest {
         assertEquals(listOf(Why.ONLY_ONE), r.stretches.map { it.why })
     }
 
+    /** Settling works out days and hours by arithmetic where it can; the calendar has the last word, also when clocks change. */
+    @Test fun hoursAndDaysAreTheCalendarsAlsoWhenClocksChange() {
+        for ((name, day) in listOf("Asia/Kolkata" to d0, "America/New_York" to LocalDate(2026, 3, 8), "America/New_York" to LocalDate(2026, 11, 1), "Australia/Lord_Howe" to LocalDate(2026, 4, 5), "Asia/Beirut" to LocalDate(2026, 3, 29))) {
+            val zone = kotlinx.datetime.TimeZone.of(name); val from = day.startMs(zone) - 5 * 1_800_000L
+            val rows = (0 until 60).map { i -> val at = from + i * 1_800_000L
+                Observation.of("steps", at, 10.0 + i, "count", Resolution.SAMPLE, "import:healthconnect", name, untilMs = at + 600_000L, device = "Pixel 9", app = "a", deviceKind = DeviceKind.PHONE) }
+            val here = rows.filter { Series.localDate(it) == day }; val r = steps(rows, day = day)
+            assertEquals(name, here.sumOf { it.value }, r.value, 0.1)
+            val byHour = here.groupBy { Series.localHour(it) }.mapValues { (_, o) -> o.sumOf { it.value } }
+            assertEquals(name, (0 until 24).map { byHour[it] ?: 0.0 }, r.hours.map { it ?: 0.0 })
+        }
+    }
+
     @Test fun phoneAndWatchOnTheSameWalkCountOnce() {
         val r = steps(walk(phone, 9.0, 40, 95.0) + walk(watch, 9.0, 40, 100.0))
         assertEquals(4000.0, r.value, 0.1)

@@ -102,5 +102,5 @@ data class Observation(
 /** Applies the spec's reading rules: drops retracted records and any record a newer one supersedes. */
 fun List<Observation>.activeOnly(): List<Observation> {
     val superseded = mapNotNullTo(HashSet()) { it.supersedes }
-    return filter { it.isActive && it.id !in superseded }
+    return if (superseded.isEmpty()) filter { it.isActive } else filter { it.isActive && it.id !in superseded }
 }
