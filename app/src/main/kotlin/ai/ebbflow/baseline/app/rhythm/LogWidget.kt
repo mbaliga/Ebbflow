@@ -33,7 +33,7 @@ class LogWidget : AppWidgetProvider() {
     /** Android asks after a restart too, when nothing has been read yet: the record is opened and then drawn. */
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         manager.updateAppWidget(ids, draw(context))
-        val wait = goAsync(); CoroutineScope(Dispatchers.Default).launch { try { RhythmRepository.get(context).redraw() } finally { wait.finish() } }
+        val wait = goAsync(); CoroutineScope(Dispatchers.Default).launch { try { RhythmRepository.get(context).redraw() } catch (e: Exception) { android.util.Log.w("LogWidget", "Not drawn: ${e.message}") } finally { wait.finish() } }
     }
 
     companion object {

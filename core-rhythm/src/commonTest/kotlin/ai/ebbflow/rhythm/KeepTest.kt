@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** What must not be lost, and what must not be told. */
@@ -54,6 +55,21 @@ class KeepTest {
         for (d in listOf(40, 38, 36)) l.log(water, today.minusDays(d)); l.change { m -> m.copy(habits = m.habits.map { it.copy(ended = "2026-12-01") }) }
         assertEquals(LocalDate(2026, 11, 30), l.analyse().days.days("habit.read").keys.max(), "no zeros after its last day")
         l.change { it.adding(water.copy(since = "2026-12-20")) }; assertEquals(1, l.mine.habits.size); assertTrue(l.mine.habits[0].active); assertEquals("2026-12-20", l.mine.habits[0].since); assertEquals(3, l.analyse().days.days("habit.read").count { it.value > 0 })
+    }
+
+    @Test fun aDayWithoutADrinkCountsWhileItIsKept() {
+        val l = ledger(); val h = Habit("h-alcohol", "alcohol.drinks", "Alcohol", HabitHow.AMOUNT, since = today.minusDays(28).toString()); l.change { it.adding(h).copy(open = setOf("alcohol.drinks")) }
+        (1..27).filter { it % 7 in setOf(0, 2, 4, 5) }.forEach { l.log(h, today.minusDays(it), 3.0) }
+        val days = l.table().days("alcohol.drinks"); assertEquals(26, days.size, "from the first drink written down"); assertEquals(0.0, days[today.minusDays(1)]); assertNull(days[today], "today is not over")
+        // From another app only, a day without says nothing.
+        val o = ledger(); o.add((1..27 step 3).map { Observation.of("caffeine.mg", today.minusDays(it).atMs(9, 0, zone), 80.0, "mg", Resolution.SESSION, hc, zone.id) }); o.cover(hc, today.minusDays(27), today.minusDays(1)); assertEquals(9, o.table().days("caffeine.mg").size)
+    }
+
+    @Test fun darkThemeIsNotCountedTwice() {
+        val l = ledger(); val d = today.minusDays(3)
+        fun dark(hour: Int, src: String) = Observation.of("phone.dark.minutes", d.atMs(hour, 0, zone), 60.0, "min", Resolution.SESSION, src, zone.id, untilMs = d.atMs(hour + 1, 0, zone))
+        l.add((8..19).map { dark(it, "looks") }); l.add((12..19).map { dark(it, "log") }); l.giveWay("looks", "phone.dark.minutes", d.atMs(12, 0, zone))
+        assertEquals(12 * 60.0, l.table().days("phone.dark.minutes")[d])
     }
 
     @Test fun aRestoredHabitKeepsTheDaysItWasNotDone() {

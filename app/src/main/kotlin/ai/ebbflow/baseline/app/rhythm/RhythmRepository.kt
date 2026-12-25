@@ -195,6 +195,7 @@ class RhythmRepository private constructor(private val context: Context) {
         val now = System.currentTimeMillis(); val off = off()
         fun trying(what: String, f: () -> Unit) = runCatching(f).onFailure { Log.w(TAG, "$what skipped: ${it.message}") }
         if (SourceIds.HEALTH !in off) runCatching { syncHealth(l, now, closed) }.onFailure { Log.w(TAG, "Health Connect skipped: ${it.message}") }
+        clockWentBack(now)
         var themeFrom: Long? = null
         if (SourceIds.USAGE !in off && usage.allowed()) trying("Usage") { themeFrom = syncUsage(l, now) }
         if (watchesPhone()) trying("Phone state") { syncLooks(l, now, themeFrom) }
@@ -205,6 +206,12 @@ class RhythmRepository private constructor(private val context: Context) {
         feeds.statuses().filter { it.granted && it.installedPackage != null && SourceIds.feed(it.installedPackage) !in off }.forEach { st -> trying("${st.producer.name} feed") { syncFeed(l, st) } }
         prefs.edit().putLong(K_SYNC, now).apply()
         l.settleChanged()
+    }
+
+    /** The phone's clock was a month ahead for a while: marks that lie in the future would keep everything from being read until then. */
+    private fun clockWentBack(now: Long) {
+        if (listOf(K_USAGE, K_LOOKS, K_HC_WHOLE, K_EEG).none { prefs.getLong(it, 0L) > now + DAY_MS }) return
+        prefs.edit().remove(K_USAGE).remove(K_LOOKS).remove(K_EVENING).remove(K_HC_WHOLE).remove(K_EEG).apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_DONE + it.name) } }.apply()
     }
 
     private suspend fun syncHealth(l: Ledger, now: Long, closed: Boolean) {
@@ -372,6 +379,7 @@ class RhythmRepository private constructor(private val context: Context) {
 
     private fun syncLooks(l: Ledger, now: Long, themeFrom: Long?) {
         PhoneWatcher.start(context); PhoneWatcher.note(context)
+        if (themeFrom != null) l.giveWay(PhoneStates.SRC_LOOKS, Signals.PHONE_DARK.key, themeFrom)
         val hourNow = hour(now); val from = prefs.getLong(K_LOOKS, hourNow - 7 * DAY_MS)
         if (from >= hourNow) return
         val dao = db.rhythmDao()

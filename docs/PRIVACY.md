@@ -47,7 +47,7 @@ backup folder is synced by another app, the locked file goes where that app send
 Stop a source under Settings > Sources, or switch off something under Settings > Sensitive, and nothing more is
 read. What is already here is hidden: it leaves your rhythm, normal, graph and every export, and comes back if you
 switch it on again, with the days between read as well. What Ebbflow notes by itself (sound mode, Do Not Disturb,
-theme) has no days between: nothing was noted. A source that is no longer on this phone can be stopped too. A locked backup keeps a stopped source's readings, and what you wrote down yourself for
+theme) has no days between: nothing was noted. Of phone use, Android itself keeps about ten days. A source that is no longer on this phone can be stopped too. A locked backup keeps a stopped source's readings, and what you wrote down yourself for
 something that is off; never what a source said about it. Settings > Sensitive can delete what it kept, for good. A reading that you clear yourself, or that
 is deleted in Health Connect, counts nowhere any more. For readings older than a month Ebbflow can only see a deletion
 if you allowed it to read that far back, and it looks once a week. If Health Connect

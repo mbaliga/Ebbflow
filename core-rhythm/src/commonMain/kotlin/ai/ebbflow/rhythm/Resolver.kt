@@ -447,7 +447,7 @@ class Resolver(private val order: SourceOrder) {
 
     companion object {
         /** Written into every settled value. A new rule gets a new number, and the days are worked out again. */
-        const val ALGO = "resolve/2"
+        const val ALGO = "resolve/3"
         const val SRC = "ebbflow:resolve"
         private const val MINUTE = 60_000.0
         private const val HOUR_MS = 3_600_000L
