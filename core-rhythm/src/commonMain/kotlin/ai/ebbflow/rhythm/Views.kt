@@ -190,7 +190,7 @@ class Views(private val a: Analysis) {
         val label = a.labelOf(key); val unit = Signals.kindOf(key, a.days.unit(key)).unit
         val whole = a.days.comparable(key, day)
         // What it says is what was told; what it is held against is what the usual device would have told.
-        val shown = a.days.days(key)[day]
+        val shown = (if (key == Signals.HEART_RATE.key) a.resolved[key]?.get(day)?.value else null) ?: a.days.days(key)[day]
         // A morning always looks low next to whole days, a pulse as much as a count: the same hours are compared.
         val part = if (day == now) a.soFar[key] else null; val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
         fun off(at: Double?, days: List<Pair<LocalDate, Double>>) = if (at == null || days.size < 5) 0.0 else (at - Stats.median(days.map { it.second })) / Stats.robustSpread(days.map { it.second }, maxOf(abs(at) * 0.02, 1e-6))
@@ -234,7 +234,7 @@ class Views(private val a: Analysis) {
             upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() }, outside = headline(rows.filter { it.key !in Signals.SENSITIVE }, day, pick))
     }
 
-    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= 5 && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= ODD }.sortedByDescending { abs(it.off) }
+    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= 5 && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= (if (rows.count { r -> r.value != null } >= 12) ODD_OF_MANY else ODD) }.sortedByDescending { abs(it.off) }
         // Practice and its sessions are one thing: the second word is for something else.
         .let { l -> l.take(1) + l.drop(1).filterNot { l.isEmpty() || GraphBuilder().mechanicallyLinked(l[0].key, it.key) }.take(1) }
 
@@ -328,6 +328,8 @@ class Views(private val a: Analysis) {
         const val FIRST = 7
         /** Spreads from the middle before a headline names it. */
         const val ODD = 1.6
+        /** Of a dozen things two are always a little off. */
+        const val ODD_OF_MANY = 2.0
 
         val MAIN = listOf("sleep.minutes", "sleep.midpoint", "hr.resting", "hrv.rmssd", "hrv.sdnn", "steps", "exercise.minutes", "phone.screen.minutes", "screen.minutes",
             "screen.late.minutes", "phone.unlocks", "phone.rest.minutes", "mindful.minutes", "bocal.practice.minutes", "runout.listening.minutes", "reading.minutes", "mood", "energy.felt", "stress.felt",

@@ -420,7 +420,7 @@ class RhythmRepository private constructor(private val context: Context) {
 
     // What the person decides.
 
-    suspend fun setRules(rules: SourceRules) = work { it.rules = rules }
+    suspend fun changeRules(by: (SourceRules) -> SourceRules): SourceRules = work { l -> val was = l.rules; l.rules = by(was); was }
     /** What [rules] would do to the last three months, without keeping anything. */
     suspend fun preview(rules: SourceRules): List<RulesPreview> = work(redraw = false) { it.preview(rules) }
     suspend fun select(key: String, on: Boolean) = work { it.select(key, on) }

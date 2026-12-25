@@ -28,7 +28,7 @@ data class ChangeEvent(
     val until: String,
     /** Median of the 28 days before the change. */
     val before: Double,
-    /** Median of the week where the change was largest. */
+    /** Median from its first day to its last. */
     val after: Double,
     /** after - before, in the signal's unit. */
     val size: Double,
@@ -89,9 +89,20 @@ class ChangeDetector(
         fun close() {
             if (run.isEmpty()) return
             val first = run.first()
-            val peak = run.maxBy { abs(it.after - it.before) }
             val from = first.onset
-            val until = run.last().day
+            fun level(a: LocalDate, b: LocalDate): Double? = days.subMap(a, b.plusDays(1)).values.toList().takeIf { it.isNotEmpty() }?.let { v -> if (byFrequency) 7.0 * v.count { it > 0 } / v.size else Stats.median(v) }
+            val now = level(from, run.last().day) ?: run.last().after
+            // It lasts for as long as things stay nearer to the new than to the old, also after four weeks have made the new usual.
+            val look = if (byFrequency) FREQUENCY_DAYS else recentDays; var until = run.last().day
+            for (d in days.tailMap(until.plusDays(1)).keys) { val then = level(d.minusDays(look - 1L), d) ?: continue; if (abs(then - now) <= abs(then - first.before)) until = d else break }
+            val after = level(from, until) ?: now
+            val last = events.lastOrNull()
+            // The same change, seen again before the first was over.
+            if (last != null && last.direction == first.direction && from.toString() <= LocalDate.parse(last.until).plusDays(look.toLong()).toString()) {
+                val end = maxOf(LocalDate.parse(last.until), until); val all = level(LocalDate.parse(last.from), end) ?: after
+                events[events.lastIndex] = last.copy(until = end.toString(), after = round(all), size = round(all - last.before), spreads = if (last.size == 0.0) last.spreads else round(last.spreads * (all - last.before) / last.size), n = days.keys.count { it in LocalDate.parse(last.from)..end })
+                run = mutableListOf(); return
+            }
             events += ChangeEvent(
                 key = key,
                 label = kind.label,
@@ -100,9 +111,9 @@ class ChangeDetector(
                 from = from.toString(),
                 until = until.toString(),
                 before = round(first.before),
-                after = round(peak.after),
-                size = round(peak.after - first.before),
-                spreads = round((peak.after - first.before) / first.spread),
+                after = round(after),
+                size = round(after - first.before),
+                spreads = round((after - first.before) / first.spread),
                 n = days.keys.count { it in from..until },
             )
             run = mutableListOf()
