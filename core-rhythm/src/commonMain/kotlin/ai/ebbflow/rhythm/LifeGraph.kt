@@ -47,7 +47,8 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
         private val STATES = setOf("mood", "energy.felt", "stress.felt")
 
         /** The person's life as a map: [months] back, one frame a month. */
-        fun of(a: Analysis, months: Int = 12): LifeGraph {
+        /** [type] is above 1 when the person reads large text. */
+        fun of(a: Analysis, months: Int = 12, type: Float = 1f): LifeGraph {
             val keys = a.selected.filter { it !in a.mine.hidden && it !in a.twice && a.days.days(it).size >= 7 && !it.startsWith(Signals.APP_MINUTES_PREFIX) && it !in SECOND }.sorted()
             val nodes = LinkedHashMap<String, LifeNode>(); val edges = mutableListOf<LifeEdge>()
             val born = HashMap<String, LocalDate>(); val gone = HashMap<String, LocalDate>()
@@ -88,7 +89,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
             val joins = HashMap<String, Int>(); (edges + frames.last().links).forEach { e -> joins[e.a] = (joins[e.a] ?: 0) + 1; joins[e.b] = (joins[e.b] ?: 0) + 1 }
             val most = (joins.values.maxOrNull() ?: 1).toFloat()
             val weighted = nodes.values.map { it.copy(weight = 0.25f + 0.75f * sqrt((joins[it.id] ?: 0) / most)) }
-            return LifeGraph(weighted, edges, frames, Cells.map(weighted, edges + frames.last().links), Webs.of(weighted, edges + frames.last().links))
+            return LifeGraph(weighted, edges, frames, Cells.map(weighted, edges + frames.last().links), Webs.of(weighted, edges + frames.last().links, type))
         }
 
         const val WEEKEND = "context:weekend"
@@ -101,7 +102,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
         }
 
         /** The sources of the numbers as the same kind of map: apps, devices, the rule that settles, and what they measure. */
-        fun sources(a: Analysis, nameOf: (String) -> String): LifeGraph {
+        fun sources(a: Analysis, type: Float = 1f, nameOf: (String) -> String): LifeGraph {
             val keep = a.sources.nodes.filter { n -> n.kind != SourceGraph.Kind.SIGNAL || (n.id in a.selected && n.id !in a.mine.hidden && n.id !in SECOND) }
             val signals = keep.filter { it.kind == SourceGraph.Kind.SIGNAL }.map { it.id }.toSet()
             // A decider with nothing to decide is not drawn: its one device goes straight to the measure.
@@ -119,7 +120,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
                     when (n.kind) { SourceGraph.Kind.SIGNAL -> a.labelOf(n.id); SourceGraph.Kind.DECIDER -> "${a.labelOf(n.id.removePrefix("decider:"))} rule"; else -> nameOf(n.id) },
                     if (n.kind == SourceGraph.Kind.SIGNAL) Signals.kindOf(n.id).category else Category.DEVICE, if (n.kind == SourceGraph.Kind.DEVICE) 1f else if (n.kind == SourceGraph.Kind.DECIDER) 0.4f else 0.5f)
             }
-            return LifeGraph(nodes, edges, listOf(Frame("Now", a.today.toEpochDay(), nodes.map { it.id }, emptyList())), Cells.map(nodes, edges), Webs.sources(nodes, edges))
+            return LifeGraph(nodes, edges, listOf(Frame("Now", a.today.toEpochDay(), nodes.map { it.id }, emptyList())), Cells.map(nodes, edges), Webs.sources(nodes, edges, type))
         }
     }
 }

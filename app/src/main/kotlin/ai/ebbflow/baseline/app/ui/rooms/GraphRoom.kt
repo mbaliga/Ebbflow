@@ -45,8 +45,10 @@ import kotlinx.coroutines.withContext
 fun GraphRoom(s: Scene, act: Acts, start: String? = null, first: Int = 0) {
     val a = s.a
     var view by rememberSaveable { mutableIntStateOf(first) }; var picked by rememberSaveable { mutableStateOf(start) }; var month by rememberSaveable { mutableIntStateOf(-1) }; var search by rememberSaveable { mutableStateOf<String?>(null) }
-    val g by produceState<LifeGraph?>(null, a) { value = a?.let { act.graph(it) } }
-    val sources = remember(a) { a?.let { LifeGraph.sources(it, s.nameOf) } }
+    // Large text gets larger cells, so the names still stand inside them.
+    val type = LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    val g by produceState<LifeGraph?>(null, a, type) { value = a?.let { act.graph(it, type) } }
+    val sources by produceState<LifeGraph?>(null, a, type) { value = a?.let { withContext(Dispatchers.Default) { LifeGraph.sources(it, type, s.nameOf) } } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Words(listOf("Life", "Sources"), view, { view = it; picked = null }, Modifier.weight(1f)); Icon(Mark.SEARCH, "Search", { search = if (search == null) "" else null }); SettingsDoor(act)
@@ -56,11 +58,7 @@ fun GraphRoom(s: Scene, act: Acts, start: String? = null, first: Int = 0) {
         val frame = graph.frames.getOrNull(if (month < 0 || view == 1) graph.frames.lastIndex else month) ?: graph.frames.last()
         search?.let { q -> Column(Modifier.padding(horizontal = EDGE)) { Field(q, { search = it.take(30) }, "Find"); graph.nodes.filter { q.isNotBlank() && it.kind != Thing.RULE && it.label.contains(q.trim(), true) }.take(5).forEach { n -> Line(n.label, { picked = n.id; search = null }, hint = thing(n.kind), go = false) } } }
         if (graph.map.cells.size < 3) { Column(Modifier.padding(horizontal = EDGE)) { Emblem(Modifier.fillMaxWidth().height(260.dp).padding(vertical = 20.dp)); Mid(if (view == 0) "Needs a week of readings." else "Nothing connected.", Type.label) }; return@Column }
-        // Large text gets larger cells, so the names still stand inside them.
-        val type = LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
-        val whole by produceState(graph.web.takeIf { type < 1.05f }, graph, type) { value = if (type < 1.05f) graph.web else withContext(Dispatchers.Default) { if (view == 0) Webs.of(graph.nodes, graph.edges + graph.frames.last().links, type = type) else Webs.sources(graph.nodes, graph.edges, type = type) } }
-        val base = whole ?: return@Column
-        val web = remember(base, frame) { if (frame === graph.frames.last()) base else Webs.then(base, frame.links + graph.edges.filter { it.a in frame.alive && it.b in frame.alive }) }
+        val web = remember(graph, frame) { if (frame === graph.frames.last()) graph.web else Webs.then(graph.web, frame.links + graph.edges.filter { it.a in frame.alive && it.b in frame.alive }) }
         val odd = remember(a) { a.views.today(a.today).rows.filter { it.place == ai.ebbflow.rhythm.Place.HIGHEST || it.place == ai.ebbflow.rhythm.Place.LOWEST }.map { it.key }.toSet() }
         val said = remember(graph, web, picked, a) { said(graph, web, picked, a, if (view == 0 && month < 0) odd else emptySet()) }
         val near = remember(web, picked) { picked?.let { id -> Webs.around(web, id, type) { said[it]?.run { listOfNotNull(name, more).joinToString("\n") } ?: "" } } }

@@ -316,8 +316,8 @@ class RhythmRepository private constructor(private val context: Context) {
         // Only reads, so it need not wait behind a sync. If the record is swapped meanwhile, it waits its turn.
         withContext(Dispatchers.IO) { runCatching { ledger.lines(day, key) }.getOrNull() } ?: work(redraw = false) { it.lines(day, key) }
 
-    private var graph: Pair<Analysis, LifeGraph>? = null
-    suspend fun graph(a: Analysis): LifeGraph = graph?.takeIf { it.first === a }?.second ?: withContext(Dispatchers.Default) { LifeGraph.of(a).also { graph = a to it } }
+    private var graph: Triple<Analysis, Float, LifeGraph>? = null
+    suspend fun graph(a: Analysis, type: Float = 1f): LifeGraph = graph?.takeIf { it.first === a && it.second == type }?.third ?: withContext(Dispatchers.Default) { LifeGraph.of(a, type = type).also { graph = Triple(a, type, it) } }
 
     // Drawing.
 

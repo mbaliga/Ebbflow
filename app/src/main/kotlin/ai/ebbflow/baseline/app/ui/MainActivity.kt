@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
                 override fun rules(r: SourceRules) = vm.rules(r)
                 override fun select(key: String, on: Boolean) = vm.select(key, on)
                 override suspend fun lines(day: LocalDate, key: String?) = vm.repo.lines(day, key)
-                override suspend fun graph(a: Analysis) = vm.repo.graph(a)
+                override suspend fun graph(a: Analysis, type: Float) = vm.repo.graph(a, type)
                 override suspend fun preview(r: SourceRules) = vm.repo.preview(r)
                 override fun export() = if (vm.repo.sampleMode) vm.say("Samples are never saved") else export.launch("ebbflow-${Day.now()}.repo.zip")
                 override fun saveNormal() = normal.launch("baseline-${Day.now()}.json")

@@ -158,26 +158,32 @@ object Webs {
         for (p in pulls) if (!p.directed) { if (rank[p.a] == 0f) rank[p.a] = rank[p.b] else if (rank[p.b] == 0f) rank[p.b] = rank[p.a] }
         val low = max(1f, rank.maxOrNull() ?: 1f)
         val air = if (pulls.isEmpty()) .12f else .06f
-        fun cost(): Float {
-            var cost = 0f
+        val free = BooleanArray(n) { i -> pulls.none { it.a == i || it.b == i } }
+        /** How unclear the drawing is. Stops counting once it is over [limit]. */
+        fun cost(limit: Float): Float {
+            var l = 1f; var r = 0f; var t = tall; var u = 0f
+            for (c in s) { l = min(l, c.x - c.r); r = max(r, c.x + c.r); t = min(t, c.y - c.r); u = max(u, c.y + c.r) }
+            // Fill the space: a drawing bunched in one corner is worse. With nothing joined, gather instead.
+            var cost = if (pulls.isEmpty()) 0f else -2.6f * (r - l + (u - t) / tall)
+            for (i in 0 until n) if (free[i]) cost += hypot(s[i].x - .5f, s[i].y - tall / 2) * 1.4f
             for (p in pulls) {
                 val a = s[p.a]; val b = s[p.b]; val gap = hypot(a.x - b.x, a.y - b.y) - a.r - b.r - a.rim - b.rim; cost += (if (gap < .17f) (.17f - gap) * 9 else (gap - .17f) * 1.1f) * p.w
                 if (p.directed) { val short = a.r + b.r * .4f - (b.y - a.y); if (short > 0) cost += .3f + 4 * short }
                 // A strand that runs behind a third cell would say something that isn't so.
-                for (k in 0 until n) if (k != p.a && k != p.b) { val g = off(a, b, s[k]).first - s[k].r - s[k].rim; if (g < .03f) cost += (if (g < 0) 4f else 0f) + (.03f - g) * 25 }
+                for (k in 0 until n) if (k != p.a && k != p.b) { val g = gap(a, b, s[k]) - s[k].r - s[k].rim; if (g < .03f) cost += (if (g < 0) 4f else 0f) + (.03f - g) * 25 }
+                if (cost > limit) return cost
             }
             for (i in pulls.indices) for (j in i + 1 until pulls.size) if (cross(s, pulls[i].a, pulls[i].b, pulls[j].a, pulls[j].b)) cost += 1.1f
             for (i in 0 until n) for (j in i + 1 until n) { val gap = hypot(s[i].x - s[j].x, s[i].y - s[j].y) - s[i].r - s[j].r - s[i].rim - s[j].rim; if (gap < air) cost += (if (gap < .012f) 3f else 0f) + (air - gap) * 22 }
-            // Fill the space: a drawing bunched in one corner is worse.
-            return cost - (if (pulls.isEmpty()) -.8f else 2.6f) * ((s.maxOf { it.x + it.r } - s.minOf { it.x - it.r }) + (s.maxOf { it.y + it.r } - s.minOf { it.y - it.r }) / tall)
+            return cost
         }
         fun held(c: Spot) { c.x = c.x.coerceIn(c.r + c.rim + .025f, .975f - c.r - c.rim); c.y = c.y.coerceIn(c.r + c.rim + .025f, tall - c.r - c.rim - .025f) }
         var best = Float.MAX_VALUE; var kept: List<Pair<Float, Float>> = emptyList()
-        for (seed in 0 until 36) {
+        for (seed in 0 until 16) {
             val rnd = Random(seed * 7919 + n); s.forEachIndexed { i, c -> c.x = .15f + .7f * rnd.nextFloat(); c.y = tall * (.12f + .76f * rank[i] / low) + .1f * (rnd.nextFloat() - .5f) }
             if (seed % 2 == 0) s[0].x = .5f
-            repeat(160) { step ->
-                val heat = 1f - step / 160f; val dx = FloatArray(n); val dy = FloatArray(n)
+            repeat(120) { step ->
+                val heat = 1f - step / 120f; val dx = FloatArray(n); val dy = FloatArray(n)
                 for (p in pulls) {
                     val a = s[p.a]; val b = s[p.b]; val vx = b.x - a.x; val vy = b.y - a.y; val d = hypot(vx, vy).coerceAtLeast(.001f); val f = (d - (a.r + b.r + .17f)) * .09f * p.w
                     dx[p.a] += vx / d * f; dy[p.a] += vy / d * f; dx[p.b] -= vx / d * f; dy[p.b] -= vy / d * f
@@ -198,7 +204,7 @@ object Webs {
                     s[i].x = (s[i].x + dx[i] * k).coerceIn(s[i].r + s[i].rim + .025f, .975f - s[i].r - s[i].rim); s[i].y = (s[i].y + dy[i] * k).coerceIn(s[i].r + s[i].rim + .025f, tall - s[i].r - s[i].rim - .025f)
                 }
             }
-            val cost = cost()
+            val cost = cost(best)
             if (cost < best - 1e-4f) { best = cost; kept = s.map { it.x to it.y } }
         }
         s.forEachIndexed { i, c -> c.x = kept[i].first; c.y = kept[i].second }
@@ -209,11 +215,19 @@ object Webs {
             if (i != j) { a.x = bx; a.y = by; b.x = ax; b.y = ay; held(a); held(b) }
             else if (rnd.nextInt(8) == 0) { a.x = rnd.nextFloat(); a.y = rnd.nextFloat() * tall; held(a) }
             else { val far = .16f * (1 - step / 4200f); a.x += (rnd.nextFloat() - .5f) * 2 * far; a.y += (rnd.nextFloat() - .5f) * 2 * far; held(a) }
-            val now = cost(); if (now < best - 1e-5f) best = now else { b.x = bx; b.y = by; a.x = ax; a.y = ay }
+            val now = cost(best); if (now < best - 1e-5f) best = now else { b.x = bx; b.y = by; a.x = ax; a.y = ay }
         }
+        // Centred, with the same air on both sides.
+        val sx = (1 - s.minOf { it.x - it.r - it.rim } - s.maxOf { it.x + it.r + it.rim }) / 2; val sy = (tall - s.minOf { it.y - it.r - it.rim } - s.maxOf { it.y + it.r + it.rim }) / 2
+        for (c in s) { c.x += sx; c.y += sy }
     }
 
     /** How far [k] is from the line between two cells, and which way out. */
+    private fun gap(a: Spot, b: Spot, k: Spot): Float {
+        val vx = b.x - a.x; val vy = b.y - a.y; val t = (((k.x - a.x) * vx + (k.y - a.y) * vy) / (vx * vx + vy * vy).coerceAtLeast(1e-6f)).coerceIn(0f, 1f)
+        return hypot(k.x - a.x - vx * t, k.y - a.y - vy * t)
+    }
+
     private fun off(a: Spot, b: Spot, k: Spot): Triple<Float, Float, Float> {
         val ky = k.y; val vx = b.x - a.x; val vy = b.y - a.y; val l = (vx * vx + vy * vy).coerceAtLeast(1e-6f); val t = (((k.x - a.x) * vx + (ky - a.y) * vy) / l).coerceIn(0f, 1f)
         val nx = k.x - (a.x + vx * t); val ny = ky - (a.y + vy * t); val d = hypot(nx, ny)

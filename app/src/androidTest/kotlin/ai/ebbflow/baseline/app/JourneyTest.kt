@@ -151,7 +151,7 @@ class JourneyTest {
         }
     }
 
-    private fun everyRoom(prefix: String) = rooms.forEach { r -> part("$prefix-$r") { room(r); Thread.sleep(600); shot("$prefix-${r.lowercase()}"); checkTouch("$prefix-$r") } }
+    private fun everyRoom(prefix: String) = rooms.forEach { r -> part("$prefix-$r") { room(r); if (r == "Graph" && prefix != "empty") { val t = System.currentTimeMillis(); runCatching { compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(" things, ", substring = true).fetchSemanticsNodes().isNotEmpty() } }; note("$prefix graph drawn after ${System.currentTimeMillis() - t} ms") }; Thread.sleep(600); shot("$prefix-${r.lowercase()}"); checkTouch("$prefix-$r") } }
 
     /** Every page that can be reached, from a full record. */
     private fun everyPage(prefix: String) {
@@ -372,7 +372,7 @@ class JourneyTest {
         val sleep = s["sleep.minutes"]?.get(on)
         note("sleep on $day: ${sleep?.value}, ${sleep?.certainty}, ${sleep?.others}")
         assertEquals("one night, and not two added up", 450.0, sleep!!.value, 1.0)
-        note("sources: ${ai.ebbflow.rhythm.LifeGraph.sources(repo.state.value.a!!, repo.state.value.names::of).nodes.map { it.id }}")
+        note("sources: ${ai.ebbflow.rhythm.LifeGraph.sources(repo.state.value.a!!) { repo.state.value.names.of(it) }.nodes.map { it.id }}")
         val hc = healthConnectSteps(day)
         note("Health Connect's own total for the same day: $hc")
         // A deletion and an edit at the source are followed.
