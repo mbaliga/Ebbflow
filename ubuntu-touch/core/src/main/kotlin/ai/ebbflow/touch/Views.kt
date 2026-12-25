@@ -316,10 +316,13 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
         put("sensitive", buildJsonArray { Signals.SENSITIVE.sorted().forEach { k -> addJsonObject { put("key", k); put("label", label(k)); put("on", k in mine.open); if (mine.off(k) && (k in a.kept || about(k))) put("kept", a.kept[k] ?: 0) } } })
     }
 
+    /** A tick and an amount can't be one: taking the tick back would take the amount along. */
+    private fun alike(a: String, b: String): Boolean { fun single(k: String) = mine.habits.firstOrNull { it.key == k }?.let(Habits::single)
+        val x = single(a); val y = single(b); return x == null || y == null || x == y }
     /** One signal as the person wants it: its name, what it is joined with, and whether it shows. */
     fun thing(key: String): JsonElement = buildJsonObject {
         put("key", key); put("label", label(key)); put("hidden", key in mine.hidden)
-        put("same", buildJsonArray { if (!Resolver.settles(key)) a.available.filter { it != key && it !in mine.hidden && !app(it) && !Resolver.settles(it) && unit(it) == unit(key) && (it in Signals.SENSITIVE) == (key in Signals.SENSITIVE) }.sortedBy(::label).forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
+        put("same", buildJsonArray { if (!Resolver.settles(key)) a.available.filter { it != key && it !in mine.hidden && !app(it) && !Resolver.settles(it) && unit(it) == unit(key) && (it in Signals.SENSITIVE) == (key in Signals.SENSITIVE) && alike(it, key) }.sortedBy(::label).forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
         put("joined", buildJsonArray { mine.merged.filterValues { it == key }.keys.filterNot(mine::off).forEach { addJsonObject { put("id", it); put("label", label(it)) } } })
     }
 

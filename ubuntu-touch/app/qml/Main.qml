@@ -75,7 +75,7 @@ Window {
         /// One that can't be read. Among others it is said in the list, or nobody would know which.
         function refused(no) { if (queue.length || results.length) results = results.concat([{ no: Ui.trouble(no) }]); if (!shown() || !results.length) window.say(Ui.trouble(no)); if (no === "damaged") hurt(); free(); next() }
         function free() { var t = from; given = ""; kind = ""; from = null; if (t && !queue.some(function(q) { return q.from === t })) t.finalize() }
-        function write(op, args) { if (busy) return; busy = op === "backup" ? qsTr("Locking") : qsTr("Writing"); Core.ask(op, args, function(ok, no) { busy = ""; without = no ? "" : ok.left.join(", "); if (no) window.say(Ui.trouble(no)); else window.send(ok.file, op === "backup"); next() }) }
+        function write(op, args) { if (busy) return; busy = op === "backup" ? qsTr("Locking") : qsTr("Writing"); Core.ask(op, args, function(ok, no) { busy = ""; without = no || !shown() ? "" : ok.left.join(", "); if (no) window.say(Ui.trouble(no)); else window.send(ok.file, op === "backup"); next() }) }
         function drop() { results = []; without = ""; if (busy) return; if (given) free(); next() }
     }
     Loader { id: inbox }

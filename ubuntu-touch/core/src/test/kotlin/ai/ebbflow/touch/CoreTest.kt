@@ -247,6 +247,29 @@ class CoreTest {
         listOf(new["id"].text, "h-tea", "h-green-tea").distinct().forEach { id -> runCatching { c.ask("habit.end", """{"id":"$id"}"""); c.ask("habit.forget", """{"id":"$id"}""") } }
         assertTrue(c.ask("hello")["empty"].jsonPrimitive.boolean) }; SqliteStore(File(home, "record.db")).use { s -> assertEquals(0, s.held("habit.tea") + s.held("habit.green-tea")) } } }
 
+    @Test fun `ready-made habits that were one go for good too, and a split brings nothing deleted back`() = core().use { c ->
+        c.ask("habit", """{"label":"Mood","key":"mood","how":"scale"}"""); c.ask("habit", """{"label":"Stress","key":"stress.felt","how":"scale"}"""); c.ask("log", """{"key":"mood","value":4,"day":"${day(2)}"}"""); c.ask("log", """{"key":"stress.felt","value":2,"day":"${day(1)}"}""")
+        c.ask("join", """{"key":"mood","to":"stress.felt"}"""); val ids = c.ask("habits").list("habits").map { it["id"].text }
+        c.ask("habit.end", """{"id":"${ids[0]}"}"""); c.ask("habit.forget", """{"id":"${ids[0]}"}"""); assertEquals("its day is the other's", "4.0", c.ask("habit.on", """{"id":"${ids[1]}","day":"${day(2)}"}""")["value"].text)
+        assertEquals(0, c.ask("thing", """{"key":"stress.felt"}""").list("joined").size); c.ask("habit.end", """{"id":"${ids[1]}"}"""); c.ask("habit.forget", """{"id":"${ids[1]}"}"""); assertTrue(c.ask("hello")["empty"].jsonPrimitive.boolean)
+    }
+
+    @Test fun `an amount goes where its day counts, whichever was first`() = core().use { c -> fun values() = c.ask("habits").list("habits").map { it["value"].text }
+        listOf("Soda", "Cola", "Ran").forEach { c.ask("habit", """{"label":"$it","how":"${if (it == "Ran") "done" else "amount"}"}""") }; c.ask("log", """{"key":"habit.soda","value":1}"""); now = now + 1.hours; c.ask("log", """{"key":"habit.cola","value":1}""")
+        assertFalse("a tick is not offered", "habit.ran" in c.ask("thing", """{"key":"habit.soda"}""").toString()); c.ask("join", """{"key":"habit.soda","to":"habit.cola"}""")
+        c.ask("log", """{"key":"habit.cola","value":1}"""); assertEquals(listOf("2.0", "2.0"), values().take(2)); c.ask("log", """{"key":"habit.soda","value":1}"""); assertEquals(listOf("3.0", "3.0"), values().take(2)); now = now - 1.hours
+    }
+
+    @Test fun `days off on one of two phones stay unknown after a restore`() { val was = now; fun at(i: Int) { now = was - (i * 24).hours }
+        fun made(off: Boolean) = core().use { a -> at(40); a.ask("habit", """{"label":"Tea"}"""); a.ask("habit", """{"label":"Smoking","key":"smoking.count","how":"amount"}""")
+            for (i in 40 downTo 20) { at(i); a.ask("log", """{"key":"habit.tea"}"""); if (i > 30) a.ask("log", """{"key":"smoking.count","value":9}""") else if (i == 30 && off) a.ask("select", """{"key":"smoking.count","on":false}""") }
+            File(a.ask("backup", """{"pass":"correct horse battery"}""")["file"].text).copyTo(File(folder.newFolder(), "b.age")) }
+        for (off in listOf(true, false)) { val file = made(off); core().use { b -> at(5); b.ask("habit", """{"label":"Tea"}"""); if (off) b.ask("habit", """{"label":"Smoking","key":"smoking.count","how":"amount"}""")
+            for (i in 5 downTo 0) { at(i); b.ask("log", """{"key":"habit.tea"}""") }; b.ask("bring", """{"file":"$file","pass":"correct horse battery"}"""); if (!off) b.ask("select", """{"key":"smoking.count","on":true}""")
+            val h = b.ask("habits").list("habits").single { it["label"].text == "Smoking" }; val g = h.list("grid"); val t = h["todayAt"].jsonPrimitive.int
+            assertEquals("9.0", g[t - 35].text); assertEquals("off there or unread here", "null", g[t - 15].toString()); assertEquals("off at the time or not: $off", if (off) "null" else "0.0", g[t - 25].toString()) } }
+        now = was }
+
     @Test fun `two habits that are one are ticked, added to and taken back from either`() = core().use { c -> fun row(l: String) = c.ask("habits").list("habits").single { it["label"].text == l }
         listOf("Tea", "Green tea").forEach { c.ask("habit", """{"label":"$it"}""") }; c.ask("join", """{"key":"habit.green-tea","to":"habit.tea"}"""); c.ask("log", """{"key":"habit.green-tea"}""")
         c.ask("unlog", """{"id":"${row("Tea")["last"].text}"}"""); assertEquals(listOf("0.0", "0.0"), listOf(row("Tea"), row("Green tea")).map { it["value"].text })
