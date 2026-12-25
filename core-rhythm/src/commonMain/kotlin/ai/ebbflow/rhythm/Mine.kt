@@ -49,7 +49,7 @@ data class Mine(
         return out
     }
     /** Signals that hold a sensitive one's readings as well. A normal of theirs is not kept, because it would outlive the switch. */
-    val mixed: Set<String> get() = into(Signals.SENSITIVE)
+    val mixed: Set<String> get() = into(Signals.SENSITIVE.filterNot(::off))
 
     /** Tests about signals that are on. */
     fun shownTests(): List<SelfTest> = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }
@@ -80,7 +80,9 @@ data class Mine(
             habits = habits.map { h ->
                 // It stays with its past: a day it was not done before this phone is still a day it was not done.
                 val same = old.habits.filter { o -> o.id == h.id || (o.active && h.active && o.key == h.key) }
-                h.copy(earlier = (h.earlier + same.flatMap { o -> o.earlier + listOfNotNull("${o.since}/${o.ended ?: h.since}".takeIf { o.since < (o.ended ?: h.since) && o.since < h.since }) }).distinct())
+// A stretch this phone knows is known here with its end: the days after it were a pause.
+                val known = h.earlier.map { it.substringBefore('/') } + h.since
+                h.copy(earlier = (h.earlier + same.flatMap { o -> o.earlier + listOfNotNull("${o.since}/${o.ended ?: h.since}".takeIf { o.since < (o.ended ?: h.since) && o.since < h.since && o.earlier.none { e -> e.startsWith(o.since + "/") } && (o.ended != null || !old.off(o.key)) }) }.filter { it.substringBefore('/') !in known }).distinct())
             } + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) },
             notHabits = notHabits + old.notHabits,
             tests = tests + old.tests.filter { o -> tests.none { it.id == o.id } },

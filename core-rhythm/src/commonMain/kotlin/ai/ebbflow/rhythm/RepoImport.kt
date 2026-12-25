@@ -65,6 +65,8 @@ class RepoImport(private val limits: Limits = Limits()) {
         val leftOut: Map<String, Int> = emptyMap(),
         /** Sources that were stopped where the file was made and stay stopped here: their `src`. */
         val stopped: Set<String> = emptySet(),
+        /** Every source that was stopped there, by the name the app gave it, also one that had told nothing yet. */
+        val off: Set<String> = emptySet(),
     )
 
     interface Keeper {
