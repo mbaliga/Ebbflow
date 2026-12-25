@@ -298,7 +298,12 @@ class Ledger(
             baselines = listOf(snapshot.baseline) + history.filter { it.id != snapshot.baseline.id }
         }
         val byKey = recent.groupBy { it.key }; val hour = localTime(at.toEpochMilliseconds(), z).hour
-        val far = byKey.mapValues { (_, r) -> hourOf(r.filter { Series.localDate(it) > today.minusDays(7) }, hour, today, z) }
+        val far = byKey.mapValues { (k, r) ->
+            val read = hourOf(r.filter { Series.localDate(it) > today.minusDays(7) }, hour, today, z)
+            // A watch hands on what it has when it likes. After its last reading of today nobody knows, and that is not the same as nothing.
+            val last = if (Resolver.settles(k)) r.filter { it.res != Resolution.DAY && Series.localDate(it) == today }.maxOfOrNull { Series.localHour(it) } else null
+            if (last == null) read else minOf(read, last + 1)
+        }
         val counts = store.counts()
         val month = today.minusDays(89)
         return Analysis(
@@ -470,6 +475,13 @@ class Analysis(
         val own = hours[key].orEmpty().filter { it.res != Resolution.DAY && Series.localDate(it) == day }.groupBy { Series.localHour(it) }
         val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
         return List(24) { h -> own[h]?.let { r -> if (sum) r.sumOf { it.value } else r.map { it.value }.average() } }
+    }
+    /** The mean of [key] on [day], and on [others], over the hours [day] has. A watch that was off all afternoon tells of a calm morning, not of a calm day. */
+    fun sameHours(key: String, day: LocalDate, others: List<LocalDate>): Pair<Double, List<Pair<LocalDate, Double>>>? {
+        val own = hours[key].orEmpty().filter { it.res != Resolution.DAY }.groupBy { Series.localDate(it) }
+        fun of(d: LocalDate) = own[d]?.groupBy { Series.localHour(it) }?.mapValues { (_, r) -> r.map { it.value }.average() }
+        val here = of(day) ?: return null
+        return here.values.average() to others.mapNotNull { d -> of(d)?.filterKeys { it in here }?.takeIf { it.size >= 0.7 * here.size }?.let { d to it.values.average() } }
     }
     val views: Views by lazy { Views(this) }
 

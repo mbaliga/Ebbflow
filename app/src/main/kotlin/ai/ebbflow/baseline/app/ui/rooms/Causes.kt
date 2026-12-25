@@ -114,7 +114,7 @@ fun NewTestPage(s: Scene, act: Acts, at: Place.NewTest) {
         }, enabled = change.isNotBlank() && !refused && r != null)
     }) {
         Part("Change"); Words(ideas.map { it.change } + "Your own", if (own != null) ideas.size else pick, { if (it == ideas.size) { own = ""; } else { own = null; pick = it; result = at.result } })
-        own?.let { Field(it, { v -> own = v.take(48) }, "On those days", Modifier.padding(top = 12.dp), problem = if (refused) "Not something to test." else null) }
+        own?.let { Field(it, { v -> own = v.take(48) }, "On those days", Modifier.padding(top = 12.dp), problem = if (refused) "Not something to test." else null); Mid("Never medicine, fasting or losing sleep.") }
         Part("Watch"); if (results.isEmpty()) Mid("Needs two weeks of readings.") else Words(results.map { a.labelOf(it) }, results.indexOf(r), { result = results[it] })
         Part("Days"); Words(SelfTests.LENGTHS.map { "$it" }, length, { length = it })
         if (r != null && least != null) Mid("Could notice ${Say.size(r, least).drop(1)}", Type.label, Modifier.padding(top = 6.dp))

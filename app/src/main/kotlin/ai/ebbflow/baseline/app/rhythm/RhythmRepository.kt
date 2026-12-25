@@ -224,8 +224,8 @@ class RhythmRepository private constructor(private val context: Context) {
             if (mark == null) { next = health.mark(kind); from = month; if (!prefs.contains(K_HC_FIRST + kind.name)) prefs.edit().putLong(K_HC_FIRST + kind.name, month.toEpochDay()).apply() }
             else {
                 val since = health.since(kind, mark); next = since.next
-                // What was deleted may be older than this month. Where Ebbflow may look back, it does, a month at a time ([sweep]).
-                if (since.all) prefs.edit().putBoolean(K_HC_GONE + kind.name, true).apply()
+                // What was deleted, or came late, may be older than this month. Where Ebbflow may look back, it does, a month at a time ([sweep]).
+                if (since.all || since.from?.let { localDay(it.toEpochMilli(), zone) < month } == true) prefs.edit().putBoolean(K_HC_GONE + kind.name, true).apply()
                 from = if (since.all || whole) month else maxOf(minOf(since.from?.let { localDay(it.toEpochMilli(), zone) } ?: near, near), month)
             }
             val gap = readGap(l, kind, month)
@@ -297,8 +297,11 @@ class RhythmRepository private constructor(private val context: Context) {
         val until = dayOf(realPrefs.getLong(at, 0L)); val first = realPrefs.getLong(K_HC_FIRST + kind.name, 0L).takeIf { it > 0 }?.let(::dayOf)
         val oldest = listOfNotNull(first, realPrefs.getLong(K_HC_BACK + kind.name, 0L).takeIf { it > 0 }?.let(::dayOf)).minOrNull()
         if (first == null || oldest == null || until <= oldest) { realPrefs.edit().remove(at).putLong(done, today.toEpochDay()).apply(); return false }
+        // Health Connect can be set to clear out everything before a date. That is tidying, and no word on what was: the past stays here.
+        val kept = health.earliest(kind)?.let { localDay(it.toEpochMilli(), zone) }
+        if (kept == null || until <= kept.plusDays(1)) { realPrefs.edit().remove(at).putLong(done, today.toEpochDay()).apply(); return false }
         // Days read one by one and days read in quarter hours are each asked for the way they were.
-        val from = maxOf(until.minusDays(30), oldest, if (until > first) first else oldest); val a = from.startMs(zone); val b = until.startMs(zone)
+        val from = maxOf(until.minusDays(30), maxOf(oldest, kept.plusDays(1)), if (until > first) first else oldest); val a = from.startMs(zone); val b = until.startMs(zone)
         l.follow(HealthConnectSource.SRC, a, b, health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b), coarse = until <= first), kind.owns); l.settleChanged()
         realPrefs.edit().putLong(at, from.toEpochDay()).apply()
         return true

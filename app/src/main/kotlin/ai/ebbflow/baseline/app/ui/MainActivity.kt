@@ -55,6 +55,12 @@ class MainActivity : ComponentActivity() {
     /** Where a reminder, the widget or the tile leads. */
     private fun follow(intent: Intent?) {
         val to = intent?.getStringExtra(OPEN) ?: return; intent.removeExtra(OPEN)
+        // A reminder and the tile are about the person's own days, never about samples.
+        if (vm.repo.sampleMode && (to.startsWith(EVENING) || to.startsWith(TEST))) { vm.leaveSamplesFor { lead(to) }; return }
+        lead(to)
+    }
+
+    private fun lead(to: String) {
         when { to.startsWith(EVENING) -> { vm.home(); vm.eveningDay = to.substringAfter(':', "").toLongOrNull(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) } }
     }
 

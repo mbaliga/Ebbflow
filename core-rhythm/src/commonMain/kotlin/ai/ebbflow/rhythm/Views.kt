@@ -179,10 +179,10 @@ class Views(private val a: Analysis) {
     fun main(): List<String> {
         val own = a.mine.habits.filter { it.active && it.how != HabitHow.DONE }.map { it.key }
         val has = { k: String -> k !in a.twice && k in a.selected && k !in a.mine.hidden && k in a.days.keys }
-        val seen = (MAIN + own).distinct().filter(has)
+        val seen = (MAIN + own).distinct().filter(has); val ticks = a.mine.habits.filter { it.how == HabitHow.DONE }.map { it.key }.toSet()
         val recent = now.minusDays(27)
         val (live, quiet) = seen.partition { k -> a.days.days(k).let { it.isNotEmpty() && it.lastKey() >= recent } }
-        val rest = a.selected.filter { has(it) && it !in seen && !Resolver.isRaw(it) && a.days.days(it).let { d -> d.isNotEmpty() && d.lastKey() >= recent } }.sortedBy { a.labelOf(it) }
+        val rest = a.selected.filter { has(it) && it !in seen && it !in ticks && !Resolver.isRaw(it) && a.days.days(it).let { d -> d.isNotEmpty() && d.lastKey() >= recent } }.sortedBy { a.labelOf(it) }
         return live + rest + quiet
     }
 
@@ -198,6 +198,7 @@ class Views(private val a: Analysis) {
         var at = if (part != null && shown != null) part[day] ?: if (sum) 0.0 else null else shown
         // A walk in this very hour counts: next to days that had the whole hour, a count that isn't low now isn't low.
         if (part != null && sum && shown != null && off(at, days) < 0) { val then = beside(a.soon[key].orEmpty()); if (off(shown, then) > off(at, days)) { days = then; at = shown } }
+        if (key == Signals.HEART_RATE.key && shown != null) a.sameHours(key, day, before)?.let { (own, theirs) -> at = own; days = theirs }
         val strip = Strip.of(days, at, Signals.kindOf(key).rollup == DailyRollup.SUM)
         val place = if (at == null) Place.UNKNOWN else place(at, days.map { it.second })
         val tag = Say.tag(place, days.size, timing(key), Say.isVital(key))
@@ -219,7 +220,9 @@ class Views(private val a: Analysis) {
             upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() }, outside = headline(rows.filter { it.key !in Signals.SENSITIVE }, day, pick))
     }
 
-    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= 5 && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= ODD }.sortedByDescending { abs(it.off) }.take(2)
+    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= 5 && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= ODD }.sortedByDescending { abs(it.off) }
+        // Practice and its sessions are one thing: the second word is for something else.
+        .let { l -> l.take(1) + l.drop(1).filterNot { l.isEmpty() || GraphBuilder().mechanicallyLinked(l[0].key, it.key) }.take(1) }
 
     private fun headline(rows: List<MeasureRow>, day: LocalDate, like: Like): String {
         val told = rows.filter { it.value != null && it.strip.dots.size >= 5 }
