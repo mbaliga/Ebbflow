@@ -55,7 +55,7 @@ data class Mine(
     fun shownTests(): List<SelfTest> = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }
 
     /** With [h] kept. A habit that was ended and is picked again goes on as the one it was, counted from today. */
-    fun adding(h: Habit): Mine = if (habits.none { it.id == h.id }) copy(habits = habits + h) else copy(habits = habits.map { if (it.id == h.id) (if (it.active) it else it.copy(ended = null, since = h.since, earlier = it.earlier + "${it.since}/${it.ended}")) else it })
+    fun adding(h: Habit): Mine = if (habits.none { it.id == h.id }) copy(habits = habits + h) else copy(habits = habits.map { if (it.id == h.id) (if (it.active) it else it.copy(ended = null, since = h.since, earlier = Habit.tidy(it.earlier + "${it.since}/${it.ended}"))) else it })
 
     /** What may stand in a file others can read: nothing about signals that are off, or that only a stopped source told ([gone]). */
     fun forOthers(devices: Set<String> = emptySet(), gone: (String) -> Boolean = { false }): Mine {
@@ -70,8 +70,9 @@ data class Mine(
     /**
      * This phone's choices with those of a backup beside them. Both sets are kept; where they speak about the same
      * thing, this phone wins. A backup never switches a sensitive signal on and never lets another app read.
+     * [made] is the day the backup was made, and [last] the last day it has anything of a signal: after that it knows nothing.
      */
-    fun with(old: Mine): Mine {
+    fun with(old: Mine, today: LocalDate, made: LocalDate = today, last: (String) -> LocalDate? = { null }): Mine {
         val ids = habits.map { it.id }.toSet(); val keys = habits.filter { it.active }.map { it.key }.toSet()
         return copy(
             marks = marks + old.marks.filter { o -> marks.none { it.id == o.id || (it.kind == o.kind && it.from == o.from) } },
@@ -80,10 +81,10 @@ data class Mine(
             habits = habits.map { h ->
                 // It stays with its past: a day it was not done before this phone is still a day it was not done.
                 val same = old.habits.filter { o -> o.id == h.id || (o.active && h.active && o.key == h.key) }
-// A stretch this phone knows is known here with its end: the days after it were a pause.
-                val known = h.earlier.map { it.substringBefore('/') } + h.since
-                h.copy(earlier = (h.earlier + same.flatMap { o -> o.earlier + listOfNotNull("${o.since}/${o.ended ?: h.since}".takeIf { o.since < (o.ended ?: h.since) && o.since < h.since && o.earlier.none { e -> e.startsWith(o.since + "/") } && (o.ended != null || !old.off(o.key)) }) }.filter { it.substringBefore('/') !in known }).distinct())
-            } + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) },
+                // What the backup says about the stretch that goes on here is known here already.
+                val on = h.active && !off(h.key)
+                h.copy(earlier = Habit.tidy(h.earlier + same.flatMap { old.kept(it, today, made, last) }.filterNot { on && it.substringBefore('/') >= h.since }))
+            } + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) }.map { old.moved(it, off(it.key), today, made, last) },
             notHabits = notHabits + old.notHabits,
             tests = tests + old.tests.filter { o -> tests.none { it.id == o.id } },
             words = words + old.words.filter { o -> words.none { it.about(o.a, o.b) } },
@@ -93,6 +94,22 @@ data class Mine(
             latitude = latitude ?: old.latitude,
             checkin = if (checkin == Checkin()) old.checkin else checkin,
         )
+    }
+
+    /** As it is on a phone that had nothing: see [with]. */
+    fun moved(today: LocalDate, made: LocalDate, last: (String) -> LocalDate?): Mine = copy(habits = habits.map { moved(it, off(it.key), today, made, last) }, readers = emptySet())
+
+    /** The stretches in which [h] was kept, as far as a file of these choices knows. */
+    private fun kept(h: Habit, today: LocalDate, made: LocalDate, last: (String) -> LocalDate?): List<String> = when {
+        h.how == HabitHow.AUTOMATIC -> h.stretches("$today")
+        h.active && off(h.key) -> if (h.rested != null) Habit.tidy(h.earlier) else h.stretches(last(h.key)?.toString() ?: h.since)
+        else -> h.stretches("$made")
+    }
+
+    /** The days between the backup and now are days nobody knows about, and so are those a signal was off. It is kept again from today. */
+    private fun moved(h: Habit, off: Boolean, today: LocalDate, made: LocalDate, last: (String) -> LocalDate?): Habit = when {
+        !h.active || h.how == HabitHow.AUTOMATIC || (!off && !off(h.key) && made >= today) -> h
+        else -> h.copy(earlier = kept(h, today, made, last), since = if (off && off(h.key)) h.since else "$today")
     }
 
     /** The kinds of day in force on [day], the person's order. */
@@ -162,8 +179,22 @@ data class Habit(
     val ended: String? = null,
 ) {
     val active: Boolean get() = ended == null
+    /** The day its signal was switched off, while it is: its stretch ended there. */
+    internal val rested: String? get() = earlier.filter { it.startsWith("$since/") }.map { it.substringAfter('/') }.filter { it > since }.maxOrNull()
+    /** The first day it was ever kept. */
+    internal val first: String get() = (earlier.map { it.substringBefore('/') } + since).min()
+    /** All its stretches, one that goes on up to [until]. */
+    internal fun stretches(until: String): List<String> = tidy(earlier + "$since/${ended ?: until}")
     /** It was kept that day, now or in an earlier stretch. */
     fun keptOn(day: LocalDate): Boolean = day.toString().let { d -> (d >= since && (ended == null || d < ended)) || earlier.any { e -> d >= e.substringBefore('/') && d < e.substringAfter('/') } }
+
+    companion object {
+        /** Without empty stretches, and without one that lies in another. */
+        internal fun tidy(all: List<String>): List<String> {
+            val some = all.distinct().map { it.substringBefore('/') to it.substringAfter('/') }.filter { (from, until) -> from < until }
+            return some.filter { a -> some.none { b -> b != a && b.first <= a.first && a.second <= b.second } }.map { (from, until) -> "$from/$until" }
+        }
+    }
 }
 
 @Serializable
