@@ -43,6 +43,47 @@ class HiddenTest {
         p.l.store.withdrawSource("import:x", 0); p.l.add(listOf(of("steps", 1, 9, 1.0, "import:x"))); p.l.store.withdrawSource("import:x", 0); p.l.store.putText("normals.apart", null); p.l.analyse(); assertEquals(1, p.open().size); assertEquals(all, p.kept.map { it.at }.toSet())
     }
 
+    @Test fun anEarlierBuildsRecordLosesNoNormalToWhatIsOn() {
+        fun old(l: Ledger, locked: Boolean) = zip(l, locked) { it.replace("\"apart\"", "\"was\"").replace("\"hid\"", "\"wash\"") }
+        val p = Phone(60); p.l.change { it.copy(open = setOf("mood")) }; p.live(0, ::both); val n = p.kept.size; assertTrue(n > 6)
+        for (locked in listOf(true, false)) { val q = Phone(0); q.l.restore(BytesIn(old(p.l, locked))); assertTrue(q.open().size >= n, "$locked"); assertTrue(q.open().any { it.signal("mood") != null }) }
+        // Stopped there, read again here.
+        p.l.withdraw(listOf(hc)); val q = Phone(0); q.l.restore(BytesIn(old(p.l, true))); assertEquals(1, q.open().size); q.l.resume(listOf(hc)); assertTrue(q.open().size >= n)
+        // Off there: hidden until it is on.
+        p.l.resume(listOf(hc)); p.l.change { it.copy(open = emptySet()) }; val r = Phone(0); r.l.restore(BytesIn(old(p.l, true))); assertTrue(r.open().none { it.signal("mood") != null }); assertEquals(1, r.open().size)
+    }
+
+    @Test fun aStopThatWasCutOffLeavesNothingBehind() {
+        val p = Phone(40).live(10) { d -> listOf(of("steps", d, 9, 9000.0, hc), of("steps", d, 9, 100.0, "app:b"), of("caffeine.mg", d, 9, 80.0, hc)) }
+        // Closed before the days were settled again.
+        p.l.store.putText("settled.algo", null); p.l.store.withdrawSource(hc, today.minusDays(p.day).atMs(19, 0, zone)); p.l.store.putText("normals.hid", "${today.minusDays(p.day).atMs(19, 0, zone)} $hc")
+        val again = Ledger(p.l.store, "t", { zone }, { Instant.fromEpochMilliseconds(today.minusDays(5).atMs(19, 0, zone)) }); again.analyse(); val f = Files(); again.export(f)
+        assertTrue(f.normals().isNotEmpty() && f.normals().all { n -> n.signals.none { it.center > 100 } })
+    }
+
+    @Test fun daysOffAreNotDaysWithout() {
+        val beer = Habit("b", "alcohol.drinks", "Alcohol", HabitHow.AMOUNT, since = "2026-09-24"); val key = "alcohol.drinks"
+        fun zeros(p: Phone) = p.l.analyse().days.days(key).filterValues { it == 0.0 }.keys
+        for (older in listOf(false, true)) {
+            val p = Phone(90); p.l.change { it.copy(open = setOf(key)).adding(beer).adding(Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "2026-09-24")) }
+            p.live(60) { d -> listOf(of("water.ml", d, 8, 250.0)) + if (d % 2 == 0) listOf(of(key, d, 20, 10.0)) else emptyList() }
+            val was = p.l.mine; val told = zeros(p); assertTrue(told.size > 10)
+            // Off by mistake, and back: nothing happened.
+            p.l.change { it.copy(open = emptySet()) }; p.l.change { it.copy(open = setOf(key)) }; assertEquals(was, p.l.mine); p.l.change { it.copy(open = emptySet()) }; p.l.change { was }; assertEquals(was, p.l.mine)
+            p.l.change { it.copy(open = emptySet()) }; if (older) p.l.mine = p.l.mine.copy(habits = was.habits)
+            p.live(10) { d -> listOf(of("water.ml", d, 8, 250.0)) }; p.l.change { it.copy(open = setOf(key)) }
+            p.live(0) { d -> listOf(of("water.ml", d, 8, 250.0)) }
+            val z = zeros(p); assertTrue(z.none { it > today.minusDays(60) && it < today.minusDays(10) }, "off: nobody knows, $older $z"); assertTrue(z.count { it >= today.minusDays(10) } > 5); assertTrue(z.containsAll(told - today.minusDays(60) - today.minusDays(61)))
+        }
+    }
+
+    @Test fun aPauseIsStillAPauseAfterAnOlderBackup() {
+        val h = Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "2026-10-01"); val then = Mine(habits = listOf(h))
+        val now = Mine(habits = listOf(h.copy(since = "2026-12-01", earlier = listOf("2026-10-01/2026-10-20"))))
+        assertEquals(listOf("2026-10-01/2026-10-20"), now.with(then).habits.single().earlier)
+        assertEquals(listOf("2026-10-01/2026-12-01"), Mine(habits = listOf(h.copy(since = "2026-12-01"))).with(then).habits.single().earlier)
+    }
+
     @Test fun aJoinedSensitiveSignalDoesNotTravelInTheOthersNormal() {
         val b = Phone(40); b.l.change { it.copy(open = setOf("mood"), merged = mapOf("mood" to "energy.felt")) }; b.live(0, ::both)
         val a = Phone(0); a.l.change { it.adding(Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "2026-12-23")) }; assertTrue(a.l.mine.off("mood"))
@@ -63,6 +104,11 @@ class HiddenTest {
     @Test fun aClockThatWasAheadHidesNothingLess() {
         val p = Phone(30); p.l.add((0..80).flatMap { listOf(of("water.ml", it, 8, 250.0), of("water.ml", it, 10, 7777.0, hc)) }); p.l.settleChanged(); p.day = 2; p.l.analyse()
         p.day = 4; p.l.withdraw(listOf(hc)); assertEquals(listOf(250.0), p.open().map { it.signal("water.ml")?.center })
+    }
+
+    @Test fun aClockThatWasAheadHidesNothingLessOnANewPhone() {
+        val p = Phone(30); p.l.add((0..80).flatMap { listOf(of("water.ml", it, 8, 250.0), of("water.ml", it, 10, 7777.0, hc)) }); p.l.settleChanged(); p.day = 2; p.l.analyse()
+        p.day = 4; p.l.withdraw(listOf(hc)); val q = Phone(3); q.l.restore(BytesIn(zip(p.l, true))); assertTrue(q.open().none { it.signal("water.ml")!!.center > 250 })
     }
 
     @Test fun aDamagedFileDoesNoHarm() {

@@ -218,15 +218,38 @@ class Ledger(
         apart(); val was = mine; val now = by(was)
         val shut = Signals.SENSITIVE.filter { now.off(it) && !was.off(it) }; if (shut.isNotEmpty()) store.daysOf(shut).keys.takeIf { it.isNotEmpty() }?.let { k -> hid += k.associateWith { hidNow() } }
         val open = Signals.SENSITIVE.filterTo(HashSet()) { !now.off(it) }; if (hid.keys.any { it in open }) hid -= open
-        mine = now; return was
+        mine = rested(was, now); return was
+    }
+
+    /**
+     * The days a sensitive signal is off are days nobody was asked about it: no zeros. A habit's stretch ends when its signal goes off, and
+     * a new one starts the day it goes on. Off and on again the same day, or an undo, and nothing happened.
+     */
+    private fun rested(was: Mine, now: Mine): Mine {
+        val t = today().toString()
+        return if (Signals.SENSITIVE.all { was.off(it) == now.off(it) }) now else now.copy(habits = now.habits.map { h ->
+            val before = was.habits.firstOrNull { it.id == h.id }
+            when {
+                !h.active || h.key !in Signals.SENSITIVE || was.off(h.key) == now.off(h.key) -> h
+                now.off(h.key) -> if (h.since >= t || h.earlier.any { it.startsWith(h.since + "/") }) h else h.copy(earlier = h.earlier + "${h.since}/$t")
+                before == null || !before.active || before.since != h.since || h.since >= t -> h
+                else -> {
+                    val until = before.earlier.filter { it.startsWith(h.since + "/") }.maxOfOrNull { it.substringAfter('/') }
+                    // Switched off by an earlier build, which did not write down when: known up to the last thing that was written.
+                        ?: store.plainDays().filter { it.key == h.key }.maxOfOrNull { it.day }?.let { dayOf(it).toString() }.orEmpty()
+                    val all = (before.earlier + h.earlier).distinct()
+                    if (until == t) h.copy(earlier = all - "${h.since}/$t") else h.copy(since = t, earlier = if (until > h.since) (all + "${h.since}/$until").distinct() else all)
+                }
+            }
+        })
     }
 
     /** Once: builds before this one kept normals of a sensitive signal and another together, under the other's name. */
     private fun apart() {
         if (store.text(APART) != null) return
-        val m = mine; val shut = Signals.SENSITIVE.filter(m::off); val held = m.into(Signals.SENSITIVE); val files = store.baselines()
-        // When it was hidden is not known. That something was, is.
-        if (files.isNotEmpty() && (held.isNotEmpty() || files.any { !it.whole } || store.daysOf(shut).isNotEmpty() || store.withdrawnSources().any { it != Mine.ME })) hid += EVER to hidNow()
+        val files = store.baselines(); val held = mine.into(Signals.SENSITIVE)
+        // When something was hidden was not written down either: now, then. What was deleted has left a normal with an id of more than it holds.
+        if (files.isNotEmpty()) hid += (store.daysOf(Signals.SENSITIVE.filter(mine::off)).keys + store.withdrawnSources().filter { it != Mine.ME } + if (files.any { !it.whole }) listOf(EVER) else emptyList()).associateWith { hidNow() }
         if (held.isNotEmpty()) store.thinBaselines(held)
         store.putText(APART, "1")
     }
@@ -344,6 +367,8 @@ class Ledger(
     /** [keep] is false halfway through a first import: a normal made of two days is not one to put on record. */
     fun analyse(keep: Boolean = true): Analysis {
         val z = zone(); val today = today(); val at = clock(); apart()
+        // Closed while a source was being stopped: what was settled still holds it.
+        if (store.text(ALGO) == null) settleAll()
         if (!opened) opening = store.opening()
         val plainSources = opening?.sources ?: store.plainSources()
         val table = table(opening?.days ?: store.plainDays(), plainSources)
@@ -444,7 +469,7 @@ class Ledger(
     fun restore(file: ByteSource, stopped: Set<String> = emptySet()): RepoImport.Summary {
         var state: EbbflowState? = null; val own = store.text(MINE) != null
         val had = keys().toHashSet(); val yes = chosen; val no = unchosen ?: yes?.let { y -> had.filterTo(HashSet()) { byItself(it) && it !in y } }
-        val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>(); val normals = ArrayList<BaselineFile>(); var shy = false; apart()
+        val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>(); val normals = ArrayList<BaselineFile>(); val shy = HashSet<String>(); apart()
         val summary = store.together {
             owed()
             val latest = HashMap<String, Long>()
@@ -466,7 +491,7 @@ class Ledger(
             }
             val s = RepoImport().read(file, object : RepoImport.Keeper {
                 override fun readings(rows: List<Observation>) {
-                    shy = shy || rows.any { it.key in Signals.SENSITIVE || it.retractedBy == Reconcile.BY_PERSON && it.src != Mine.ME }
+                    rows.forEach { if (it.key in Signals.SENSITIVE) shy += it.key; if (it.retractedBy == Reconcile.BY_PERSON && it.src != Mine.ME) shy += it.src }
                     val m = if (own) mine else state?.mine
                     // Whether a sensitive signal is on may only be told later in the file.
                     if (m != null) keep(rows, m) else { val (later, now) = rows.partition { it.key in Signals.SENSITIVE }; wait += later; keep(now, Mine()) }
@@ -480,8 +505,8 @@ class Ledger(
             val made = store.baselines().mapTo(HashSet()) { it.at }
             normals.filter { it.at !in made }.forEach { f -> f.without(Signals.SENSITIVE.filter(on::off) + both).takeIf { it.signals.isNotEmpty() }?.let(store::keepBaseline) }
             // What was hidden where the file was made, and what is hidden here, was in them.
-            val then = state?.hid.orEmpty().filterKeys { '\n' !in it }.mapValues { minOf(it.value, now()) }; val shut = normals.flatMapTo(HashSet()) { f -> f.signals.map { it.key }.filter(on::off) } + latest.keys.filter { it in stopped }
-            hid = (hid.keys + then.keys).associateWith { maxOf(hid[it] ?: 0L, then[it] ?: 0L) } + shut.associateWith { hidNow() } + (if (normals.isNotEmpty() && state?.apart != true && (shy || both.isNotEmpty() || normals.any { !it.whole })) mapOf(EVER to hidNow()) else emptyMap())
+            val then = state?.hid.orEmpty().filterKeys { '\n' !in it }.mapValues { minOf(it.value, hidNow()) }; val shut = normals.flatMapTo(HashSet()) { f -> f.signals.map { it.key }.filter(on::off) } + latest.keys.filter { it in stopped }
+            hid = (hid.keys + then.keys).associateWith { maxOf(hid[it] ?: 0L, then[it] ?: 0L) } + shut.associateWith { hidNow() } + (if (normals.isNotEmpty() && state?.apart != true) (if (normals.any { !it.whole }) shy + EVER else shy).associateWith { hidNow() } else emptyMap())
             state?.let { took ->
                 val here = store.labels().keys
                 store.putLabels(took.labels.filterKeys { it !in here })
@@ -503,7 +528,7 @@ class Ledger(
             s
         }
         settleAll()
-        return summary.copy(leftOut = out, stopped = halted)
+        return summary.copy(leftOut = out, stopped = halted, off = state?.off.orEmpty())
     }
 
     private fun made(f: BaselineFile): Long = runCatching { kotlinx.datetime.Instant.parse(f.at).toEpochMilliseconds() }.getOrDefault(0L)

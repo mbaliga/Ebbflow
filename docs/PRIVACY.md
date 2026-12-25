@@ -50,7 +50,7 @@ read. What is already here is hidden: it leaves your rhythm, normal, graph and e
 switch it on again, with the days between read as well. A normal kept from before you hid something was worked out with it, so an open export leaves it out. What Ebbflow notes by itself (sound mode, Do Not Disturb,
 theme) has no days between: nothing was noted. Of phone use, Android itself keeps about ten days. A source that is no longer on this phone can be stopped too. A locked backup keeps a stopped source's readings, and what you wrote down yourself for
 something that is off; never what a source said about it. Settings > Sensitive can delete what it kept, for good. A reading that you clear yourself, or that
-is deleted in Health Connect, counts nowhere any more. For readings older than a month Ebbflow can only see a deletion
+is deleted in Health Connect, counts nowhere any more, except in an average that was put on record before. For readings older than a month Ebbflow can only see a deletion
 if you allowed it to read that far back, and it looks once a week. If Health Connect
 clears out everything before a date, your past stays here, and so does what came out of a backup. What no longer counts stays in the phone's database, and in a
 locked backup, marked as taken back. Settings > Delete everything wipes the phone's copy at once. So does
