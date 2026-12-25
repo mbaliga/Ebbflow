@@ -97,7 +97,11 @@ class ChangeDetector(
             // It lasts for as long as things stay nearer to the new than to the old, also after four weeks have made the new usual.
             // An odd week, ill or away, doesn't end what has lasted a month; what lasted a week is over after five days.
             val look = if (byFrequency) FREQUENCY_DAYS else recentDays; var until = run.last().day; var off = 0
-            for (d in days.tailMap(until.plusDays(1)).keys) { val then = level(d.minusDays(look - 1L), d) ?: continue; if (abs(then - now) <= abs(then - first.before)) { until = d; off = 0 } else if (++off > ((until.toEpochDay() - from.toEpochDay() + 1) / 2).toInt().coerceIn(5, LONG_DAYS)) break }
+            var seen = until
+            for (d in days.tailMap(until.plusDays(1)).keys) {
+                // Nobody knows what went on in weeks without a reading.
+                if (d > seen.plusDays(LONG_DAYS + 0L)) break; seen = d
+                val then = level(d.minusDays(look - 1L), d) ?: continue; if (abs(then - now) <= abs(then - first.before)) { until = d; off = 0 } else if (++off > ((until.toEpochDay() - from.toEpochDay() + 1) / 2).toInt().coerceIn(5, LONG_DAYS)) break }
             until = lastOf(days, from, until, first.before, now, byFrequency, if (Say.isVital(key)) 2.0 else 3.0)
             val after = level(from, until) ?: now
             if (!byFrequency && abs(after - first.before) < first.spread / 2) { run = mutableListOf(); return }

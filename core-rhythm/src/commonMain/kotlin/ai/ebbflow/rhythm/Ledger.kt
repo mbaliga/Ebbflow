@@ -312,7 +312,8 @@ class Ledger(
     /** Since when workouts are not asked for any more. A day without one is then not a day without a workout. */
     fun blind(key: String, on: Boolean) { val was = store.text(BLIND + key); if (on && was == null) store.putText(BLIND + key, "${today().toEpochDay()}") else if (!on && was != null) store.putText(BLIND + key, null) }
 
-    fun analyse(): Analysis {
+    /** [keep] is false halfway through a first import: a normal made of two days is not one to put on record. */
+    fun analyse(keep: Boolean = true): Analysis {
         val z = zone(); val today = today(); val at = clock()
         if (!opened) opening = store.opening()
         val plainSources = opening?.sources ?: store.plainSources()
@@ -324,7 +325,7 @@ class Ledger(
         val recent = joined(hours(selected + mine.merged.filterValues { it in selected }.keys, today.minusWeeks(Perspective.WEEKS), today))
         val snapshot = if (selected.isEmpty()) null else engine.analyse(table, recent, selected, today, z, at, previous)
         var baselines = history
-        if (snapshot != null && snapshot.baseline.signals.isNotEmpty() && engine.needsNewBaseline(previous, snapshot.baseline.signals.map { it.key }, today)) {
+        if (keep && snapshot != null && snapshot.baseline.signals.isNotEmpty() && engine.needsNewBaseline(previous, snapshot.baseline.signals.map { it.key }, today)) {
             // A phone that is full must still open: the normal is worked out again next time.
             runCatching { store.keepBaseline(snapshot.baseline) }
             baselines = listOf(snapshot.baseline) + history.filter { it.id != snapshot.baseline.id }

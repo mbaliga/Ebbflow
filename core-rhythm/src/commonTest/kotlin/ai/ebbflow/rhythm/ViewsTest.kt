@@ -113,4 +113,13 @@ class ViewsTest {
         val shown = a.views.main(); assertTrue("phone.screen.minutes" in shown && "screen.minutes" !in shown, "one line for one thing: $shown")
         assertEquals("next to Wednesdays", "next to " + Say.inline("Wednesdays")); assertEquals("weekdays", Say.inline("Weekdays"))
     }
+
+    @Test fun aNewWatchIsNotUsualYet() {
+        // Months with one watch, three days with another, and never both: today's short night can't be held against anything.
+        val today = monday.plusDays(1); val now = today.atMs(20, 0, zone)
+        fun night(d: Int, watch: String, min: Double) = today.minusDays(d).let { day -> Observation.of("sleep.minutes", day.atMs(0, 0, zone), min, "min", Resolution.SESSION, "import:x", zone.id, untilMs = day.atMs(0, 0, zone) + (min * 60_000).toLong(), device = watch, app = "a", deviceKind = DeviceKind.WATCH) }
+        val l = Ledger(MemoryStore(), "t", { zone }, { kotlinx.datetime.Instant.fromEpochMilliseconds(now) })
+        l.add((4..90).map { night(it, "Old", 440.0 + it % 5 * 6) } + (0..3).map { night(it, "New", if (it == 0) 230.0 else 441.0) }); l.settleAll()
+        val t = l.analyse().views.today(); assertTrue("sual" !in t.headline, t.headline)
+    }
 }
