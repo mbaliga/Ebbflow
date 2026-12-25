@@ -188,7 +188,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
             val from = id.substringAfter(':'); val label = if (id.endsWith("healthkit")) "Apple Health" else FeedSource.PRODUCERS.firstOrNull { from in it.packages }?.name ?: from.substringAfterLast(':').substringAfterLast('.')
             add(SourceRow(id, label, if (id in s.off) SourceRow.State.STOPPED else SourceRow.State.MISSING, n(id), if (id.startsWith("src:")) "From your backup" else if (id in s.off) "Not on this phone" else null))
         }
-        s.feeds.filter { f -> f.installedPackage != null || f.producer.packages.none { SourceIds.feed(it) in gone } }.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L, null.or(id.orEmpty()))) }
+        s.feeds.filter { f -> f.installedPackage != null || f.producer.packages.none { SourceIds.feed(it) in gone } }.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null || (f.old && id !in s.off)) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L, if (f.old) SourceRow.UPDATE else null.or(id.orEmpty()))) }
     }
 
     private fun extras(s: RhythmState.Sources): List<SourceRow> = if (!s.healthOn) emptyList() else buildList {

@@ -205,7 +205,9 @@ class Views(private val a: Analysis) {
         if (part != null && sum && shown != null && off(at, days) < 0) a.short[key]?.let { s -> val then = beside(s); val by = s[day] ?: 0.0; if (off(by, then) > off(at, days)) { days = then; at = by } }
         if (key == Signals.HEART_RATE.key && shown != null) a.sameHours(key, day, before.filter { it in whole })?.let { (own, theirs) -> at = own; days = theirs.map { (d, v) -> d to moved(d, v) } }
         val strip = Strip.of(days, at, Signals.kindOf(key).rollup == DailyRollup.SUM)
-        val place = if (at == null) Place.UNKNOWN else place(at, days.map { it.second })
+        // A few steps before eight are more than none, and still nothing to speak of next to a whole day.
+        val small = if (part != null && sum && days.isNotEmpty()) 0.05 * Stats.median(days.map { whole.getValue(it.first) }) else 0.0
+        val place = if (at == null || a.otherDevice(key, day, days.map { it.first })) Place.UNKNOWN else if (small > 0 && abs(at!! - Stats.median(days.map { it.second })) < small) Place.USUAL else place(at!!, days.map { it.second })
         val tag = Say.tag(place, days.size, timing(key), Say.isVital(key))
         val off = off(at, days)
         val aloud = listOfNotNull(label, shown?.let { Say.aloud(key, it, unit) } ?: "no reading", tag?.let(Say::inline) ?: "usual".takeIf { place == Place.USUAL },
@@ -268,7 +270,7 @@ class Views(private val a: Analysis) {
         val reason = a.mine.marks.filter { m -> m.first <= until && (m.last ?: now) >= from.minusDays(2) }.maxByOrNull { it.first }
         fun v(x: Double) = Say.value(e.key, x, e.unit)
         return ChangeMark(e.key, a.labelOf(e.key), from.toEpochDay(), until.toEpochDay(), e.direction == Direction.UP, e.before, e.after,
-            if (e.unit == ChangeDetector.DAYS_A_WEEK) "${Say.oneDecimal(e.before)} > ${v(e.after)}" else "${v(e.before)} > ${v(e.after)}",
+            if (e.unit == ChangeDetector.DAYS_A_WEEK) "${Say.oneDecimal(e.before)} > ${v(e.after)}" else if (v(e.before) == v(e.after) && e.unit != "min" && e.unit != Say.CLOCK) "${Say.oneDecimal(e.before)} > ${Say.oneDecimal(e.after)} ${e.unit}" else "${v(e.before)} > ${v(e.after)}",
             if (until >= now.minusDays(1)) "Since ${DayNames.date(from, now)}" else Say.days(from, until, now), reason?.let { a.mine.kind(it.kind).label })
     }
 

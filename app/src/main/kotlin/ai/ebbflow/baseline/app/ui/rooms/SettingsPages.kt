@@ -64,7 +64,7 @@ fun SourceLine(r: SourceRow, act: Acts, tap: (() -> Unit)? = null) {
     val (word, go) = when (r.state) { SourceRow.State.ON -> null to null; SourceRow.State.OFF -> "Allow" to { act.allow(r.id) }; SourceRow.State.STOPPED -> "Read again" to { act.allow(r.id) }; SourceRow.State.MISSING -> null to null }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Line(r.label, tap, Modifier.weight(1f), go = false, hint = r.hint ?: if (r.count > 0) Say.count(r.count.toInt(), "reading") else null)
-        if (word != null && go != null) Word(word, go, about = r.label) else if (r.state == SourceRow.State.MISSING) Mid("Not on this phone", modifier = Modifier.padding(end = 10.dp))
+        if (word != null && go != null) Word(word, go, about = r.label) else if (r.state == SourceRow.State.MISSING && r.hint != SourceRow.UPDATE) Mid("Not on this phone", modifier = Modifier.padding(end = 10.dp))
     }
 }
 
@@ -108,8 +108,8 @@ private fun Order(name: String, hint: String?, up: Boolean, down: Boolean, move:
 fun RulePage(s: Scene, act: Acts, key: String) {
     val a = s.a ?: return; val group = Resolver.groupKey(key); val old = a.rules.measure(key)
     val devices = remember(a) { a.resolved[key].orEmpty().values.flatMap { r -> r.parts.map { it.device } + r.others.map { it.device } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.let { l -> l + old.leftOut.filter { it !in l } } }
-    var first by remember { mutableStateOf(old.first.filter { it in devices } + devices.filter { it !in old.first }.sortedBy { a.rules.order.indexOf(s.kindOf(it)) }) }
-    var out by remember { mutableStateOf(old.leftOut) }; var overlap by remember { mutableStateOf(old.overlap) }; var touched by remember { mutableStateOf(false) }
+    var first by rememberSaveable { mutableStateOf(old.first.filter { it in devices } + devices.filter { it !in old.first }.sortedBy { a.rules.order.indexOf(s.kindOf(it)) }) }
+    var out by rememberSaveable { mutableStateOf(old.leftOut) }; var overlap by rememberSaveable { mutableStateOf(old.overlap) }; var touched by rememberSaveable { mutableStateOf(false) }
     val rule = a.rules.copy(measures = a.rules.measures + (group to old.copy(first = first, overlap = overlap, leftOut = out)))
     var seen by remember { mutableStateOf<List<RulesPreview>?>(null) }
     LaunchedEffect(rule, touched) { seen = if (touched) act.preview(rule) else null }
@@ -133,7 +133,7 @@ fun RulePage(s: Scene, act: Acts, key: String) {
 fun SignalsPage(s: Scene, act: Acts) {
     val a = s.a ?: return; var apps by rememberSaveable { mutableStateOf(false) }
     Page("Measures", act::back, tip = "What your normal is made of. The rest is still recorded.") {
-        Row(Modifier.flush()) { Word("Save my normal", { act.saveNormal() }, strong = false) }
+        Row(Modifier.flush()) { Word("Save my normal", { act.saveNormal() }, strong = false, enabled = a.snapshot != null) }
         val (app, rest) = a.available.partition { it.startsWith(Signals.APP_MINUTES_PREFIX) }
         rest.sortedBy { a.labelOf(it) }.forEach { k -> val hidden = k in a.mine.hidden; Switch(k in a.selected && !hidden, a.labelOf(k), { on -> if (on && hidden) act.change(null) { it.copy(hidden = it.hidden - k) }; act.select(k, on) }, hint = a.snapshot?.baseline?.signal(k)?.takeIf { !it.comesAndGoes }?.let { Say.value(k, it.center, it.unit) }) }
         if (app.isNotEmpty()) { Line("Apps", { apps = !apps }, value = "${app.size}", go = false); if (apps) app.sortedByDescending { a.days.days(it).values.sum() }.take(40).forEach { k -> Switch(k in a.selected, a.labelOf(k), { act.select(k, it) }) } }
@@ -165,7 +165,7 @@ fun SharingPage(s: Scene, act: Acts) {
 
 @Composable
 fun BackupPage(s: Scene, act: Acts) {
-    val b = s.backup; var pass by remember { mutableStateOf("") }; var again by remember { mutableStateOf("") }; var setting by remember { mutableStateOf(false) }
+    val b = s.backup; var pass by remember { mutableStateOf("") }; var again by remember { mutableStateOf("") }; var setting by rememberSaveable { mutableStateOf(false) }
     Page("Backup", act::back) {
         Spacer(Modifier.height(10.dp))
         if (b.on) {

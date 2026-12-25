@@ -358,10 +358,11 @@ class RhythmRepository private constructor(private val context: Context) {
         if (!recent.read) return null
         // Hours that were counted another way before are put right as far back as Android still knows.
         if (again) l.addNewest(recent.observations, recent.labels) else l.add(recent.observations, recent.labels)
-        val first = localDay(since, zone)
+        // A phone that is new since the backup knows nothing of the days before it: they are not days of no phone.
+        val first = localDay(since, zone).let { d -> if (last != 0L && !again) d else recent.observations.minOfOrNull { Series.localDate(it) }?.let { maxOf(d, it) } ?: today }
         l.cover(UsageSource.SRC, first, today.minusDays(1))
         // An evening is over at four the next morning. A look at the phone before that must not cost the night: it is taken up again.
-        val evening = prefs.getLong(K_EVENING, 0L).takeIf { it > 0 }?.let { dayOf(it).plusDays(1) }?.coerceAtLeast(localDay(kept, zone)) ?: first
+        val evening = prefs.getLong(K_EVENING, 0L).takeIf { it > 0 }?.let { dayOf(it).plusDays(1) }?.coerceAtLeast(localDay(kept, zone))?.let { if (last == 0L) maxOf(it, first) else it } ?: first
         var told: LocalDate? = null; var day = minOf(first.minusDays(1), evening)
         while (day <= today) {
             // The night's rest from the phone, once the morning is over; the evening, once the night is.

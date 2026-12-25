@@ -214,7 +214,7 @@ object SourceShifts {
     private const val MIN_SHARED_MIN = 60.0
 
     /** Signals where a device's own bias is big enough to pass for a change. */
-    fun watched(key: String): Boolean = key in setOf("steps", "distance", "energy.active", "hr", "hr.resting", "hrv.rmssd",
+    fun watched(key: String): Boolean = key in setOf("steps", "distance", "energy.active", "hr", "hr.resting", "hrv.rmssd", "hrv.sdnn", "spo2", "breath.rate", "skin.temp",
         "sleep.minutes", "sleep.deep.minutes", "sleep.rem.minutes", "sleep.awake.minutes")
 
     fun find(key: String, days: List<Resolved>): List<SourceShift> {
@@ -244,7 +244,11 @@ object SourceShifts {
                 else -> 0 to null
             }
             if (o == null || o.sharedMin < MIN_SHARED_MIN) return@mapNotNull null
-            if (ratio) { if (o.ours <= 0 || o.theirs <= 0) null else sign * kotlin.math.ln(o.theirs / o.ours) } else sign * (o.theirs - o.ours)
+            if (ratio) {
+                // Whole days, not the shared minutes: what a phone misses is what it lay on the desk for.
+                val theirs = o.whole ?: o.theirs; val ours = if (o.whole != null) d.value else o.ours
+                if (ours <= 0 || theirs <= 0) null else sign * kotlin.math.ln(theirs / ours)
+            } else sign * (o.theirs - o.ours)
         }
         if (each.size < MIN_COMPARED) return each.size to null
         val mid = Stats.median(each)

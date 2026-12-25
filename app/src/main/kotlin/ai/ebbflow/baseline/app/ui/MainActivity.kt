@@ -67,7 +67,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        follow(intent)
+        // Back from Recents is no new tap on the reminder that once opened it.
+        if (savedInstanceState == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) follow(intent)
         setContent {
             val recorder: StreamViewModel = viewModel()
             val s by vm.scene.collectAsStateWithLifecycle(); val room by vm.room.collectAsStateWithLifecycle(); val pages by vm.pages.collectAsStateWithLifecycle(); val evening by vm.evening.collectAsStateWithLifecycle(); val told by vm.told.collectAsStateWithLifecycle()
@@ -89,7 +90,7 @@ class MainActivity : ComponentActivity() {
             fun refused(what: String) { if (SystemClock.elapsedRealtime() - askedAt < 700) runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) } else vm.say(what) }
             val feed = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (!yes) refused("Not allowed, so not read"); vm.sync() }
             val notes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (!yes) vm.say("Reminders are off in Android") }
-            val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> if (g.values.all { it }) recorder.start() else refused("Recording needs Bluetooth") }
+            val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> if (BluetoothPermissions.allGranted(this)) recorder.start() else refused("Recording needs Bluetooth") }
             val usage = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.sync() }
             val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(vm::export) }
             val normal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::saveNormal) }

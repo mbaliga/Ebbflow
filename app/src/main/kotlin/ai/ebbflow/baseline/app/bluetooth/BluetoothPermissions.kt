@@ -29,7 +29,8 @@ object BluetoothPermissions {
         }
     }.toTypedArray()
 
-    fun allGranted(context: Context): Boolean = required().all { perm ->
+    /** Whether recording can start. Notifications are asked for and not needed. */
+    fun allGranted(context: Context): Boolean = required().filter { it != Manifest.permission.POST_NOTIFICATIONS }.all { perm ->
         ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
     }
 
