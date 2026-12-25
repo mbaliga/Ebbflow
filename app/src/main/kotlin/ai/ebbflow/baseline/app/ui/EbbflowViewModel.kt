@@ -13,6 +13,7 @@ import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.Mine
 import ai.ebbflow.rhythm.NotARecord
 import ai.ebbflow.rhythm.Say
+import ai.ebbflow.rhythm.Signals
 import ai.ebbflow.rhythm.SourceRules
 import ai.ebbflow.rhythm.localTime
 import android.app.Application
@@ -52,7 +53,8 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
 
     val scene: StateFlow<Scene> = combine(repo.state, busy, incoming, turn) { s, b, i, _ -> scene(s, b, i) }.stateIn(viewModelScope, SharingStarted.Eagerly, scene(repo.state.value, false, null))
 
-    init { run { repo.redraw(); repo.sync() } }
+    private var opened = false
+    init { run { repo.redraw(); repo.sync(); opened = true } }
 
     private fun run(what: suspend CoroutineScope.() -> Unit) { viewModelScope.launch(block = what) }
     fun say(text: String?, undo: (suspend () -> Unit)? = null) { told.value = text?.let { Told(it, undo) } }
@@ -64,12 +66,17 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
 
     fun start() = run { repo.start() }
     fun refresh() = run { repo.refreshSources(); turn.value++ }
+    /** Every time the app is looked at, and now and then while it stays open. */
+    fun catchUp() = run { if (opened) repo.catchUp(); turn.value++ }
     fun sync() = run { repo.sync(); turn.value++ }
     fun samples(on: Boolean) = run { if (on) repo.enterSample() else { repo.leaveSample(); repo.sync() }; home() }
 
     fun change(say: String?, by: (Mine) -> Mine) = run { val was = repo.change(by); if (say != null) say(say) { repo.change { was } } }
-    fun log(h: Habit, day: LocalDate, value: Double?) = run { val o = repo.log(h, day, value); if (h.how == HabitHow.AMOUNT) say(Say.size(h.key, o.value)) { repo.takeBack(o) } }
-    fun unlog(h: Habit, day: LocalDate) = run { val gone = repo.unlog(h, day); if (h.how != HabitHow.DONE) say("Cleared") { repo.putBack(gone) } }
+    fun log(h: Habit, day: LocalDate, value: Double?) = run { val o = repo.log(h, now(day), value); if (h.how == HabitHow.AMOUNT) say(Say.size(h.key, o.value)) { repo.takeBack(o) } }
+    fun unlog(h: Habit, day: LocalDate) = run { val gone = repo.unlog(h, now(day)); if (h.how != HabitHow.DONE) say("Cleared") { repo.putBack(gone) } }
+    /** What the screen calls today is today, also when midnight passed while it was open. */
+    private fun now(day: LocalDate): LocalDate = if (day == repo.state.value.a?.today) repo.today() else day
+    fun drop(key: String) = run { repo.dropKept(key); say("Deleted") }
     fun rules(r: SourceRules) = run { val was = repo.state.value.a?.rules ?: SourceRules(); repo.setRules(r); say("Settled again") { repo.setRules(was) } }
     fun select(key: String, on: Boolean) = run { repo.select(key, on) }
     fun stop(id: String) = run { repo.withdraw(id); turn.value++; say("Stopped") }
@@ -112,7 +119,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
 
     fun restoreGo() = run {
         val (uri, pass) = picked ?: return@run; incoming.value = Incoming.Working
-        runCatching { repo.restore({ open(uri) }, pass) }.onSuccess { restoreCancel(); home(); say("Restored"); repo.sync() }.onFailure(::trouble)
+        runCatching { repo.restore({ open(uri) }, pass) }.onSuccess { r -> restoreCancel(); home(); say(if (r.leftOut.isEmpty()) "Restored" else "Restored without ${r.leftOut.keys.joinToString(", ") { Signals.kindOf(it).label.lowercase() }}, off here"); repo.sync() }.onFailure(::trouble)
     }
 
     private fun trouble(e: Throwable) {
@@ -135,7 +142,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         fun state(id: String, allowed: Boolean) = if (id in s.off) SourceRow.State.STOPPED else if (allowed) SourceRow.State.ON else SourceRow.State.OFF
         fun n(id: String) = s.counts[id] ?: 0L
         add(SourceRow(SourceIds.HEALTH, "Health Connect", if (s.healthConnect == HealthConnectSource.Status.UNAVAILABLE) SourceRow.State.MISSING else state(SourceIds.HEALTH, s.health.any { it in HealthConnectSource.PERMISSIONS || it in HealthConnectSource.MORE }), n(SourceIds.HEALTH),
-            when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; s.healthOn || n(SourceIds.HEALTH) > 0 -> null; else -> "Sleep, steps, heart, workouts" }))
+            when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; n(SourceIds.HEALTH) > 0 -> null; s.healthOn -> "Nothing in it yet. Switch on Health Connect in your watch's app."; else -> "Sleep, steps, heart, workouts" }))
         add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { n(SourceIds.USAGE) == 0L }))
         add(SourceRow(SourceIds.PHONE, "Phone state", state(SourceIds.PHONE, repo.watchesPhone()), n(SourceIds.PHONE), "Sound, Do Not Disturb, theme".takeIf { n(SourceIds.PHONE) == 0L }))
         s.feeds.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L)) }
@@ -143,10 +150,12 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun extras(s: RhythmState.Sources): List<SourceRow> = if (!s.healthOn) emptyList() else buildList {
         fun add(id: String, label: String, on: Boolean, hint: String? = null) { if (!on) add(SourceRow(id, label, SourceRow.State.OFF, hint = hint)) }
+        val rest = HealthConnectSource.NAMES.filter { it.first !in s.health }
+        add(REST, rest.take(3).joinToString(", ") { it.second } + if (rest.size > 3) " and ${rest.size - 3} more" else "", rest.isEmpty(), "Not allowed yet")
         add(MORE, "Water, breathing, oxygen", s.health.any { it in HealthConnectSource.MORE }, "And floors, skin, caffeine, calm")
         if (HealthConnectSource.HISTORY in s.extras) add(HISTORY, "Older than a month", HealthConnectSource.HISTORY in s.health, "Up to two years")
         if (HealthConnectSource.IN_BACKGROUND in s.extras) add(CLOSED, "While Ebbflow is closed", HealthConnectSource.IN_BACKGROUND in s.health)
     }
 
-    companion object { const val MORE = "hc:more"; const val HISTORY = "hc:history"; const val CLOSED = "hc:closed" }
+    companion object { const val REST = "hc:rest"; const val MORE = "hc:more"; const val HISTORY = "hc:history"; const val CLOSED = "hc:closed" }
 }

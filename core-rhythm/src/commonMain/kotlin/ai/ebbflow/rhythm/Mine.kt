@@ -32,6 +32,37 @@ data class Mine(
     val readers: Set<String> = emptySet(),
     val checkin: Checkin = Checkin(),
 ) {
+    /** A sensitive signal that is not switched on: not read, not shown, not counted, and in no export. */
+    fun off(key: String): Boolean = key in Signals.SENSITIVE && key !in open
+
+    /** What may stand in a file others can read: nothing about signals that are off. */
+    fun forOthers(): Mine = copy(
+        habits = habits.filterNot { off(it.key) }, tests = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }, words = words.filterNot { off(it.a) || off(it.b) || it.reason?.let(::off) == true },
+        names = names.filterKeys { !off(it) }, merged = merged.filterNot { off(it.key) || off(it.value) }, hidden = hidden.filterNotTo(HashSet()) { off(it) },
+    )
+
+    /**
+     * This phone's choices with those of a backup beside them. Both sets are kept; where they speak about the same
+     * thing, this phone wins. A backup never switches a sensitive signal on and never lets another app read.
+     */
+    fun with(old: Mine): Mine {
+        val ids = habits.map { it.id }.toSet(); val keys = habits.filter { it.active }.map { it.key }.toSet()
+        return copy(
+            marks = marks + old.marks.filter { o -> marks.none { it.id == o.id || (it.kind == o.kind && it.from == o.from) } },
+            kinds = kinds + old.kinds.filter { o -> kinds.none { it.id == o.id } },
+            // The same thing kept twice would count twice: the habit made here stays.
+            habits = habits + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) },
+            notHabits = notHabits + old.notHabits,
+            tests = tests + old.tests.filter { o -> tests.none { it.id == o.id } },
+            words = words + old.words.filter { o -> words.none { it.about(o.a, o.b) } },
+            names = old.names + names,
+            merged = merged + old.merged.filter { (gone, stays) -> gone !in merged && gone !in merged.values && stays !in merged },
+            hidden = hidden + old.hidden,
+            latitude = latitude ?: old.latitude,
+            checkin = if (checkin == Checkin()) old.checkin else checkin,
+        )
+    }
+
     /** The kinds of day in force on [day], the person's order. */
     fun kindsOn(day: LocalDate): List<DayKind> = marks.filter { it.covers(day) }.map { kind(it.kind) }.distinct()
     fun kind(id: String): DayKind = (kinds + DayKind.BUILT_IN).firstOrNull { it.id == id } ?: DayKind(id, id, apart = false)

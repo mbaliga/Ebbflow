@@ -22,6 +22,8 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
 import java.security.KeyStore
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
@@ -63,24 +65,31 @@ class Backup(private val context: Context) {
     /** Writes one backup now. True when it is in the folder and was opened again to make sure. */
     suspend fun run(): Boolean = withContext(Dispatchers.IO) {
         val folder = prefs.getString(K_FOLDER, null)?.let(Uri::parse) ?: return@withContext false
-        val local = File(context.cacheDir, "backup.age")
+        val local = File(context.cacheDir, "backup.age"); var problem = "Not written. Is this phone full?"
         runCatching {
             val pass = String(unwrap(prefs.getString(K_PASS, null) ?: error("no passphrase"))).toCharArray()
-            Age.encrypt(local.outputStream().buffered(), pass).use { RhythmRepository.get(context).writeRecord(it) }
+            Age.encrypt(local.outputStream().buffered(), pass).use { RhythmRepository.get(context).writeRecord(it, locked = true) }
             // A backup that was never opened is a hope. Open it the way a restore would before it counts.
             Age.decrypt(local.inputStream().buffered(), pass).use { Ledger.check(it.asByteSource()) }
-            pass.fill(' ')
+            pass.fill(' '); problem = "Not written. Is the folder still there?"
             val tree = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
             val file = DocumentsContract.createDocument(context.contentResolver, tree, "application/octet-stream", "$PREFIX${LocalDate.now()}-${System.currentTimeMillis() / 1000 % 100_000}$SUFFIX")
                 ?: error("the folder did not take the file")
             (context.contentResolver.openOutputStream(file) ?: error("the folder did not open the file")).use { out -> local.inputStream().use { it.copyTo(out) } }
+            // What counts is the copy in the folder. A copy that differs is no backup, and older ones must not make room for it.
+            problem = "The copy in the folder can't be read back"
+            if (!context.contentResolver.openInputStream(file).let { it ?: error("the folder did not give the file back") }.use(::sum).contentEquals(local.inputStream().use(::sum))) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, file) }; error("the copy differs")
+            }
             tidy(folder)
         }.onSuccess { prefs.edit().putLong(K_LAST, System.currentTimeMillis()).remove(K_PROBLEM).apply() }
             .onFailure {
                 Log.w(TAG, "Backup not written: ${it.javaClass.simpleName}: ${it.message}")
-                prefs.edit().putString(K_PROBLEM, "Not written. Is the folder still there?").apply()
+                prefs.edit().putString(K_PROBLEM, problem).apply()
             }.also { local.delete() }.isSuccess
     }
+
+    private fun sum(s: InputStream): ByteArray { val d = MessageDigest.getInstance("SHA-256"); val b = ByteArray(1 shl 16); while (true) { val n = s.read(b); if (n < 0) return d.digest(); d.update(b, 0, n) } }
 
     /** Removes Ebbflow's own older backups from the folder. Nothing else in it is touched. */
     private fun tidy(folder: Uri) {

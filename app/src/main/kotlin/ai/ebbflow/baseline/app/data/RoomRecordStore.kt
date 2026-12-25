@@ -23,6 +23,12 @@ class RoomRecordStore(private val db: AppDatabase) : RecordStore {
     override fun withdraw(ids: List<String>, atMs: Long, by: String) = each(ids) { dao.retract(it, atMs, by) }
     override fun withdrawSource(src: String, atMs: Long): Int = dao.retractSource(src, atMs)
 
+    override fun resumeSource(src: String): Int = dao.resumeSource(src)
+    override fun drop(keys: Collection<String>): Int {
+        dao.baselines().forEach { row -> runCatching { BaselineFile.parse(row.json) }.getOrNull()?.let { f -> val less = f.without(keys); if (less !== f) dao.putBaseline(row.copy(json = less.toJson())) } }
+        return keys.chunked(SOME).sumOf(dao::drop)
+    }
+
     override fun between(from: Long, until: Long) = dao.between(from, until).map { it.toObservation() }
     override fun ofSource(src: String, from: Long, until: Long) = dao.ofSource(src, from, until).map { it.toObservation() }
     override fun withdrawnAmong(ids: List<String>) = ids.chunked(SOME).flatMap(dao::retractedAmong)

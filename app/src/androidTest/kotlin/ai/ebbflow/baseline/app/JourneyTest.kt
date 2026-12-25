@@ -267,7 +267,7 @@ class JourneyTest {
         run {
             val pass = "four plain test words".toCharArray(); val locked = File(ctx.cacheDir, "backup-test.age")
             runBlocking {
-                Age.encrypt(FileOutputStream(locked), pass).use { repo.writeRecord(it) }
+                Age.encrypt(FileOutputStream(locked), pass).use { repo.writeRecord(it, locked = true) }
                 val started = System.currentTimeMillis(); val holds = repo.check({ locked.inputStream() }, pass)
                 val wrong = runCatching { repo.check({ locked.inputStream() }, "not the words".toCharArray()) }.exceptionOrNull()
                 assertTrue("a wrong passphrase is told apart", wrong is ai.ebbflow.rhythm.Age.WrongPassphrase)
@@ -285,15 +285,40 @@ class JourneyTest {
 
         // 7. Stop one source: its readings are taken back.
         part("stop") {
-            room("Today"); icon("Settings"); tap("Sources"); tap("Health Connect"); shot("stop-asks"); tap("Stop"); Thread.sleep(2000)
-            assertTrue("it is off", "health" in repo.state.value.sources.off); assertEquals("its readings are gone", 0L, repo.state.value.sources.counts["health"] ?: 0L); shot("stopped"); home()
+            room("Today"); icon("Settings"); tap("Sources"); tap("Health Connect"); shot("stop-asks"); val held = repo.state.value.sources.counts["health"]; tap("Stop"); Thread.sleep(2000)
+            assertTrue("it is off", "health" in repo.state.value.sources.off); assertEquals("its readings are gone", 0L, repo.state.value.sources.counts["health"] ?: 0L); shot("stopped")
+            FileOutputStream(zip).use { o -> runBlocking { repo.writeRecord(o) } }
+            ZipFile(zip).use { z -> assertTrue("an open export has nothing of a stopped source", z.entries().toList().none { it.name.contains("healthconnect") }) }
+            tap("Read again"); Thread.sleep(1500); runBlocking { repo.sync() }
+            assertEquals("read again: everything is back", held, repo.state.value.sources.counts["health"]); shot("read-again"); home()
+        }
+
+        // 7b. Weight, off: Android would allow it, and Ebbflow does not ask. On: it is read. Off again: hidden, and can be deleted.
+        part("sensitive") {
+            shell("pm grant $pkg ${HealthConnectSource.READ_WEIGHT}"); shell("pm grant $pkg android.permission.health.WRITE_WEIGHT")
+            fun weights() = AppDatabase.get(ctx).rhythmDao().between(Long.MIN_VALUE, Long.MAX_VALUE).count { it.key == "weight.kg" }
+            runBlocking {
+                val at = LocalDate.now(zone).minusDays(2).atTime(8, 0).atZone(zone).toInstant()
+                HealthConnectClient.getOrCreate(ctx).insertRecords(listOf(androidx.health.connect.client.records.WeightRecord(time = at, zoneOffset = zone.rules.getOffset(at), weight = androidx.health.connect.client.units.Mass.kilograms(70.0), metadata = Metadata.manualEntry())))
+                repo.sync(); assertEquals("off: not read", 0, weights())
+                repo.change { it.copy(open = it.open + "weight.kg") }; repo.sync(); assertEquals("on: read", 1, weights())
+                repo.change { it.copy(open = it.open - "weight.kg") }; repo.sync(); assertEquals("off again: kept, hidden", mapOf("weight.kg" to 1), repo.state.value.a!!.kept)
+            }
+            FileOutputStream(zip).use { o -> runBlocking { repo.writeRecord(o) } }
+            ZipFile(zip).use { z -> assertTrue("off: in no open export", z.entries().toList().none { e -> z.getInputStream(e).readBytes().decodeToString().contains("weight.kg") }) }
+            room("Today"); icon("Settings"); tap("Sensitive"); shot("sensitive-kept"); checkTouch("sensitive-kept"); tap("Delete"); shot("sensitive-delete"); tap("Delete"); Thread.sleep(1500)
+            assertEquals("deleted for good", 0, weights()); home()
         }
         val realBeforeSamples = realCount()
 
         // 8. Two thin weeks, then five full months, of made-up samples.
         runBlocking { repo.enterSample(days = 14, density = 0.6) }; waitText("Made-up samples"); everyRoom("thin")
         runBlocking { repo.enterSample() }; waitText("Made-up samples"); everyRoom("full"); everyPage("full"); settings("full")
-        assertTrue("samples are never exported", runCatching { runBlocking { repo.writeRecord(java.io.ByteArrayOutputStream()) } }.isFailure)
+        run {
+            val f = File(ctx.cacheDir, "during-samples.zip"); FileOutputStream(f).use { o -> runBlocking { repo.writeRecord(o, locked = true) } }
+            ZipFile(f).use { z -> assertTrue("a backup made while samples show holds the person's own record", z.entries().toList().none { it.name.contains(SampleRecord.SRC.replace(':', '-')) }) }
+            part("sample-widget") { widget() }
+        }
         part("evening") { scenario.onActivity { inst.callActivityOnNewIntent(it, android.content.Intent(ctx, MainActivity::class.java).putExtra(MainActivity.OPEN, MainActivity.EVENING)) }; waitText("Today?"); shot("evening"); checkTouch("evening"); tap("Done") }
 
         // 9. Restart while samples are shown, larger text, and light.
