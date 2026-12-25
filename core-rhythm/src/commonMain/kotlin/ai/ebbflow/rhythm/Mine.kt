@@ -103,8 +103,8 @@ data class Mine(
     /** Without the days up to [end] on which the person was not here, longer between two of [own] than is usual, and was elsewhere, on [other]. */
     internal fun unasked(own: Set<LocalDate>, other: Set<LocalDate>, end: LocalDate): Mine {
         if (own.isEmpty() || other.all { it in own }) return this
-        val quiet = silence(own.map { it.toEpochDay() }.sorted())
-        val gaps = (own.filter { it < end }.sorted() + end).zipWithNext().filter { (a, b) -> b.toEpochDay() - a.toEpochDay() > quiet && other.any { it > a && it < b } }.map { (a, b) -> a.plusDays(1).toString() to b.toString() }
+        val days = own.filter { it < end }.sorted() + end; val nums = days.map { it.toEpochDay() }
+        val gaps = (1 until days.size).filter { i -> !there(nums, i) && other.any { it > days[i - 1] && it < days[i] } }.map { days[it - 1] to days[it] }.map { (a, b) -> a.plusDays(1).toString() to b.toString() }
         return if (gaps.isEmpty()) this else copy(habits = habits.map { if (it.how == HabitHow.AUTOMATIC) it else it.without(gaps, "$end", it.active && off(it.key)) })
     }
 
@@ -134,8 +134,10 @@ data class Mine(
         const val ME = "me"
         private const val MIN_SILENCE = 4L
         private const val MAX_SILENCE = 8L
+        /** Whether the person was there between two of [days], in order: the one at [at] and the one before it. By what was usual up to then: a habit of writing that begins later says nothing about it. */
+        internal fun there(days: List<Long>, at: Int): Boolean { val g = days[at] - days[at - 1]; return g <= 1 || g <= MAX_SILENCE && g <= silence(days.subList(maxOf(0, at - 60), at + 1)) }
         /** For someone who writes on most days, a day without a word is a day they forgot. Someone who writes on Sundays was there all week. [days] in order. */
-        internal fun silence(days: List<Long>): Long = days.zipWithNext { a, b -> (b - a).toDouble() }.takeLast(60).let { g -> if (g.isEmpty()) MIN_SILENCE else if (Stats.median(g) <= 1) 1L else (Stats.quantile(g, 0.9) + 1).toLong().coerceIn(MIN_SILENCE, MAX_SILENCE) }
+        private fun silence(days: List<Long>): Long = days.zipWithNext { a, b -> (b - a).toDouble() }.let { g -> if (g.isEmpty()) MIN_SILENCE else if (Stats.median(g) <= 1) 1L else (Stats.quantile(g, 0.9) + 1).toLong().coerceIn(MIN_SILENCE, MAX_SILENCE) }
     }
 }
 
