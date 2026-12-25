@@ -95,11 +95,12 @@ class ChangeDetector(
             fun level(a: LocalDate, b: LocalDate): Double? = days.subMap(a, b.plusDays(1)).values.toList().takeIf { it.isNotEmpty() }?.let { v -> if (byFrequency) 7.0 * v.count { it > 0 } / v.size else Stats.median(v) }
             val now = level(from, run.last().day) ?: run.last().after
             // It lasts for as long as things stay nearer to the new than to the old, also after four weeks have made the new usual.
-            // An odd week, ill or away, ends nothing: two weeks and more in a row do.
+            // An odd week, ill or away, doesn't end what has lasted a month; what lasted a week is over after five days.
             val look = if (byFrequency) FREQUENCY_DAYS else recentDays; var until = run.last().day; var off = 0
-            for (d in days.tailMap(until.plusDays(1)).keys) { val then = level(d.minusDays(look - 1L), d) ?: continue; if (abs(then - now) <= abs(then - first.before)) { until = d; off = 0 } else if (++off > LONG_DAYS) break }
+            for (d in days.tailMap(until.plusDays(1)).keys) { val then = level(d.minusDays(look - 1L), d) ?: continue; if (abs(then - now) <= abs(then - first.before)) { until = d; off = 0 } else if (++off > ((until.toEpochDay() - from.toEpochDay() + 1) / 2).toInt().coerceIn(5, LONG_DAYS)) break }
             until = lastOf(days, from, until, first.before, now, byFrequency, if (Say.isVital(key)) 2.0 else 3.0)
             val after = level(from, until) ?: now
+            if (!byFrequency && abs(after - first.before) < first.spread / 2) { run = mutableListOf(); return }
             val last = events.lastOrNull()
             // The same change, seen again before the first was over.
             if (last != null && last.direction == first.direction && from.toString() <= LocalDate.parse(last.until).plusDays(look.toLong()).toString()) {

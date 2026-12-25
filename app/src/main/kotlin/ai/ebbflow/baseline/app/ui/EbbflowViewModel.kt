@@ -82,7 +82,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     /** Every time the app is looked at, and now and then while it stays open. */
     fun catchUp() = run { if (opened) repo.catchUp(); turn.value++ }
     fun sync() = run { repo.sync(); turn.value++ }
-    fun samples(on: Boolean) = run { told.value = null; if (on) repo.enterSample() else { repo.leaveSample(); repo.sync() }; home() }
+    fun samples(on: Boolean) = run { told.value = null; if (on) repo.enterSample() else { repo.leaveSample(); home(); repo.sync(); return@run }; home() }
 
     fun leaveSamplesFor(then: () -> Unit) = run { told.value = null; repo.leaveSample(); then(); repo.sync() }
 
@@ -181,7 +181,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         // Android and the apps keep the days between; what Ebbflow notes itself has none.
         fun String?.or(id: String) = if (id in s.off) (if (id == SourceIds.USAGE) "Reads about the last week too" else "Reads the days between too") else this
         add(SourceRow(SourceIds.HEALTH, "Health Connect", if (s.healthConnect == HealthConnectSource.Status.UNAVAILABLE) SourceRow.State.MISSING else state(SourceIds.HEALTH, s.health.any { it in HealthConnectSource.PERMISSIONS || it in HealthConnectSource.MORE }), n(SourceIds.HEALTH),
-            when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; n(SourceIds.HEALTH) > 0 -> null; s.healthOn -> "Nothing in it yet. Switch on Health Connect in your watch's app."; else -> "Sleep, steps, heart, workouts" }.or(SourceIds.HEALTH)))
+            when { s.healthConnect == HealthConnectSource.Status.NEEDS_UPDATE -> "Needs an update"; n(SourceIds.HEALTH) > 0 -> null; s.healthOn && !repo.lookedThrough() -> "Reading"; s.healthOn -> "Nothing in it yet. Switch on Health Connect in your watch's app."; else -> "Sleep, steps, heart, workouts" }.or(SourceIds.HEALTH)))
         add(SourceRow(SourceIds.USAGE, "Phone use", state(SourceIds.USAGE, s.usageAllowed), n(SourceIds.USAGE), "Which app, when".takeIf { n(SourceIds.USAGE) == 0L }.or(SourceIds.USAGE)))
         add(SourceRow(SourceIds.PHONE, "Phone state", state(SourceIds.PHONE, repo.watchesPhone()), n(SourceIds.PHONE), if (SourceIds.PHONE in s.off) "Not noted while stopped" else "Sound, Do Not Disturb, theme".takeIf { n(SourceIds.PHONE) == 0L }))
         if (n(SourceIds.EEG) > 0 || SourceIds.EEG in s.off) add(SourceRow(SourceIds.EEG, "Headset minutes", state(SourceIds.EEG, true), n(SourceIds.EEG)))

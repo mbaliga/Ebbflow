@@ -147,7 +147,7 @@ fun SensitivePage(s: Scene, act: Acts) {
     val a = s.a ?: return; var dropping by remember { mutableStateOf<String?>(null) }
     Page("Sensitive", act::back) {
         Mid("Off means not read, not asked, not shown.", Type.label, Modifier.padding(vertical = 10.dp))
-        Signals.SENSITIVE.sortedBy { Signals.kindOf(it).label }.forEach { k -> Switch(k in a.mine.open, Signals.kindOf(k).label, { on -> act.change(null) { it.copy(open = if (on) it.open + k else it.open - k) }; if (on) act.allow(k) })
+        Signals.SENSITIVE.sortedBy { Signals.kindOf(it).label }.forEach { k -> Switch(k in a.mine.open, Signals.kindOf(k).label, { on -> act.change(null) { it.copy(open = if (on) it.open + k else it.open - k) }; if (on && !s.sample) act.allow(k) })
             // On, and nowhere to write it down yet.
             if (k in a.mine.open && a.mine.habits.none { it.active && it.key == k }) Habits.IDEAS.firstOrNull { it.key == k }?.let { i -> Word("Add to habits", { act.change("Added") { m -> m.adding(of(i, a.today.toString())) } }, Modifier.flush(), about = i.label) }
             // What was read or written down before stays, hidden, until it is on again or the person deletes it.

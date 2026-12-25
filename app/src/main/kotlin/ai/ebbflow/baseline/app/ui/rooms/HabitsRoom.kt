@@ -160,8 +160,8 @@ fun HabitPage(s: Scene, act: Acts, id: String?) {
 @Composable
 fun Evening(s: Scene, act: Acts, day: Long?, onDone: () -> Unit) {
     // Opened to write something down, not asked by a reminder: a second glass is as welcome as the first.
-    val asked = day
-    val a = s.a; val date = a?.let { x -> day?.let(::dayOf)?.takeIf { it < x.today && it >= x.today.plusDays(-1) } ?: x.today }
+    val asked = day; val opened = rememberSaveable { java.time.LocalDate.now().toEpochDay() }
+    val a = s.a; val date = a?.let { x -> (day ?: opened).let(::dayOf)?.takeIf { it < x.today && it >= x.today.plusDays(-1) } ?: x.today }
     val rows = if (a == null || date == null) emptyList() else s.habits?.rows.orEmpty().filter { r -> r.how != HabitHow.AUTOMATIC && (asked == null && r.how != HabitHow.DONE || a.days.days(r.key)[date].let { it == null || (it == 0.0 && r.how != HabitHow.SCALE) }) }
     Page(if (a == null || date == a.today) "Today?" else "Yesterday?", onDone, foot = { Do("Done", onDone) }) {
         if (a == null || date == null) return@Page
