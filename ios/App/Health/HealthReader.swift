@@ -28,8 +28,8 @@ struct HealthReader {
     }
 
     /// When the oldest reading of this kind is from. Nil when there is none, or Health may not tell.
-    func oldest(_ t: HealthTypes) async -> Date? {
-        (try? await HKSampleQueryDescriptor(predicates: [.sample(type: t.sampleType)], sortDescriptors: [SortDescriptor(\.startDate)], limit: 1).result(for: store))?.first?.startDate
+    func oldest(_ t: HealthTypes) async throws -> Date? {
+        try await HKSampleQueryDescriptor(predicates: [.sample(type: t.sampleType)], sortDescriptors: [SortDescriptor(\.startDate)], limit: 1).result(for: store).first?.startDate
     }
 
     /// The earliest reading that was added since [mark], and whether one was deleted: Health says that a reading is gone, not when it was.

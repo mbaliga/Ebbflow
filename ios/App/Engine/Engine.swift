@@ -144,7 +144,7 @@ actor Engine {
     private func recent(_ t: HealthTypes, _ record: Desk) async throws -> Data? {
         let name = "hk.mark.\(t.id)", near = Self.ago(90), any = "hk.any.\(t.id)"
         // Health answers a kind it may not tell with nothing. Once it tells, that kind is read from the start.
-        if record.note(name: any) == nil, await reader.oldest(t) != nil { guard reading == turn else { throw CancellationError() }; unmark(t); try keep(record, any, "1") }
+        if record.note(name: any) == nil, (try await reader.oldest(t)) != nil { guard reading == turn else { throw CancellationError() }; unmark(t); try keep(record, any, "1") }
         guard let text = record.note(name: name), let mark = Data(base64Encoded: text) else {
             let mark = try await reader.mark(t)
             try await read(t, from: Self.ago(2), until: .now, record)
@@ -176,7 +176,11 @@ actor Engine {
         var left: [Back] = []
         for t in types {
             guard reading == turn else { return }
-            if let ms = record.note(name: name(t)).flatMap({ Int64($0) }) { left.append(Back(type: t, until: Date(ms: ms), end: max(Self.ago(3650), await reader.oldest(t) ?? .now))) }
+            guard let ms = record.note(name: name(t)).flatMap({ Int64($0) }) else { continue }
+            // Not told this time is not the same as nothing there: that kind waits for the next look.
+            let first: Date?
+            do { first = try await reader.oldest(t) } catch { continue }
+            left.append(Back(type: t, until: Date(ms: ms), end: max(Self.ago(3650), first ?? .now)))
         }
         while !left.isEmpty, !Task.isCancelled, reading == turn {
             var next: [Back] = []

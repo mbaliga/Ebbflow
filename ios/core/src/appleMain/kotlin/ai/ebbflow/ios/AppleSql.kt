@@ -57,9 +57,11 @@ class AppleSql(path: String) : Sql {
 
     private var open = true
 
-    init { sqlite3_busy_timeout(db, 5_000); all("PRAGMA journal_mode=WAL") { }
+    init {
+        sqlite3_busy_timeout(db, 5_000)
         // A look at the record must work also when the iPhone is full.
-        run("PRAGMA temp_store=MEMORY") }
+        try { all("PRAGMA journal_mode=WAL") { }; run("PRAGMA temp_store=MEMORY") } catch (e: Exception) { close(); throw e }
+    }
 
     private fun trouble(sql: String): Nothing = throw SqlTrouble("${sqlite3_errmsg(db)?.toKString()} in ${sql.take(80)}")
 
