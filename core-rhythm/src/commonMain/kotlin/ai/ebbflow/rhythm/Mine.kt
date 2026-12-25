@@ -35,6 +35,11 @@ data class Mine(
     /** A sensitive signal that is not switched on: not read, not shown, not counted, and in no export. */
     fun off(key: String): Boolean = key in Signals.SENSITIVE && key !in open
 
+    /** What is shown as one now. A signal that is off takes part in nothing: it adds nothing to another, and hides none. */
+    val joins: Map<String, String> get() = merged.filterNot { off(it.key) || off(it.value) }
+    /** Signals that hold a sensitive one's readings as well. A normal of theirs is not kept, because it would outlive the switch. */
+    val mixed: Set<String> get() = merged.filterKeys { it in Signals.SENSITIVE }.values.toSet()
+
     /** Tests about signals that are on. */
     fun shownTests(): List<SelfTest> = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }
 
@@ -42,11 +47,11 @@ data class Mine(
     fun adding(h: Habit): Mine = if (habits.none { it.id == h.id }) copy(habits = habits + h) else copy(habits = habits.map { if (it.id == h.id) (if (it.active) it else it.copy(ended = null, since = h.since, earlier = it.earlier + "${it.since}/${it.ended}")) else it })
 
     /** What may stand in a file others can read: nothing about signals that are off, or that only a stopped source told ([gone]). */
-    fun forOthers(gone: (String) -> Boolean = { false }): Mine {
+    fun forOthers(devices: Set<String> = emptySet(), gone: (String) -> Boolean = { false }): Mine {
         fun no(key: String) = off(key) || gone(key)
         return copy(
             habits = habits.filterNot { off(it.key) || (it.how == HabitHow.AUTOMATIC && gone(it.key)) }, tests = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::no) }, words = words.filterNot { no(it.a) || no(it.b) || it.reason?.let(::no) == true },
-            names = names.filterKeys { !no(it) }, merged = merged.filterNot { no(it.key) || no(it.value) }, hidden = hidden.filterNotTo(HashSet(), ::no),
+            names = names.filterKeys { it in devices || !no(it) }, merged = merged.filterNot { no(it.key) || no(it.value) }, hidden = hidden.filterNotTo(HashSet(), ::no),
             notHabits = notHabits.filterNotTo(HashSet()) { id -> no(id.substringBefore('@')) }, readers = emptySet(),
         )
     }
