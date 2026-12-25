@@ -44,6 +44,7 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -190,7 +191,7 @@ class RhythmRepository private constructor(private val context: Context) {
 
     private suspend fun pull(l: Ledger, closed: Boolean) {
         if (sampleMode || !started()) return
-        _state.value = _state.value.copy(syncing = true, sources = sources())
+        val before = sources(); _state.update { it.copy(syncing = true, sources = before) }
         val now = System.currentTimeMillis(); val off = off()
         fun trying(what: String, f: () -> Unit) = runCatching(f).onFailure { Log.w(TAG, "$what skipped: ${it.message}") }
         if (SourceIds.HEALTH !in off) runCatching { syncHealth(l, now, closed) }.onFailure { Log.w(TAG, "Health Connect skipped: ${it.message}") }
@@ -396,7 +397,7 @@ class RhythmRepository private constructor(private val context: Context) {
         val now = _state.value
         _state.value = RhythmState(a, habits, now.firstLook, SourceNames.of(context, l.store.bodySeen(0, Long.MAX_VALUE).map { it.ref }.distinct()),
             prefs.getLong(K_SYNC, 0L).takeIf { it > 0 }, false, sources(), started(), sampleMode)
-        if (!sampleMode) { runCatching { keepLook(a.views.today()) }; if (plan) Reminders.plan(context, a, habits); Shared.changed(context) }
+        if (!sampleMode) { runCatching { keepLook(a.views.today()) }; if (plan) Reminders.plan(context, a); Shared.changed(context) }
         LogWidget.refresh(context)
     }
 
@@ -404,6 +405,9 @@ class RhythmRepository private constructor(private val context: Context) {
 
     /** The last picture of the record, worked out now if this process has just started or the day has changed since. */
     suspend fun current(plan: Boolean = true): RhythmState { if (dayPassed()) redraw(plan); return _state.value }
+
+    /** The person's own record, whatever is on screen. Null before Start. */
+    suspend fun own(): Analysis? = work(redraw = false) { _ -> if (started()) real.analyse() else null }
 
     /** What an app the person allowed may read: the normal, or the links. Never readings, and never samples. */
     suspend fun shared(reader: String, what: String): String? = work(redraw = false) { _ ->
@@ -420,7 +424,8 @@ class RhythmRepository private constructor(private val context: Context) {
     /** Only today's: yesterday's would be a wrong answer shown fast. */
     private fun firstLook(): TodayView? = if (sampleMode) null else runCatching { JSON.decodeFromString(TodayView.serializer(), context.cacheDir.resolve(LOOK).readText()) }.getOrNull()?.takeIf { it.day == localDay(System.currentTimeMillis(), zone).toEpochDay() }
 
-    suspend fun refreshSources() { _state.value = _state.value.copy(sources = withContext(Dispatchers.IO) { sources() }) }
+    // Asked first and put in after: a reading written down meanwhile must not be taken off the screen again.
+    suspend fun refreshSources() { val s = withContext(Dispatchers.IO) { sources() }; _state.update { it.copy(sources = s) } }
 
     /** Always about the phone and the person's own record, also while samples show. */
     private suspend fun sources(): RhythmState.Sources {
@@ -488,6 +493,8 @@ class RhythmRepository private constructor(private val context: Context) {
 
     /** Everything Ebbflow holds on this phone: the record, the samples, every setting. Files the person saved elsewhere are theirs. */
     suspend fun deleteEverything() = work { _ ->
+        // A headset that is still recording would write on into the empty record.
+        runCatching { context.stopService(android.content.Intent(context, ai.ebbflow.baseline.app.service.Mw75StreamingService::class.java)) }
         PhoneWatcher.stop(context); Backup(context).stop(); Reminders.cancel(context)
         made = null; AppDatabase.dropSample(context)
         db.clearAllTables(); real.forget()

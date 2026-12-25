@@ -84,4 +84,41 @@ class KeepTest {
     }
 
     @Test fun noAppMayReadAfterARestoreUntilAskedAgain() { val l = ledger(); l.change { it.copy(readers = setOf("x")) }; val f = ledger(); f.restore(BytesIn(zip(l))); assertTrue(f.mine.readers.isEmpty()) }
+
+    @Test fun everyIdeaThatIsOfferedCanBeSeenAndANightComesTheDayAfter() {
+        assertEquals(1, SelfTests.lag("sleep.minutes")); assertEquals(1, SelfTests.lag("hr.resting")); assertEquals(1, SelfTests.lag("hrv.rmssd")); assertEquals(0, SelfTests.lag("mood")); assertEquals(0, SelfTests.lag("steps"))
+        val l = ledger(); l.add((0..40).map(::steps)); l.settleChanged()
+        val ideas = SelfTests.ideas(l.analyse()); assertTrue(ideas.isNotEmpty()); assertTrue(ideas.none { it.from == "alcohol.drinks" })
+        ideas.forEachIndexed { i, x -> l.change { m -> m.copy(tests = m.tests + SelfTest("t$i", x.change, x.from, x.results[0], SelfTests.lag(x.results[0]), today.plusDays(1).toString(), SelfTests.plan(28))) } }
+        assertEquals(ideas.size, l.analyse().testViews.size)
+    }
+
+    @Test fun twoRemindersAtOneTimeBothCome() {
+        val m = Mine(habits = listOf("a", "b").map { Habit(it, "own.$it", it, HabitHow.DONE, remind = true, at = 20 * 60, since = today.toString()) })
+        val eight = today.atMs(20, 0, zone); val late = eight + 7 * 60_000
+        assertEquals(listOf("a", "b"), Nudges.due(m, eight, late, zone) { _, _ -> false }.map { it.id }.sorted())
+        assertEquals(listOf("b"), Nudges.due(m, eight, late, zone) { h, _ -> h.id == "a" }.map { it.id })
+        assertTrue(Nudges.ahead(m, late, zone).all { it.atMs > late })
+    }
+
+    @Test fun aWalkThatWasFoundIsNotAnyStepOfTheDay() {
+        fun walk(back: Int, hour: Int, n: Double) = Observation.of("steps", today.minusDays(back).atMs(hour, 10, zone), n, "count", Resolution.SAMPLE, hc, zone.id)
+        val l = ledger(); l.add((1..20).map { walk(it, 12, 300.0) } + (11..20).map { walk(it, 7, 3000.0) }); l.settleChanged()
+        val h = Habit("found-x", "steps", "Walk", HabitHow.AUTOMATIC, at = 7 * 60 + 30, found = true, since = today.minusDays(20).toString()); l.change { it.copy(habits = listOf(h)) }
+        val a = l.analyse(); assertEquals(true, Habits.happened(h, a, today.minusDays(12))); assertEquals(false, Habits.happened(h, a, today.minusDays(3)))
+        assertEquals(0, l.habits(a).rows.single().weeks.last())
+    }
+
+    @Test fun aSwitchTouchedHereWinsAndTheRestComesFromTheFile() {
+        val old = ledger(); old.add((1..20).map(::steps)); val water = (1..20).map { Observation.of("water.ml", today.minusDays(it).atMs(9, 0, zone), 200.0, "ml", Resolution.SAMPLE, "import:x", zone.id) }
+        old.add(water); old.settleChanged(); old.select("water.ml", false)
+        val new = ledger(); new.add((1..5).map(::app)); new.settleChanged(); new.select("app.minutes:com.secret", true); new.restore(BytesIn(zip(old)))
+        assertEquals(setOf("app.minutes:com.secret", "steps"), new.analyse().selected)
+    }
+
+    @Test fun anHourStartsWhenTheClockOnTheWallSaysSo() {
+        val india = TimeZone.of("Asia/Kolkata"); val d = today; val on = d.atMs(23, 40, india); val off = d.plusDays(1).atMs(0, 20, india)
+        val rows = PhoneStates.screen(listOf(ScreenEvent(on, ScreenEvent.Type.ON), ScreenEvent(off, ScreenEvent.Type.OFF)), on - 1000, off + 1000, india.id)
+        assertEquals(2, rows.size)
+    }
 }

@@ -119,9 +119,13 @@ object SelfTests {
 
     /** One thing that can be tried, and the results it may touch. */
     @Serializable
-    data class Idea(val change: String, val from: String?, val results: List<String>, val lag: Int = 1)
+    data class Idea(val change: String, val from: String?, val results: List<String>)
 
-    /** Safe things to try, those the person has data on first. */
+    /** A night is filed under the day it ends on, so what a day does to it stands one day later. The same day's own readings stand on it. */
+    fun lag(result: String): Int = if (NIGHT.any(result::startsWith)) 1 else 0
+    private val NIGHT = listOf("sleep.", "hr.resting", "hrv.", "breath.rate", "spo2", "skin.temp", "phone.rest", "phone.first")
+
+    /** Safe things to try, those the person has data on first. Nothing about a signal that is off. */
     fun ideas(a: Analysis): List<Idea> {
         val night = listOf("sleep.minutes", "sleep.midpoint", "sleep.deep.minutes", "hr.resting", "hrv.rmssd", "hrv.sdnn")
         val day = listOf("mood", "energy.felt", "stress.felt", "phone.screen.minutes", "screen.minutes", "steps")
@@ -130,12 +134,12 @@ object SelfTests {
             Idea("No caffeine after ${Say.clock(14 * 60)}", "caffeine.mg", night),
             Idea("No alcohol", "alcohol.drinks", night),
             Idea("Evening walk", "steps", night),
-            Idea("Morning workout", "exercise.minutes", day + night, 0),
+            Idea("Morning workout", "exercise.minutes", day + night),
             Idea("Read before bed", "reading.minutes", night),
-            Idea("Ten quiet minutes", "mindful.minutes", day + night, 0),
-            Idea("Practise in the morning", "bocal.practice.minutes", day, 0),
-            Idea("Phone in another room", "phone.unlocks", day, 0),
-        ).map { it.copy(results = it.results.filter { r -> r in a.days.keys && a.days.days(r).size >= 14 }) }.filter { it.results.isNotEmpty() }
+            Idea("Ten quiet minutes", "mindful.minutes", day + night),
+            Idea("Practise in the morning", "bocal.practice.minutes", day),
+            Idea("Phone in another room", "phone.unlocks", day),
+        ).map { it.copy(results = it.results.filter { r -> r in a.days.keys && a.days.days(r).size >= 14 }) }.filter { it.results.isNotEmpty() && (it.from == null || !a.mine.off(it.from)) }
             .sortedByDescending { i -> i.from != null && i.from in a.days.keys }
     }
 
@@ -159,6 +163,8 @@ data class TestView(
     /** `Today: with` or `Today: without`, while it runs. */
     val today: Boolean?,
     val word: String, val effect: String?, val range: String?,
+    /** While it runs: when the result can be read. */
+    val ready: String?,
     val with: List<Dot>, val without: List<Dot>, val strip: Strip?, val kept: String?, val aloud: String,
 ) {
     companion object {
@@ -172,7 +178,7 @@ data class TestView(
                 Verdict.LIKELY -> "Likely cause"; Verdict.NO_CLEAR -> "No clear effect"; Verdict.TOO_FEW -> "Too few readings"; Verdict.STOPPED -> "Stopped"
             }
             val effect = r.effect?.let(::size); val range = if (r.low != null && r.high != null) "${size(r.low)} to ${size(r.high)}" else null
-            return TestView(t.id, t.change, a.labelOf(t.result), r.verdict, t.plan, t.did, n, t.days, if (r.verdict == Verdict.RUNNING) t.on(a.today) else null, word, effect, range,
+            return TestView(t.id, t.change, a.labelOf(t.result), r.verdict, t.plan, t.did, n, t.days, if (r.verdict == Verdict.RUNNING) t.on(a.today) else null, word, effect, range, if (r.verdict == Verdict.RUNNING) Say.day(t.last.plusDays(1), a.today) else null,
                 r.seen.filterKeys { t.plan[it] == '1' }.map { (i, v) -> Dot(t.first.plusDays(i + t.lag).toEpochDay(), v) }, r.seen.filterKeys { t.plan[it] == '0' }.map { (i, v) -> Dot(t.first.plusDays(i + t.lag).toEpochDay(), v) },
                 if (dots.isEmpty()) null else Strip.of(dots, null, false), if (r.answered == 0) null else "Kept ${r.kept} of ${r.answered}",
                 listOfNotNull(t.change, a.labelOf(t.result), word, effect?.let { "$it, likely $range" }).joinToString(", "))

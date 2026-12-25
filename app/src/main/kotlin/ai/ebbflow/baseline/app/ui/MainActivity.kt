@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
             } }
 
             EbbflowTheme { Ground {
-                Shell(s, act, room, { vm.room.value = it }, pages.lastOrNull(), evening, { vm.evening.value = false }) {
+                Shell(s, act, room, { vm.room.value = it }, pages, evening, { vm.evening.value = false }) {
                     val eeg by recorder.state.collectAsStateWithLifecycle()
                     RecorderPage(eeg, { if (BluetoothPermissions.allGranted(this@MainActivity)) recorder.start() else bluetooth.launch(BluetoothPermissions.required()) }, recorder::stop) { vm.back(); vm.sync() }
                 }

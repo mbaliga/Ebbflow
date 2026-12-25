@@ -60,7 +60,7 @@ fun SourceLine(r: SourceRow, act: Acts) {
     val (word, go) = when (r.state) { SourceRow.State.ON -> null to null; SourceRow.State.OFF -> "Allow" to { act.allow(r.id) }; SourceRow.State.STOPPED -> "Read again" to { act.allow(r.id) }; SourceRow.State.MISSING -> null to null }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Line(r.label, null, Modifier.weight(1f), hint = r.hint ?: if (r.count > 0) Say.count(r.count.toInt(), "reading") else null)
-        if (word != null && go != null) Word(word, go) else if (r.state == SourceRow.State.MISSING) Mid("Not on this phone", modifier = Modifier.padding(end = 10.dp))
+        if (word != null && go != null) Word(word, go, about = r.label) else if (r.state == SourceRow.State.MISSING) Mid("Not on this phone", modifier = Modifier.padding(end = 10.dp))
     }
 }
 
@@ -96,7 +96,7 @@ internal fun <T> swap(l: List<T>, a: T, b: T): List<T> = l.map { if (it == a) b 
 
 @Composable
 private fun Order(name: String, hint: String?, up: Boolean, down: Boolean, move: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Line(name, null, Modifier.weight(1f), hint = hint); Word("Up", { move(true) }, enabled = up, strong = false); Word("Down", { move(false) }, enabled = down, strong = false)
+    Line(name, null, Modifier.weight(1f), hint = hint); Word("Up", { move(true) }, enabled = up, strong = false, about = name); Word("Down", { move(false) }, enabled = down, strong = false, about = name)
 }
 
 /** The rule for one measure, with what it would do before it is kept. */
@@ -114,7 +114,7 @@ fun RulePage(s: Scene, act: Acts, key: String) {
         first.forEachIndexed { i, d ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Line(s.nameOf(d), { out = if (d in out) out - d else out + d; touched = true }, Modifier.weight(1f), hint = if (d in out) "Left out" else Say.kind(s.kindOf(d)), go = false)
-                Word("Up", { first = swap(first, d, first[i - 1]); touched = true }, enabled = i > 0, strong = false); Word("Down", { first = swap(first, d, first[i + 1]); touched = true }, enabled = i < first.lastIndex, strong = false)
+                Word("Up", { first = swap(first, d, first[i - 1]); touched = true }, enabled = i > 0, strong = false, about = s.nameOf(d)); Word("Down", { first = swap(first, d, first[i + 1]); touched = true }, enabled = i < first.lastIndex, strong = false, about = s.nameOf(d))
             }
         }
         // The average of two counts means nothing, so it is offered only for levels.

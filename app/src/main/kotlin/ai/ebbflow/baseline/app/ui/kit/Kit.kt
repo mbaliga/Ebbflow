@@ -116,8 +116,8 @@ fun Modifier.flush(by: Dp = 10.dp): Modifier = this.layout { m, limits ->
 
 /** A button that is only its word. */
 @Composable
-fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, strong: Boolean = true, enabled: Boolean = true, color: Color = Color.Unspecified) {
-    Box(modifier.clip(soft).press(enabled = enabled, onClick = onClick).defaultMinSize(48.dp, 48.dp).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, strong: Boolean = true, enabled: Boolean = true, color: Color = Color.Unspecified, /** What it is about, for a screen reader, where the same word stands on every row. */ about: String? = null) {
+    Box(modifier.then(if (about != null) Modifier.semantics { contentDescription = "$text, $about" } else Modifier).clip(soft).press(enabled = enabled, onClick = onClick).defaultMinSize(48.dp, 48.dp).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
         T(text, Type.label.copy(fontWeight = if (strong) FontWeight.Medium else FontWeight.Normal), color = if (!enabled) hyle().textDisabled else if (color != Color.Unspecified) color else if (strong) hyle().textHigh else hyle().textMid, align = TextAlign.Center)
     }
 }

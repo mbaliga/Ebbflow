@@ -82,7 +82,7 @@ fun TestPage(s: Scene, act: Acts, id: String) {
         Plan(t.plan, t.dayNumber)
         t.strip?.let { st -> if (t.with.isNotEmpty()) { Part(t.result); Mid("With"); TestPlot(t.with, t.without, st); Mid("Without") } }
         t.kept?.let { Mid(it, Type.label, Modifier.padding(top = 14.dp)) }
-        if (t.verdict == Verdict.RUNNING) { Mid("The result shows on the last day.", modifier = Modifier.padding(top = 20.dp)); Word("Stop the test", { act.change("Stopped", set { it.copy(stopped = a.today.toString()) }) }, strong = false) }
+        if (t.verdict == Verdict.RUNNING) { Mid("Result: ${t.ready}", modifier = Modifier.padding(top = 20.dp)); Word("Stop the test", { act.change("Stopped", set { it.copy(stopped = a.today.toString()) }) }, strong = false) }
         else Word("Remove", { act.change("Removed") { m -> m.copy(tests = m.tests.filterNot { it.id == id }) }; act.back() }, Modifier.padding(top = 14.dp).flush(), strong = false)
     }
 }
@@ -106,10 +106,9 @@ fun NewTestPage(s: Scene, act: Acts, at: Place.NewTest) {
     val idea = ideas.getOrNull(pick); val change = own?.trim() ?: idea?.change.orEmpty(); val refused = change.isNotBlank() && SelfTests.refuses(change)
     val results = ((idea?.results ?: ideas.flatMap { it.results }.distinct()) + listOfNotNull(at.result)).distinct().filter { it != idea?.from }.take(7); val r = result?.takeIf { it in results } ?: results.firstOrNull()
     val days = SelfTests.LENGTHS[length]; val least = remember(a, r, days) { r?.let { SelfTests.couldNotice(a.days, it, days, a.today.minusOne()) } }
-    val lag = if (own != null) (if (r != null && (r.startsWith("sleep") || r.startsWith("hr"))) 1 else 0) else idea?.lag ?: 1
     Page("New test", act::back, tip = "Never test medicine, fasting or losing sleep.", foot = {
         Do("Start tomorrow", {
-            val t = SelfTest("t${a.today.toEpochDays()}-${a.mine.tests.size}", change, if (own == null) idea?.from else at.from, r!!, lag, a.today.plusDays(1).toString(), SelfTests.plan(days), remind = if (remind) 9 * 60 else null)
+            val t = SelfTest("t${a.today.toEpochDays()}-${kotlin.random.Random.nextInt(1_000_000)}", change, if (own == null) idea?.from else at.from, r!!, SelfTests.lag(r), a.today.plusDays(1).toString(), SelfTests.plan(days), remind = if (remind) 9 * 60 else null)
             act.change("Starts tomorrow") { m -> m.copy(tests = m.tests + t) }; if (remind) act.remind(); act.back()
         }, enabled = change.isNotBlank() && !refused && r != null)
     }) {

@@ -80,7 +80,7 @@ class Backup(private val context: Context) {
             // What counts is the copy in the folder. A copy that differs is no backup, and older ones must not make room for it.
             problem = "The copy in the folder can't be read back"
             if (!context.contentResolver.openInputStream(file).let { it ?: error("the folder did not give the file back") }.use(::sum).contentEquals(local.inputStream().use(::sum)))  error("the copy differs")
-            tidy(folder)
+            runCatching { tidy(folder, DocumentsContract.getDocumentId(file)) }
         }.onSuccess { prefs.edit().putLong(K_LAST, System.currentTimeMillis()).remove(K_PROBLEM).apply() }
             .onFailure {
                 // Half a backup must not stand among the whole ones.
@@ -96,13 +96,14 @@ class Backup(private val context: Context) {
     private fun phone(): String { val own = context.getSharedPreferences("phone", Context.MODE_PRIVATE); return own.getString("id", null) ?: java.util.UUID.randomUUID().toString().filter(Char::isLetterOrDigit).take(6).also { own.edit().putString("id", it).apply() } }
 
     /** Removes this phone's own older backups from the folder. Nothing else in it is touched, another phone's backups least of all. */
-    private fun tidy(folder: Uri) {
+    private fun tidy(folder: Uri, made: String) {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
         val mine = Regex("^ebbflow-\\d{4}-\\d{2}-\\d{2}-${phone()}-\\d+\\.repo\\.zip\\.age$"); val own = mutableListOf<Triple<String, String, Long>>()
         context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
             while (c.moveToNext()) { val n = c.getString(1) ?: continue; if (mine.matches(n)) own += Triple(c.getString(0), n, c.getLong(2)) }
         }
-        own.sortedByDescending { it.third }.drop(KEEP).forEach { (id, _, _) ->
+        // By the date in the name: not every folder says when a file was written. The one just made is never among them.
+        own.filter { it.first != made }.sortedWith(compareByDescending<Triple<String, String, Long>> { it.second.take(18) }.thenByDescending { it.third }).drop(KEEP - 1).forEach { (id, _, _) ->
             runCatching { DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(folder, id)) }
         }
     }

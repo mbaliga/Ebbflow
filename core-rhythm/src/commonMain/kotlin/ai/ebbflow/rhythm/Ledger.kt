@@ -287,6 +287,7 @@ class Ledger(
             rules = rules, mine = mine, labels = store.labels(), available = available, selected = selected, baselines = baselines,
             soFar = selected.filter { k -> Signals.kindOf(k).rollup != DailyRollup.LAST && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), hour, Signals.kindOf(k).rollup == DailyRollup.SUM) },
             hours = byKey,
+            hits = Habits.hits(mine) { k -> hours(k, today.minusWeeks(HabitsView.STEADY_WEEKS + 1), today) },
             kept = plainSources.filter { mine.off(it.key) }.groupBy { it.key }.mapValues { (_, s) -> s.maxOf { it.days } },
         )
     }
@@ -343,6 +344,7 @@ class Ledger(
      */
     fun restore(file: ByteSource, stopped: Set<String> = emptySet()): RepoImport.Summary {
         var state: EbbflowState? = null; val own = store.text(MINE) != null
+        val had = keys().toHashSet(); val yes = chosen; val no = unchosen ?: yes?.let { y -> had.filterTo(HashSet()) { byItself(it) && it !in y } }
         val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>()
         val summary = store.together {
             val latest = HashMap<String, Long>()
@@ -375,7 +377,11 @@ class Ledger(
                 val here = store.labels().keys
                 store.putLabels(took.labels.filterKeys { it !in here })
                 took.coverage.forEach { (src, ranges) -> store.cover(src, EbbflowState.days(ranges)) }
-                if (chosen == null) { chosen = took.selected; unchosen = took.unselected }
+                if (yes == null && no == null) { chosen = took.selected; unchosen = took.unselected } else {
+                    // A switch that was touched on this phone wins. What is new to it comes as it was in the file.
+                    val off = took.unselected ?: took.selected?.let { t -> keys().filterTo(HashSet()) { byItself(it) && it !in t && it !in had } }
+                    chosen = yes.orEmpty() + took.selected.orEmpty().filter { it !in no.orEmpty() }; unchosen = no.orEmpty() + off.orEmpty().filter { it !in yes.orEmpty() }
+                }
                 took.rules?.let { r -> write(RULES, SourceRules.serializer(), if (store.text(RULES) == null) r else rules.with(r)) }
                 // Which apps may read is asked on every phone anew.
                 took.mine?.let { mine = if (own) mine.with(it) else it.copy(readers = emptySet()) }
@@ -424,6 +430,8 @@ class Analysis(
     private val hours: Map<String, List<Observation>> = emptyMap(),
     /** Sensitive signals that are off and still have readings on this phone: on how many days. */
     val kept: Map<String, Int> = emptyMap(),
+    /** Habits that were found at a time of day: whether each day had one then. */
+    val hits: Map<String, Map<LocalDate, Boolean>> = emptyMap(),
 ) {
     /** The day hour by hour: amounts, or the mean level. Null where there is no reading. */
     fun hoursOf(key: String, day: LocalDate): List<Double?> {
