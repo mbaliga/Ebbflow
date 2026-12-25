@@ -58,7 +58,7 @@ final class HealthTests: XCTestCase {
         let m: MeasureView? = await e.ask { $0.measure(key: "sleep.minutes", day: 0, like: -1) }; XCTAssertEqual(m?.hours.count, 24)
         let w: WeeksView? = await e.ask { $0.weeks() }; XCTAssertEqual(w?.traces.first?.days.count, 84)
         let y: YearView? = await e.ask { $0.year(key: "steps", weekday: 0) }; XCTAssertEqual(y?.week.count, 7)
-        let h: HabitsView? = await e.ask { $0.habits() }; XCTAssertEqual(h?.tests.count, 1)
+        let h: HabitsView? = await e.ask { $0.habits(back: 0) }; XCTAssertEqual(h?.tests.count, 1)
         let g: LifeGraph? = await e.ask { $0.graph() }; XCTAssertEqual(g?.nodes.count, g?.map.cells.count)
         let s: LifeGraph? = await e.ask { $0.sourceGraph() }; XCTAssertNotNil(s)
         let l: [LinkView]? = await e.ask { $0.links() }; let first = try XCTUnwrap(l?.first)
@@ -75,7 +75,7 @@ final class HealthTests: XCTestCase {
         let e = Engine(); var lines: [String] = []; let clock = ContinuousClock()
         let made = await clock.measure { await e.enterSample() }; lines.append("sample \(made), \(await e.words { $0.took } ?? "")")
         for (name, read) in [("today", { $0.today(day: 0, like: -1) }), ("today again", { $0.today(day: 0, like: -1) }), ("day", { $0.day(day: 0, key: "steps") }), ("weeks", { $0.weeks() }), ("year", { $0.year(key: "steps", weekday: 0) }),
-                             ("habits", { $0.habits() }), ("graph", { $0.graph() }), ("links", { $0.links() }), ("settings", { $0.settings() })] as [(String, @Sendable (Book) -> String?)] {
+                             ("habits", { $0.habits(back: 0) }), ("graph", { $0.graph() }), ("links", { $0.links() }), ("settings", { $0.settings() })] as [(String, @Sendable (Book) -> String?)] {
             let took = await clock.measure { _ = await e.words(read) }
             lines.append("\(name) \(took)"); XCTAssertLessThan(took, .seconds(5), name)
         }

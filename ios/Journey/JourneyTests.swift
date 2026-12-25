@@ -33,13 +33,13 @@ final class JourneyTests: XCTestCase {
         room("Time"); shot("day"); app.swipeUp(); shot("day-lower"); app.swipeDown()
         tap(app.buttons["Weeks"], "weeks"); shot("weeks"); app.swipeUp(); shot("weeks-lower"); app.swipeDown(); app.swipeDown()
         tap(app.buttons["Year"], "year"); shot("year")
-        room("Habits"); shot("habits"); tap(app.descendants(matching: .any)["habit.water.ml"].firstMatch, "water"); shot("habit"); app.buttons["Cancel"].firstMatch.tap()
+        room("Habits"); shot("habits"); app.buttons["Week before"].tap(); shot("habits-before"); app.buttons["Week after"].tap(); tap(app.descendants(matching: .any)["habit.water.ml"].firstMatch, "water"); shot("habit"); app.buttons["Cancel"].firstMatch.tap()
         app.swipeUp(); shot("habits-lower"); app.swipeUp(); shot("tests"); tap(app.buttons["New test"], "new test"); shot("new-test"); app.buttons["Cancel"].firstMatch.tap()
         room("Graph"); shot("graph")
         tap(app.descendants(matching: .any)["link"].firstMatch, "link"); shot("link"); app.swipeUp(); shot("link-lower"); back(); app.swipeUp(); shot("links"); app.swipeDown()
         tap(app.buttons["Sources"], "sources"); shot("sources")
         room("Today"); app.navigationBars.buttons["Settings"].tap(); shot("settings")
-        for s in ["Focus", "Devices", "Signals", "Sensitive", "Your normal", "Backup", "Export and restore", "Privacy"] {
+        for s in ["Sources", "Focus", "Devices", "Signals", "Sensitive", "Your normal", "Backup", "Export and restore", "Privacy"] {
             tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch, s); shot(s.lowercased().replacingOccurrences(of: " ", with: "-"))
             if s == "Devices" { tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Steps'")).firstMatch, "steps rule"); shot("rule"); back() }
             back()
@@ -69,9 +69,9 @@ final class JourneyTests: XCTestCase {
         room("Time"); shot("health-day"); app.buttons["Day before"].tap(); shot("health-yesterday"); app.swipeUp(); shot("health-yesterday-lower")
         XCTAssert(app.staticTexts["Garmin Forerunner 265"].exists, "the watch has its own line")
         app.swipeDown(); room("Today"); app.navigationBars.buttons["Settings"].tap(); tap(app.buttons["Devices"], "devices"); shot("health-devices")
-        // Stopping takes everything out, and allowing it again brings everything back.
-        back(); tap(app.buttons["Privacy"], "privacy"); tap(app.buttons["Stop and remove Health"], "stop"); tap(app.buttons["Remove"].firstMatch, "remove")
-        back(); tap(app.buttons["Allow"], "allow"); back()
+        // Stopping hides everything, and reading it again brings everything back.
+        back(); tap(app.buttons["Sources"], "sources"); shot("health-sources"); tap(app.buttons["Stop Health"], "stop"); shot("health-stop"); tap(app.buttons["Stop"].firstMatch, "stop it")
+        tap(app.buttons["Read Health again"], "read again"); back(); back()
         XCTAssert(app.descendants(matching: .any)["row.steps"].firstMatch.waitForExistence(timeout: 120), "the steps are back"); shot("health-again")
     }
 

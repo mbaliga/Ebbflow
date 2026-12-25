@@ -2,7 +2,7 @@ import SwiftUI
 
 enum Route: Hashable {
     case measure(String, Int64), link(LinkID), newTest(from: String, result: String, lag: Int, idea: String?), rule(String)
-    case settings, devices, signals, sensitive, normal, focus, backup, move, privacy
+    case settings, devices, signals, sensitive, normal, focus, backup, move, privacy, sources
 }
 
 struct Root: View {
@@ -10,6 +10,10 @@ struct Root: View {
     @SceneStorage("room") private var room = 0
 
     var body: some View {
+        content.alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) { Button("OK", role: .cancel) {} }
+    }
+
+    @ViewBuilder private var content: some View {
         if model.started {
             VStack(spacing: 0) {
             if model.sample { SampleBar() }
@@ -22,6 +26,7 @@ struct Root: View {
             .sensoryFeedback(.selection, trigger: room)
             }
             .background(Look.ground)
+            .onChange(of: model.wanted, initial: true) { if let w = model.wanted { room = w; model.wanted = nil } }
         } else {
             Welcome()
         }
@@ -46,6 +51,7 @@ struct Root: View {
                     case .backup: BackupScreen()
                     case .move: MoveScreen()
                     case .privacy: PrivacyScreen()
+                    case .sources: SourcesScreen()
                     }
                 }
         }
@@ -68,6 +74,7 @@ struct SampleBar: View {
 /// The name, one line, one button. Health is asked for by the button itself; the rest where it is first needed.
 struct Welcome: View {
     @Environment(AppModel.self) private var model
+    @State private var restoring = false
     var body: some View {
         GeometryReader { g in
             ScrollView {
@@ -80,12 +87,14 @@ struct Welcome: View {
                     Spacer(minLength: 30)
                     Button { Task { await model.connectHealth() } } label: { Text("Connect Health").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).tint(Look.button)
                     Button { Task { await model.enterSample() } } label: { ZStack { if model.making { ProgressView() } else { Text("See a sample") } }.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(model.making)
+                    Button { restoring = true } label: { Text("Restore a backup").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.plain)
                 }
                 .padding(Look.edge).frame(minHeight: g.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(Look.ground)
+        .sheet(isPresented: $restoring) { NavigationStack { MoveScreen(only: true).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { restoring = false } } } } }
     }
 }
 

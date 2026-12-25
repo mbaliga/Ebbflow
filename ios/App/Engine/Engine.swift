@@ -74,30 +74,40 @@ actor Engine {
         watched.formUnion(new.map(\.id)); reader.watch(new, changed)
     }
 
-    /// Goes up when Health is stopped or a kind is switched off, so a sync that is still reading writes nothing more.
+    /// Goes up when Health is stopped, a kind is switched off or the record goes, so a sync that is still reading writes nothing more.
     private var turn = 0
     private var reading = 0
 
-    func sync(health: Bool, partly: @Sendable () async -> Void) async {
-        guard self.open(), let record else { return }
+    /// False when Health was asked and could not be read. What was read is worked out [partly] on the way, last night before last year.
+    @discardableResult func sync(health: Bool, partly: @Sendable () async -> Void) async -> Bool {
+        guard self.open(), let record else { return false }
         reading = turn
-        for l in Inbox.waiting() { record.log(key: l.key, value: l.value, at: l.at.ms); Inbox.done(l) }
+        for l in Inbox.waiting() { record.tap(key: l.key, value: l.value, at: l.at.ms); Inbox.done(l) }
         let events = FocusLog.events()
         if let first = events.first {
             let b = Batch(); for s in FocusLog.spans(events, now: .now) { b.span(from: s.lowerBound.ms, until: s.upperBound.ms) }
             record.focus(batch: b, from: first.at.ms); FocusLog.forget(before: .now.addingTimeInterval(-3 * 86_400))
         }
-        if health, HealthReader.available {
+        var read = !health
+        if health, HealthReader.available, !record.healthStopped {
             let types = allowed
-            for t in types { try? await recent(t, record) }
+            var fresh: [(HealthTypes, Data)] = []
+            // The last days of every kind first: somebody who looks in for ten seconds wants last night.
+            for t in types where reading == turn { do { if let mark = try await recent(t, record) { fresh.append((t, mark)) }; read = true } catch { continue } }
+            guard reading == turn else { return false }
+            if read { record.readUntilNow() }
+            if !fresh.isEmpty { record.settle(); record.halfway = true; await partly(); record.halfway = false }
+            // Heart rate is the most to read, so it comes last.
+            for (t, mark) in fresh.sorted(by: { $0.0.shape != .heart && $1.0.shape == .heart }) where reading == turn { try? await quarter(t, mark, record) }
             record.settle()
-            await partly()
-            await history(types, record)
+            if types.contains(where: { record.note(name: "hk.back.\($0.id)").map { $0 != "done" } ?? false }) { await partly(); await history(types, record) }
         }
         record.settle()
+        return read
     }
 
     private static let day = 86_400.0
+    private static func ago(_ days: Double) -> Date { .now.addingTimeInterval(-days * day) }
 
     private func keep(_ record: Desk, _ name: String, _ text: String) throws {
         guard reading == turn else { throw CancellationError() }
@@ -105,20 +115,29 @@ actor Engine {
     }
 
     /// Everything new since the last look, however long ago that was, and the last two days again, because their readings still grow.
-    /// What is new but older than three months is left to the walk through older days.
-    private func recent(_ t: HealthTypes, _ record: Desk) async throws {
-        let name = "hk.mark.\(t.id)", near = Date.now.addingTimeInterval(-90 * Self.day)
-        if let text = record.note(name: name), let mark = Data(base64Encoded: text) {
-            let s = try await reader.since(t, mark)
-            let changed = min(s.from ?? Date.now, s.all ? Date.now.addingTimeInterval(-30 * Self.day) : Date.now)
-            try await read(t, from: max(near, min(changed, Date.now.addingTimeInterval(-2 * Self.day))), until: .now, record, gone: s.all)
-            if changed < near { try keep(record, "hk.back.\(t.id)", String(start(near, t).ms)) }
-            try keep(record, name, s.mark.base64EncodedString())
-        } else {
+    /// What is new but older than three months is left to the walk through older days. A kind that was never read gives back where Health stands now.
+    private func recent(_ t: HealthTypes, _ record: Desk) async throws -> Data? {
+        let name = "hk.mark.\(t.id)", near = Self.ago(90)
+        guard let text = record.note(name: name), let mark = Data(base64Encoded: text) else {
             let mark = try await reader.mark(t)
-            try await read(t, from: near, until: .now, record)
-            try keep(record, "hk.back.\(t.id)", String(start(near, t).ms)); try keep(record, name, mark.base64EncodedString())
+            try await read(t, from: Self.ago(2), until: .now, record)
+            return mark
         }
+        let s = try await reader.since(t, mark)
+        // Health says that a reading is gone, not when it was from. A month back, or all the time nobody looked.
+        let last = record.note(name: "hk.at.\(t.id)").flatMap { Int64($0) }.map { Date(ms: $0) } ?? .now
+        let changed = min(s.from ?? Date.now, s.all ? min(Self.ago(30), last.addingTimeInterval(-2 * Self.day)) : Date.now)
+        try await read(t, from: max(near, min(changed, Self.ago(2))), until: .now, record, gone: s.all)
+        if changed < near { try keep(record, "hk.back.\(t.id)", String(start(near, t).ms)) }
+        try keep(record, name, s.mark.base64EncodedString()); try keep(record, "hk.at.\(t.id)", String(Date.now.ms))
+        return nil
+    }
+
+    /// The three months of a kind that is read for the first time. From here on only what changed since [mark] is.
+    private func quarter(_ t: HealthTypes, _ mark: Data, _ record: Desk) async throws {
+        let near = Self.ago(90)
+        try await read(t, from: near, until: .now, record)
+        try keep(record, "hk.back.\(t.id)", String(start(near, t).ms)); try keep(record, "hk.mark.\(t.id)", mark.base64EncodedString()); try keep(record, "hk.at.\(t.id)", String(Date.now.ms))
     }
 
     /// Older days, two months of everything at a time, until a year without a reading or ten years back.
@@ -138,7 +157,7 @@ actor Engine {
             record.settle()
             guard reading == turn else { return }
             left = next.filter { b in
-                let more = b.bare < 6 && b.until > .now.addingTimeInterval(-3650 * Self.day)
+                let more = b.bare < 6 && b.until > Self.ago(3650)
                 record.keep(name: name(b.type), text: more ? String(b.until.ms) : "done")
                 return more
             }
@@ -169,21 +188,28 @@ actor Engine {
             }
             // Stopped, or switched off, while Health was answering.
             guard reading == turn else { throw CancellationError() }
-            if batch.size > 0 || gone { record.follow(batch: batch, from: a.ms, until: b.ms, owns: t.key) }
+            // Days this long ago are kept in quarter hours.
+            let coarse = a < old && t.shape == .amount && !t.coarse
+            if batch.size > 0 || gone { record.follow(batch: batch, from: a.ms, until: b.ms, owns: t.key, coarse: coarse) }
             n += Int(batch.size); a = b
         }
         return n
     }
 
     /// Looks through all of Health again, for an app that has just brought old readings in.
-    func readAgain() { HealthTypes.all.forEach(unmark) }
-    private func unmark(_ t: HealthTypes) { record?.keep(name: "hk.mark.\(t.id)", text: nil); record?.keep(name: "hk.back.\(t.id)", text: nil) }
+    func readAgain() { turn += 1; HealthTypes.all.forEach(unmark) }
+    private func unmark(_ t: HealthTypes) { for n in ["mark", "back", "at"] { record?.keep(name: "hk.\(n).\(t.id)", text: nil) } }
     func firstAllowed() async -> Date? { await reader.firstAllowed(allowed) }
 
-    /// Stops for good: nothing from Health stays, and reading it again starts from the beginning.
-    func forgetHealth() { turn += 1; record?.forgetHealth(key: nil); readAgain() }
-    /// A sensitive kind that was switched off. Health still has it, for when it is switched on again.
-    func forget(_ key: String) { turn += 1; for t in HealthTypes.all where t.key == key && t.sensitive { record?.forgetHealth(key: key); unmark(t) } }
+    /// A sync under way writes nothing more: what it was asked for is no longer wanted.
+    func halt() { turn += 1 }
+    var healthStopped: Bool { record?.healthStopped ?? false }
+    /// Health is not read, and what it said is hidden, until it is read again: then all of it is back, and so is what is new since.
+    func stopHealth() { turn += 1; record?.stop(src: Batch.companion.SRC) }
+    func resumeHealth() { record?.resume(src: Batch.companion.SRC) }
+    /// Deletes what is kept of a sensitive signal that is off. On again, it is read from the start.
+    func drop(_ key: String) { desk?.dropKept(key: key); if made == nil { HealthTypes.all.filter { $0.key == key }.forEach(unmark) } }
+    static var sensitive: Set<String> { Set(Desk.companion.sensitive) }
 
     // MARK: Taking it along, and taking it away
 
@@ -196,7 +222,13 @@ actor Engine {
         inside(file) { record?.check(path: file.path, pass: pass) }.flatMap { try? answers.decode(Found.self, from: Data($0.utf8)) } ?? Found(state: "bad", readings: 0, dates: "")
     }
 
-    func restore(_ file: URL, _ pass: String?) -> Bool { inside(file) { do { try record?.restore(path: file.path, pass: pass); return true } catch { return false } } }
+    /// All of the file or none of it. Health is looked through again afterwards: what the file brought may be older than what is there now.
+    func restore(_ file: URL, _ pass: String?) -> Restored {
+        turn += 1
+        let r = inside(file) { record?.restore(path: file.path, pass: pass) }.flatMap { try? answers.decode(Restored.self, from: Data($0.utf8)) } ?? Restored(ok: false, hidden: [], stopped: [])
+        if r.ok { readAgain() }
+        return r
+    }
 
     private func inside<T>(_ file: URL, _ work: () -> T) -> T {
         let ours = file.startAccessingSecurityScopedResource(); defer { if ours { file.stopAccessingSecurityScopedResource() } }

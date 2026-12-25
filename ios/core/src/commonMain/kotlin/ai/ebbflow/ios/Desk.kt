@@ -39,7 +39,10 @@ class Batch {
         return ref
     }
 
-    companion object { const val SRC = "import:healthkit" }
+    companion object {
+        const val SRC = "import:healthkit"
+        internal const val QUARTER = "hk-15min"
+    }
 }
 
 /**
@@ -58,9 +61,13 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     private fun a(): Analysis {
         val hour = localTime(ms(), zone()).let { "${it.date} ${it.hour}" }
         held?.let { if (it.first == hour) return it.second }
-        return ledger.analyse().also { held = hour to it }
+        return ledger.analyse(keep = !halfway).also { held = hour to it }
     }
     private fun touched() { held = null }
+
+    /** True halfway through a first import: what is worked out then is shown, but no normal made of two days is put on record. */
+    var halfway = false
+        set(value) { field = value; touched() }
 
     internal fun fill() {
         val a = ms(); val s = SampleRecord.generate(160, ledger.today(), zone(), until = a); val b = ms()
@@ -71,22 +78,34 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
 
     // Coming in.
 
-    /** All Health has between [from] and [until] of the keys [owns] names: a whole key, or the start of one that ends in a dot. */
-    fun follow(batch: Batch, from: Long, until: Long, owns: String) {
-        batch.end()
-        ledger.follow(Batch.SRC, from, until, batch.rows) { if (owns.endsWith(".")) it.startsWith(owns) else it == owns }
+    /**
+     * All Health has between [from] and [until] of the keys [owns] names: a whole key, or the start of one that ends in a dot.
+     * [coarse] is true for days long ago that are read as quarter hours: a day that has readings one by one keeps those, or it would count twice.
+     */
+    fun follow(batch: Batch, from: Long, until: Long, owns: String, coarse: Boolean) {
+        batch.end(); val z = zone()
+        fun mine(key: String) = if (owns.endsWith(".")) key.startsWith(owns) else key == owns
+        val single = if (!coarse) emptyList() else store.ofSource(Batch.SRC, localDay(from, z).toEpochDay(), localDay(until, z).toEpochDay()).filter { it.isActive && mine(it.key) }
+            .groupBy { Series.localDate(it) }.filterValues { d -> d.none { it.algo?.startsWith(Batch.QUARTER) == true } }.flatMap { it.value }
+        val days = single.mapTo(HashSet()) { Series.localDate(it) }
+        ledger.follow(Batch.SRC, from, until, batch.rows.filter { Series.localDate(it) !in days } + single, ::mine)
         ledger.add(emptyList(), batch.names)
         touched()
     }
 
     /** Stretches with a Focus on, whole hours only: the hour that is going on is written once it is over. */
     fun focus(batch: Batch, from: Long) {
-        val to = ms() / HOUR * HOUR; if (to <= from) return
-        val z = zone(); val key = Signals.PHONE_DND.key
+        if (PhoneStates.SRC in stopped) return
+        // The hours of the clock on the wall, which in India begin at half past.
+        val z = zone(); val now = ms(); val to = localTime(now, z).let { now - (it.minute * 60 + it.second) * 1000L - now % 1000 }; if (to <= from) return
+        val key = Signals.PHONE_DND.key
         ledger.follow(PhoneStates.SRC, from, to, PhoneStates.spans(Signals.PHONE_DND, batch.spans, from, to, z.id)) { it == key }
         ledger.add(emptyList(), mapOf(key to "Focus"))
-        ledger.cover(PhoneStates.SRC, localDay(from, z), localDay(to - 1, z)); touched()
+        ledger.cover(PhoneStates.SRC, localDay(from, z), localDay(to - 1, z)); ledger.readUntil(PhoneStates.SRC, to); touched()
     }
+
+    /** Every kind that is on was read from Health up to now, so what is missing until now is not there. */
+    fun readUntilNow() { ledger.readUntil(Batch.SRC, ms(), body = true); touched() }
 
     fun settle() { ledger.settleChanged(); touched() }
 
@@ -105,10 +124,20 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     fun weeks(): String = json(WeeksView.serializer(), a().views.weeks())
     /** [weekday] 1 to 7 keeps that day of the week only; 0 keeps all. */
     fun year(key: String, weekday: Int): String = json(YearView.serializer(), a().views.year(key, if (weekday in 1..7) DayOfWeek(weekday) else null))
-    fun habits(): String = json(HabitsView.serializer(), ledger.habits(a()))
+    /** The week [back] weeks ago. */
+    fun habits(back: Int): String {
+        val a = a(); val v = ledger.habits(a); val monday = dayOf(v.week).plusDays(-7 * back)
+        val asks = a.mine.shownTests().filter { it.stopped == null }.flatMap { t -> listOfNotNull(
+            t.number(a.today.minusDays(1))?.takeIf { it !in t.did }?.let { Ask(t.id, a.today.toEpochDay() - 1, true, t.plan[it] == '1', null) },
+            t.number(a.today)?.let { Ask(t.id, a.today.toEpochDay(), false, t.plan[it] == '1', t.did[it]) }) }
+        return json(HabitsPicture.serializer(), HabitsPicture(monday.toEpochDay(), if (back == 0) v.today else -1, Say.days(monday, monday.plusDays(6), a.today),
+            if (back == 0) v.rows else HabitsView.week(a, monday), v.found, v.tests, v.ideas, v.checkin, a.mine.habits.filter { it.remind }.map { it.id }, asks))
+    }
     fun graph(): String = json(LifeGraph.serializer(), LifeGraph.of(a()))
     fun sourceGraph(): String = json(LifeGraph.serializer(), LifeGraph.sources(a(), ::nameOf))
-    fun links(): String = json(kotlinx.serialization.builtins.ListSerializer(LinkView.serializer()), a().linkViews.filter { it.say != LinkWord.Say.NO })
+    fun links(): String = json(kotlinx.serialization.builtins.ListSerializer(LinkView.serializer()), a().linkViews.filter { it.explainedBy == null && !it.aside })
+    /** Links the person put away, or gave a reason for: each can come back. */
+    fun aside(): String = json(kotlinx.serialization.builtins.ListSerializer(LinkView.serializer()), a().linkViews.filter { it.aside || it.reason != null })
     fun mainKeys(): String = json(kotlinx.serialization.builtins.ListSerializer(Name.serializer()), a().views.main().map { Name(it, a().labelOf(it)) })
     /** The sensitive signals the person turned on. */
     fun opened(): List<String> = ledger.mine.open.toList()
@@ -153,16 +182,25 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
         return json(LinkPicture.serializer(), LinkPicture(v, dots, a.labelOf(x), a.labelOf(y), v.test == null && v.step >= Step.E1, idea?.change))
     }
 
+    private val stopped: Set<String> get() = store.text(STOPPED)?.split('\n')?.filterTo(HashSet()) { it.isNotEmpty() }.orEmpty()
+    private fun stopped(all: Set<String>) = store.putText(STOPPED, all.sorted().joinToString("\n").ifEmpty { null })
+    private fun sourceName(src: String) = when (src) {
+        Batch.SRC -> "Health"; "import:healthconnect" -> "Health Connect"; PhoneStates.SRC -> if (sample) "Phone" else "Focus"; "import:usage", "import:usage-daily" -> "Phone use"; PhoneStates.SRC_LOOKS -> "Phone state"; SampleRecord.SRC -> "Sample"
+        else -> a().labels[SourceGraph.appNode(src.substringAfter(':'))] ?: src.substringAfter(':').substringAfterLast('.').replaceFirstChar(Char::uppercase)
+    }
+    private fun sources(): List<SourceRow> { val off = stopped; val n = a().counts
+        return (n.keys + off).filter { it != Mine.ME }.map { SourceRow(it, sourceName(it), Say.count((n[it] ?: 0L).toInt(), "reading"), it in off) }.sortedBy { it.name } }
+
     fun settings(): String {
         val a = a(); val r = a.rules; val measures = a.selected.filter { Resolver.settles(it) && (!it.startsWith("sleep.") || it == "sleep.minutes") && a.sources.behind(it).size > 1 }.sorted()
         val base = a.snapshot?.baseline
         return json(SettingsPicture.serializer(), SettingsPicture(
             devices(null), r.main, r.order.map { Name(it.name.lowercase(), Say.kind(it)) }.distinctBy { it.label }, r.activities, measures.map { Name(it, a.labelOf(it)) }, measures.filterNot(r::isDefaultFor),
-            (a.available + Signals.SENSITIVE.filter { it !in a.available && it != "smoking.count" }).distinct().filterNot { it.startsWith(Signals.APP_MINUTES_PREFIX) }
-                .map { SignalRow(it, a.labelOf(it), Signals.kindOf(it).category.name.lowercase(), it in a.selected, it in Signals.SENSITIVE, it in a.mine.hidden) }.sortedBy { it.label },
+            (a.available + Signals.SENSITIVE).distinct().filterNot { it.startsWith(Signals.APP_MINUTES_PREFIX) }
+                .map { SignalRow(it, a.labelOf(it), Signals.kindOf(it).category.name.lowercase(), if (it in Signals.SENSITIVE) !a.mine.off(it) else it in a.selected, it in Signals.SENSITIVE, it in a.mine.hidden, a.kept[it]?.let { n -> Say.count(n, "day") }) }.sortedBy { it.label },
             base?.let { b -> NormalPicture(Say.days(LocalDate.parse(b.window.from), LocalDate.parse(b.window.until), a.today),
                 b.signals.filter { it.status == NormalStatus.OK }.map { NormalRow(it.key, a.labelOf(it.key), "${Say.value(it.key, it.low, it.unit)} to ${Say.value(it.key, it.high, it.unit)}") }) },
-            a.readings, store.span()?.let { Say.day(dayOf(it.first), a.today) }, a.mine.latitude, a.mine.checkin.on, a.mine.checkin.at,
+            a.readings, store.span()?.let { Say.day(dayOf(it.first), a.today) }, a.mine.latitude, a.mine.checkin.on, a.mine.checkin.at, sources(),
         ))
     }
 
@@ -170,32 +208,32 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     private fun devices(key: String?): List<DeviceRow> {
         val a = a(); val nodes = deviceNodes()
         fun row(id: String, used: Int, of: Int) = nodes.indexOfFirst { it.first == id }.let { i ->
-            DeviceRow(id, nameOf(id), Say.kind(nodes.getOrNull(i)?.second ?: DeviceKind.UNKNOWN), i.coerceAtLeast(0), used, of, a.rules.main == id, id in a.rules.leftOut || (key != null && id in a.rules.measure(key).leftOut)) }
+            DeviceRow(id, nameOf(id), Say.kind(nodes.getOrNull(i)?.second ?: DeviceKind.UNKNOWN), i.coerceAtLeast(0), used, of, a.rules.isMain(id), id in a.rules.leftOut || (key != null && id in a.rules.measure(key).leftOut)) }
         if (key == null) return nodes.map { (id, _) -> row(id, a.sources.edges.filter { it.from == id }.maxOfOrNull { it.used ?: it.days } ?: 0, 90) }
         val days = a.sources.edges.firstOrNull { it.from == SourceGraph.deciderOf(key) }?.days ?: 0
         val edges = a.sources.behind(key).associateBy { it.from }; val rule = a.rules.measure(key)
         fun at(i: Int) = if (i < 0) Int.MAX_VALUE else i
-        return nodes.filter { it.first in edges }.sortedWith(compareBy({ (id, kind) -> at(rule.first.indexOfFirst { it == id || it == kind.name.lowercase() }) }, { a.rules.order.indexOf(it.second) }, { if (it.first == a.rules.main) 0 else 1 }, { -(edges[it.first]?.days ?: 0) }))
+        return nodes.filter { it.first in edges }.sortedWith(compareBy({ (id, kind) -> at(rule.first.indexOfFirst { it == id || it == kind.name.lowercase() }) }, { a.rules.order.indexOf(it.second) }, { if (a.rules.isMain(it.first)) 0 else 1 }, { -(edges[it.first]?.days ?: 0) }))
             .map { (id, _) -> row(id, edges.getValue(id).days, days) }
     }
 
     fun rule(key: String): String {
         val a = a(); val r = a.resolved[key]?.values?.lastOrNull()?.rule
-        return json(RulePicture.serializer(), RulePicture(key, a.labelOf(key), devices(key), a.rules.measure(key).overlap.name.lowercase(), Signals.kindOf(key).rollup == DailyRollup.MEAN, !a.rules.isDefaultFor(key), r?.let(Say::rule).orEmpty()))
+        return json(RulePicture.serializer(), RulePicture(key, a.labelOf(key), devices(key), a.rules.measure(key).overlap.name.lowercase(), Signals.kindOf(key).rollup != DailyRollup.SUM && Resolver.ruleOf(key).let { it == Rule.ONE_SENSOR || it == Rule.WHOLE_DAY }, !a.rules.isDefaultFor(key), r?.let(Say::rule).orEmpty()))
     }
 
     fun plan(): String {
         val a = a()
-        return json(TestPlan.serializer(), TestPlan(SelfTests.ideas(a).map { i -> Idea(i.change, i.from, i.lag, results(i.results)) } , SelfTests.LENGTHS))
+        return json(TestPlan.serializer(), TestPlan(SelfTests.ideas(a).map { i -> Idea(i.change, i.from, results(i.results)) } , SelfTests.LENGTHS))
     }
     /** Results a change of the person's own can be tested on. */
     fun resultsFor(key: String): String = json(kotlinx.serialization.builtins.ListSerializer(Result.serializer()), results(if (key.isEmpty()) a().views.main().filter { a().days.days(it).size >= 14 } else listOf(key)))
-    private fun results(keys: List<String>) = keys.map { k -> Result(k, a().labelOf(k), SelfTests.LENGTHS.map { n -> SelfTests.couldNotice(a().days, k, n, a().today.minusDays(1))?.let { Say.size(k, it).drop(1) } }) }
+    private fun results(keys: List<String>) = keys.map { k -> Result(k, a().labelOf(k), SelfTests.lag(k), SelfTests.LENGTHS.map { n -> SelfTests.couldNotice(a().days, k, n, a().today.minusDays(1))?.let { Say.size(k, it).drop(1) } }) }
     fun refuses(change: String): Boolean = SelfTests.refuses(change)
 
     /** The next two weeks of reminders, so the phone can hold them while the app is closed. */
     fun reminders(): String {
-        val m = ledger.mine; if (!m.checkin.on && m.habits.none { it.remind } && m.tests.none { it.remind != null }) return "[]"
+        val m = ledger.mine; if (!m.checkin.on && m.habits.none { it.remind } && m.shownTests().none { it.remind != null }) return "[]"
         val a = a(); return json(kotlinx.serialization.builtins.ListSerializer(Reminder.serializer()), Nudges.ahead(m, ms(), zone(), 14) { h, d -> Habits.happened(h, a, dayOf(d)) == true }.map { Reminder(it.key, it.title, it.atMs) })
     }
 
@@ -206,24 +244,39 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     private fun rules(by: (SourceRules) -> SourceRules) { val was = ledger.rules; ledger.rules = by(was); back = { ledger.rules = was }; touched() }
     private fun id() = hex(randomId(), 6)
 
-    /** A tap, also one that waited in a widget: it keeps the moment it was made. */
-    fun log(key: String, value: Double, at: Long) {
-        val h = ledger.mine.habits.lastOrNull { it.key == key && it.active } ?: Habits.IDEAS.firstOrNull { it.key == key }?.let { Habit(id(), it.key, it.label, it.how, it.step, since = localDay(at, zone()).toString()) } ?: return
-        Habits.declare(ledger.mine)
-        val z = zone(); val o = Habits.reading(h, localDay(at, z), value, at, z); val d = localDay(at, z).toEpochDay()
-        val was = store.ofSource(Mine.ME, d, d).filter { it.id == o.id && it.isActive }
-        store.replace(listOf(o)); back = { if (was.isEmpty()) store.withdraw(listOf(o.id), ms(), Reconcile.BY_PERSON) else store.replace(was) }; touched()
+    /**
+     * One tap in a widget, a control or Siri, which may have waited there: it keeps the moment it was made and goes to the day it was then.
+     * Nothing is written for a habit that has ended or is off since, nor where a tap says too little.
+     */
+    fun tap(key: String, value: Double, at: Long) {
+        val h = ledger.mine.habits.lastOrNull { it.key == key && it.active } ?: return; val z = zone(); val day = localDay(at, z)
+        if (ledger.mine.off(key) || Habits.typed(key) || h.how != HabitHow.AMOUNT && h.how != HabitHow.DONE || h.how == HabitHow.DONE && ledger.logged(h, day).isNotEmpty()) return
+        Habits.declare(ledger.mine); val o = Habits.reading(h, day, value, at, z)
+        // Read back from the phone's own folder, the same tap can come twice. A tick that was cleared can be set again.
+        if (Habits.single(h)) store.replace(listOf(o)) else store.insert(listOf(o)); touched()
+    }
+
+    /** Writes a habit down for the day it was pressed on. */
+    fun log(id: String, day: Long, value: Double) {
+        val h = habit(id) ?: return; val was = ledger.logged(h, dayOf(day)); val o = ledger.log(h, dayOf(day), value)
+        back = { store.withdraw(listOf(o.id), ms(), Reconcile.BY_PERSON); ledger.unretract(if (Habits.single(h)) was else was.filter { it.id == o.id }) }; touched()
     }
     /** Takes back everything written for a habit on a day. */
     fun unlog(id: String, day: Long) { val h = habit(id) ?: return; val rows = ledger.unlog(h, dayOf(day)); back = { ledger.unretract(rows) }; touched() }
 
     private fun habit(id: String) = ledger.mine.habits.firstOrNull { it.id == id }
-    fun keepIdea(key: String) { val i = Habits.IDEAS.firstOrNull { it.key == key } ?: return; change { m -> m.copy(habits = m.habits + Habit(id(), i.key, i.label, i.how, i.step, since = ledger.today().toString())) } }
-    fun addHabit(label: String) { change { m -> val l = label.trim().take(40); m.copy(habits = m.habits + Habit(id(), Habits.keyFor(l, m.habits.map { it.key }.toSet()), l, HabitHow.DONE, since = ledger.today().toString())) } }
-    fun keepFound(id: String) { val f = ledger.findHabits(a()).firstOrNull { it.id == id } ?: return; change { m -> m.copy(habits = m.habits + Habit(id(), f.key, f.label, HabitHow.AUTOMATIC, daysAWeek = f.days.size, at = f.at, found = true, since = ledger.today().toString())) } }
+    /** The same thing kept on two phones, or taken up again, is one habit: so its id says what it is. */
+    fun keepIdea(key: String) { val i = Habits.IDEAS.firstOrNull { it.key == key } ?: return; change { m -> m.adding(Habit("h-" + key.filter(Char::isLetterOrDigit), i.key, i.label, i.how, i.step, since = ledger.today().toString())) } }
+    /** [how] is `done`, `amount` or `scale`. One that was ended and is named again goes on with its past. */
+    fun addHabit(label: String, how: String) = change { m ->
+        val l = label.trim().take(40); val h = HabitHow.valueOf(how.uppercase()); val today = ledger.today().toString()
+        val was = m.habits.firstOrNull { !it.active && it.label.equals(l, true) && it.how == h }
+        m.adding(was?.copy(ended = null, since = today) ?: Habits.keyFor(l, m.habits.map { it.key }.toSet()).let { k -> Habit("own-" + k.removePrefix(Habits.PREFIX), k, l, h, since = today) })
+    }
+    fun keepFound(id: String) { val f = ledger.findHabits(a()).firstOrNull { it.id == id } ?: return; change { m -> m.adding(Habit("found-" + f.id.filter(Char::isLetterOrDigit), f.key, f.label, HabitHow.AUTOMATIC, daysAWeek = f.days.size, at = f.at, found = true, since = ledger.today().toString())) } }
     fun notHabit(id: String) = change { it.copy(notHabits = it.notHabits + id) }
     /** [goal] 0 and [at] -1 mean none. */
-    fun editHabit(id: String, label: String, goal: Int, at: Int, remind: Boolean, step: Double) = change { m -> m.copy(habits = m.habits.map { h -> if (h.id != id) h else h.copy(label = label.trim().ifEmpty { h.label }, daysAWeek = goal.takeIf { it > 0 }, at = at.takeIf { it >= 0 }, remind = remind && at >= 0, step = if (step > 0) step else h.step) }) }
+    fun editHabit(id: String, label: String, goal: Int, at: Int, remind: Boolean, step: Double) = change { m -> m.copy(habits = m.habits.map { h -> if (h.id != id) h else h.copy(label = label.trim().ifEmpty { h.label }, daysAWeek = goal.takeIf { it > 0 }, at = at.takeIf { it >= 0 }, remind = remind && at >= 0, step = if (step > 0) step else h.step) }, names = m.habits.firstOrNull { it.id == id && it.key in m.names && label.isNotBlank() }?.let { m.names + (it.key to label.trim()) } ?: m.names) }
     fun endHabit(id: String) = change { m -> m.copy(habits = m.habits.map { if (it.id == id) it.copy(ended = ledger.today().toString()) else it }) }
     fun checkin(on: Boolean, at: Int) = change { it.copy(checkin = Checkin(on, at)) }
 
@@ -235,25 +288,37 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     }
     fun span(kind: String, from: Long, until: Long, note: String) = change { it.copy(marks = it.marks + Mark(id(), kind, dayOf(from).toString(), dayOf(until).toString(), note.trim().ifEmpty { null })) }
 
+    /** Another word for days that were named, or none any more when [kind] is null. */
+    fun remark(mark: String, kind: String?) = change { m -> m.copy(marks = m.marks.mapNotNull { if (it.id != mark) it else kind?.let { k -> it.copy(kind = k) } }) }
+
     /** [say]: `no`, `reason`, `forget`, or empty to take the word back. [reason]: a signal key or `kind:<id>`. */
     fun word(x: String, y: String, say: String, reason: String?) = change { m ->
         val rest = m.words.filterNot { it.about(x, y) && (say != "reason" || it.reason == reason) }
         m.copy(words = when (say) { "no" -> rest + LinkWord(x, y, LinkWord.Say.NO); "forget" -> rest + LinkWord(x, y, LinkWord.Say.FORGET); "reason" -> rest + LinkWord(x, y, LinkWord.Say.REASON, reason); else -> rest })
     }
-    fun rename(id: String, name: String) = change { m -> m.copy(names = if (name.isBlank()) m.names - id else m.names + (id to name.trim().take(60))) }
+    fun rename(id: String, name: String) = change { m -> m.copy(names = if (name.isBlank()) m.names - id else m.names + (id to name.trim().take(60)), habits = m.habits.map { if (it.key == id && name.isNotBlank()) it.copy(label = name.trim().take(40)) else it }) }
     fun hide(key: String, on: Boolean) = change { m -> m.copy(hidden = if (on) m.hidden + key else m.hidden - key) }
     fun merge(gone: String, stays: String) = change { m -> m.copy(merged = m.merged + (gone to stays)) }
-
-    /** A sensitive signal is opened and followed in one go. */
-    fun choose(key: String, on: Boolean) {
-        val was = ledger.chosen; val mine = ledger.mine
-        if (key in Signals.SENSITIVE) ledger.change { it.copy(open = if (on) it.open + key else it.open - key) }
-        if (was != null || key !in Signals.SENSITIVE) ledger.select(key, on)
-        back = { ledger.mine = mine; ledger.chosen = was }; touched()
+    fun split(key: String) = change { m -> m.copy(merged = m.merged - key) }
+    /** What [key] can be joined to: the same unit, and nothing that several devices settle or that is a habit of its own. */
+    fun joins(key: String): String {
+        val a = a(); val free = !Resolver.settles(key) && a.mine.habits.none { it.active && it.key == key }; val unit = Signals.kindOf(key).unit
+        return json(Joins.serializer(), Joins(if (!free) emptyList() else a.available.filter { it != key && it !in a.mine.hidden && !it.startsWith(Signals.APP_MINUTES_PREFIX) && !Resolver.settles(it) && Signals.kindOf(it).unit == unit }.map { Name(it, a.labelOf(it)) }.sortedBy { it.label },
+            a.mine.merged.filterValues { it == key }.keys.map { Name(it, a.labelOf(it)) }))
     }
 
+    /** Off means not read, not shown and in no open export. What is here of it stays, hidden, until it is on again or [dropKept]. */
+    fun choose(key: String, on: Boolean) {
+        if (key in Signals.SENSITIVE) return change { it.copy(open = if (on) it.open + key else it.open - key) }
+        ledger.select(key, on); back = { ledger.select(key, !on) }; touched()
+    }
+    /** Deletes what is kept of a sensitive signal that is off, for good. */
+    fun dropKept(key: String) { ledger.dropKept(key); back = null; touched() }
+
     fun trust(device: String, from: Long, until: Long, key: String) = rules { it.copy(stretches = it.stretches.filterNot { s -> s.key == key && s.from < until && from < s.until } + StretchChoice(from, until, device, key)) }
-    fun main(device: String?) = rules { it.copy(main = device) }
+    /** [device] leads among its own kind, or no longer does. */
+    fun main(device: String, on: Boolean) { val nodes = deviceNodes(); val kind = nodes.firstOrNull { it.first == device }?.second; val peers = nodes.filter { it.second == kind }.map { it.first }
+        rules { if (on) it.leading(device, peers) else it.copy(main = it.main?.takeIf { m -> m != device }, mains = it.mains - device) } }
     fun leader(activity: String, device: String?) = rules { it.copy(activities = if (device == null) it.activities - activity else it.activities + (activity to device)) }
     private fun ruled(r: SourceRules, key: String, first: List<String>, overlap: String, out: List<String>) = r.copy(measures = r.measures + (Resolver.groupKey(key) to MeasureRule(first, Overlap.valueOf(overlap.uppercase()), out.toSet())))
     fun keepRule(key: String, first: List<String>, overlap: String, out: List<String>) = rules { ruled(it, key, first, overlap, out) }
@@ -267,20 +332,19 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     fun startTest(change: String, from: String?, result: String, lag: Int, days: Int, remind: Int) = change { m ->
         m.copy(tests = m.tests + SelfTest(id(), change.trim().take(60), from, result, lag, ledger.today().plusDays(1).toString(), SelfTests.plan(days), remind = remind.takeIf { it >= 0 }))
     }
-    fun did(id: String, yes: Boolean) = change { m -> m.copy(tests = m.tests.map { t -> t.number(ledger.today())?.takeIf { _ -> t.id == id }?.let { t.copy(did = t.did + (it to yes)) } ?: t }) }
+    /** Whether the person did the change on [day], also on a day without it. */
+    fun did(id: String, day: Long, yes: Boolean) = change { m -> m.copy(tests = m.tests.map { t -> t.number(dayOf(day))?.takeIf { _ -> t.id == id }?.let { t.copy(did = t.did + (it to yes)) } ?: t }) }
     fun stopTest(id: String) = change { m -> m.copy(tests = m.tests.map { if (it.id == id) it.copy(stopped = ledger.today().toString()) else it }) }
+    fun removeTest(id: String) = change { m -> m.copy(tests = m.tests.filterNot { it.id == id }) }
 
     // Taking it along, and taking it away.
 
-    /** Sensitive signals that are off here. */
-    private fun off() = Signals.SENSITIVE - ledger.mine.open
-
-    /** An export that is not locked leaves out sensitive signals that are off. A locked backup keeps what the person wrote down. */
+    /** Without a passphrase only what is on goes along. With one, also what is hidden here. */
     @Throws(Exception::class)
     fun export(path: String, pass: String?) {
         val out = fileOut(path)
         val sink = ZipSink(if (pass == null) out else Age.encrypt(out, pass.toCharArray()))
-        (if (pass == null) Ledger(Without(store, off()), version, zone, clock) else ledger).export(sink); sink.close()
+        ledger.export(sink, stopped, locked = pass != null); sink.close()
     }
 
     fun check(path: String, pass: String?): String = json(Found.serializer(), try {
@@ -288,12 +352,11 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
         Found("ok", s.readings, if (s.firstMs == null) "" else Say.days(localDay(s.firstMs!!, z), localDay(s.lastMs!!, z), today))
     } catch (e: Locked) { Found("locked") } catch (e: Age.WrongPassphrase) { Found("wrong") } catch (e: Exception) { Found("bad") })
 
-    @Throws(Exception::class)
-    fun restore(path: String, pass: String?) {
-        open(path, pass) { ledger.restore(it) }
-        off().forEach { store.erase(Batch.SRC, it) }
-        back = null; touched()
-    }
+    /** All of it, or nothing. */
+    fun restore(path: String, pass: String?): String = json(Restored.serializer(), try {
+        val s = open(path, pass) { ledger.restore(it, stopped) }; stopped(stopped + s.stopped); back = null; touched()
+        Restored(true, s.leftOut.keys.map { a().labelOf(it) }.sorted(), s.stopped.map(::sourceName).sorted())
+    } catch (e: Exception) { touched(); Restored(false) })
 
     private class Locked : Exception()
     private fun <T> open(path: String, pass: String?, use: (ByteSource) -> T): T {
@@ -304,18 +367,18 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     }
 
     /**
-     * Everything Ebbflow read from Health goes, or one kind of it ([key] as in [follow]). It is deleted, not marked: Health
-     * still has it, so no export may carry it on, and reading Health again brings all of it back.
+     * [src] is not read any more, and what it said is hidden and out of every number, until [resume]. Nothing is deleted: a record that came
+     * from another iPhone holds what this one's Health may not have.
      */
-    fun forgetHealth(key: String?) {
-        store.erase(Batch.SRC, key)
-        if (key == null || key.endsWith(".") || Resolver.isBody(key)) ledger.settleAll()
-        back = null; touched()
-    }
+    fun stop(src: String) { stopped(stopped + src); ledger.withdraw(listOf(src)); back = null; touched() }
+    /** Everything [src] said is back. */
+    fun resume(src: String) { if (src !in stopped) return; stopped(stopped - src); ledger.resume(listOf(src)); back = null; touched() }
+    val healthStopped: Boolean get() = Batch.SRC in stopped
     fun deleteEverything() { store.clear(); ledger = Ledger(store, version, zone, clock); back = null; touched() }
 
     companion object {
         private const val HOUR = 3_600_000L
+        private const val STOPPED = "ios.stopped"
         private val FOREIGN = listOf("screen.", "app.", "phone.screen", "phone.unlocks", "phone.rest", "phone.dark", "phone.vibrate", "phone.first", "phone.last", "liftoff.", "runout.", "bocal.", "eeg.")
         private val DAY_KEYS = listOf("steps", "hr", "sleep.minutes", "exercise.minutes", "energy.active", "distance")
         private val JSON = Json { encodeDefaults = true; explicitNulls = false; allowSpecialFloatingPointValues = false }
@@ -326,6 +389,9 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
 
         /** Made-up days to look around in. Kept in memory only. */
         fun sample(): Desk = of(SqlStore(sqlAt(":memory:")), true).also { it.fill() }
+
+        /** Signals that stay out of sight outside the app. */
+        val sensitive: List<String> get() = Signals.SENSITIVE.toList()
 
         /** The clock's style, once at the start. */
         fun clock24(on: Boolean) { Say.h24 = on }

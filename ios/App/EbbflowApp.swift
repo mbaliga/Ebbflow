@@ -1,5 +1,6 @@
 import BackgroundTasks
 import SwiftUI
+import UserNotifications
 
 @main
 struct EbbflowApp: App {
@@ -25,12 +26,17 @@ struct EbbflowApp: App {
 }
 
 /// Health wakes the app when it has something new, so its queries must stand before launch is over.
-final class Delegate: NSObject, UIApplicationDelegate {
+final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         Background.register()
         AppModel.shared.listen()
+        UNUserNotificationCenter.current().delegate = self
         return true
     }
+
+    /// A reminder asks about a habit or a test, so it opens where both are.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async { await MainActor.run { AppModel.shared.wanted = 2 } }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner] }
 }
 
 enum Background {

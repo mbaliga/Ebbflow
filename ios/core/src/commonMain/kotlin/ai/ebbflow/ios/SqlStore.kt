@@ -73,11 +73,19 @@ class SqlStore(private val db: Sql) : RecordStore {
         return db.changed()
     }
 
-    /** Deletes what a source wrote, all of it or one key, or the keys that begin with one ending in a dot. The source still has it. */
-    fun erase(src: String, key: String? = null) {
-        if (key == null) db.run("DELETE FROM observations WHERE src = ?", listOf(listOf(src)))
-        else if (key.endsWith(".")) db.run("DELETE FROM observations WHERE src = ? AND substr(key, 1, ?) = ?", listOf(listOf(src, key.length.toLong(), key)))
-        else db.run("DELETE FROM observations WHERE src = ? AND key = ?", listOf(listOf(src, key)))
+    override fun resumeSource(src: String): Int {
+        db.run("UPDATE observations SET retracted = NULL, retracted_by = NULL WHERE src = ? AND retracted_by = ?", listOf(listOf(src, Reconcile.BY_PERSON)))
+        return db.changed()
+    }
+    override fun daysOf(keys: Collection<String>) = keys.distinct().chunked(500).flatMap { some ->
+        db.all("SELECT key, COUNT(DISTINCT day) FROM observations WHERE key IN (${marks(some.size)}) GROUP BY key", some) { it.text(0)!! to it.long(1)!!.toInt() }
+    }.toMap()
+    override fun drop(keys: Collection<String>): Int = together {
+        db.all("SELECT id, json FROM baselines") { it.text(0)!! to it.text(1)!! }.forEach { (id, json) ->
+            val was = runCatching { BaselineFile.parse(json) }.getOrNull() ?: return@forEach; val less = was.without(keys)
+            if (less !== was) db.run("UPDATE baselines SET json = ? WHERE id = ?", listOf(listOf(less.toJson(), id)))
+        }
+        keys.distinct().chunked(500).sumOf { some -> db.run("DELETE FROM observations WHERE key IN (${marks(some.size)})", listOf(some)); db.changed() }
     }
 
     private fun rows(where: String, args: List<Any?>) = db.all("SELECT $COLUMNS FROM observations WHERE $where ORDER BY at", args, ::observation)
@@ -136,18 +144,4 @@ class SqlStore(private val db: Sql) : RecordStore {
         val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = false }
         fun marks(n: Int) = List(n) { "?" }.joinToString()
     }
-}
-
-/** The record without some signals, for an export that is not locked. */
-internal class Without(private val all: RecordStore, private val off: Set<String>) : RecordStore by all {
-    private fun List<Observation>.kept() = filter { it.key !in off }
-    override fun between(from: Long, until: Long) = all.between(from, until).kept()
-    override fun ofSource(src: String, from: Long, until: Long) = all.ofSource(src, from, until).kept()
-    override fun body(from: Long, until: Long) = all.body(from, until).kept()
-    override fun bodySeen(from: Long, until: Long) = all.bodySeen(from, until).filter { it.key !in off }
-    override fun plainDays() = all.plainDays().filter { it.key !in off }
-    override fun plainSources() = all.plainSources().filter { it.key !in off }
-    override fun plainReadings(keys: Collection<String>, from: Long, until: Long) = all.plainReadings(keys.filter { it !in off }, from, until)
-    override fun settled() = all.settled().filter { it.key !in off }
-    override fun opening() = RecordStore.Opening(settled(), plainDays(), plainSources())
 }

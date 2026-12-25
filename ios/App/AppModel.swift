@@ -27,6 +27,11 @@ final class AppModel {
     private(set) var backup = Backup.state
     /// What was just done, while it can still be undone.
     private(set) var undoable: String?
+    /// Something to know that no screen shows by itself.
+    var notice: String?
+    private(set) var healthStopped = false
+    /// The room a reminder leads to.
+    var wanted: Int?
 
     private let engine = Engine.shared
     private var opened = false
@@ -58,16 +63,17 @@ final class AppModel {
         guard ready else { return }
         if let r = running { await r.value; if !again { return } }
         if let r = running { return await r.value }
-        let health = healthAsked
+        // Behind a locked screen Health keeps its readings to itself.
+        let asked = healthAsked, health = asked && UIApplication.shared.isProtectedDataAvailable
         let job = Task {
-            await engine.sync(health: health) { await AppModel.shared.show() }
+            let read = await engine.sync(health: health) { await AppModel.shared.show() }
+            if read, health == asked { lastSync = .now; UserDefaults.standard.set(lastSync, forKey: "synced") }
             await engine.backUp(always: false)
             // Before anyone who waited goes on, so the next look can start.
             running = nil; syncing = false
         }
         running = job; syncing = true
         await job.value
-        lastSync = .now; UserDefaults.standard.set(lastSync, forKey: "synced")
         if healthAsked { healthSince = await engine.firstAllowed() }
         await show()
     }
@@ -76,7 +82,7 @@ final class AppModel {
     func comeBack() async { if ready { await show() }; await sync(again: true) }
 
     private func show() async {
-        sample = await engine.sample; empty = await engine.empty; backup = Backup.state
+        sample = await engine.sample; empty = await engine.empty; healthStopped = await engine.healthStopped; backup = Backup.state
         turn += 1
         if !sample {
             await Glance.make(engine)?.write()
@@ -92,12 +98,15 @@ final class AppModel {
         do { try await engine.askHealth() } catch { return }
         healthAsked = true; UserDefaults.standard.set(true, forKey: "health")
         begin(); listen()
-        await engine.leaveSample()
+        forgetUndo(); await engine.leaveSample(); await engine.resumeHealth()
         await sync(again: true)
     }
 
-    func enterSample() async { making = true; await engine.enterSample(); making = false; begin(); await show() }
-    func leaveSample() async { await engine.leaveSample(); await show(); if healthAsked { await sync() } }
+    /// An undo belongs to the record it was made in.
+    private func forgetUndo() { fading?.cancel(); undoable = nil }
+
+    func enterSample() async { forgetUndo(); making = true; await engine.enterSample(); making = false; begin(); await show() }
+    func leaveSample() async { forgetUndo(); await engine.leaveSample(); await show(); if healthAsked { await sync() } }
 
     // MARK: Asking and telling
 
@@ -118,23 +127,49 @@ final class AppModel {
         }
     }
 
-    func undo() async { fading?.cancel(); undoable = nil; await engine.undo(); await show() }
+    func undo() async { forgetUndo(); await engine.undo(); await show() }
 
     /// A sensitive signal is asked of Health only here, at the moment it is switched on.
     func choose(_ s: SignalRow, _ on: Bool) async {
         await tell { $0.choose(key: s.key, on: on) }
         guard s.sensitive, !sample else { return }
-        if on { if healthAsked { try? await engine.askHealth(); listen(); await sync(again: true) } } else { await engine.forget(s.key); await show(); await sync(again: true) }
+        if on { if healthAsked { try? await engine.askHealth(); listen() } } else { await engine.halt() }
+        await sync(again: true)
     }
 
-    func withdrawHealth() async { healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.forgetHealth(); await show() }
+    func drop(_ s: SignalRow) async { forgetUndo(); await engine.drop(s.key); await show() }
+
+    func stopHealth() async { forgetUndo(); healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.stopHealth(); await show() }
+    /// A source only another phone has, or Focus.
+    func use(_ src: String, _ on: Bool) async { forgetUndo(); await engine.tell { if on { $0.resume(src: src) } else { $0.stop(src: src) } }; await show() }
+
+    /// Asks the iPhone for reminders, and says so when it was told no.
+    func mayRemind() async -> Bool {
+        if sample { return true }
+        if await Reminders.allowed() { return true }
+        notice = "Notifications are off for Ebbflow in the iPhone's settings."; return false
+    }
     func readAgain() async { await engine.readAgain(); await sync(again: true) }
 
     // MARK: Export, restore, backup, delete
 
     func export() async -> URL? { await engine.export() }
     func look(_ u: URL, _ pass: String?) async -> Found { await engine.look(u, pass) }
-    func restore(_ u: URL, _ pass: String?) async -> Bool { let ok = await engine.restore(u, pass); if ok { begin() }; await show(); return ok }
+    func restore(_ u: URL, _ pass: String?) async -> Bool {
+        forgetUndo()
+        let r = await engine.restore(u, pass)
+        if r.ok {
+            begin()
+            if r.stopped.contains("Health") || (await engine.healthStopped) { healthAsked = false; UserDefaults.standard.set(false, forKey: "health") }
+            let hidden = r.hidden.isEmpty ? nil : "\(r.hidden.formatted(.list(type: .and))): off here, so hidden. See Sensitive.", stopped = r.stopped.isEmpty ? nil : "\(r.stopped.formatted(.list(type: .and))): still stopped. See Sources."
+            let words = [hidden, stopped].compactMap { $0 }.joined(separator: "\n")
+            // Once the sheet or the welcome it was asked from has gone.
+            if !words.isEmpty { Task { try? await Task.sleep(for: .seconds(1)); notice = words } }
+        }
+        await show()
+        if r.ok { Task { await sync(again: true) } }
+        return r.ok
+    }
 
     /// Nil when backups now go to [u], or what is wrong with it.
     func startBackup(_ u: URL, _ pass: String) async -> String? {
@@ -146,7 +181,7 @@ final class AppModel {
     func stopBackup() { Backup.stop(); backup = Backup.state }
 
     func deleteEverything() async {
-        await engine.deleteEverything(); Backup.stop(); Inbox.empty(); FocusLog.empty(); Glance.erase()
+        forgetUndo(); await engine.deleteEverything(); Backup.stop(); Backup.forget(); Inbox.empty(); FocusLog.empty(); Glance.erase()
         for k in ["started", "health", "synced"] { UserDefaults.standard.removeObject(forKey: k) }
         started = false; healthAsked = false; lastSync = nil
         await show()
@@ -158,13 +193,15 @@ struct BackupState: Equatable { var on = false, folder: String?, last: Date?, pr
 extension Glance {
     /// What the widgets show: the first measures, and what can be logged with a tap.
     static func make(_ engine: Engine) async -> Glance? {
-        guard let t: TodayView = await engine.ask({ $0.today(day: 0, like: -1) }), let h: HabitsView = await engine.ask({ $0.habits() }) else { return nil }
-        let rows = t.rows.filter { $0.value != nil }.prefix(6).map { r in
+        guard let t: TodayView = await engine.ask({ $0.today(day: 0, like: -1) }), let h: HabitsView = await engine.ask({ $0.habits(back: 0) }) else { return nil }
+        // Others can read along on a home screen.
+        let sensitive = Engine.sensitive
+        let rows = t.rows.filter { $0.value != nil && !sensitive.contains($0.key) }.prefix(6).map { r in
             Row(key: r.key, label: r.label, value: r.text, reading: r.tag ?? "", days: r.strip.dots.map { Double(r.strip.x($0.v)) }, today: r.strip.at.map { Double(r.strip.x($0)) },
                 box: r.strip.box.map { b in [b.low, b.q1, b.mid, b.q3, b.high].map { Double(r.strip.x($0)) } })
         }
-        let quick = h.rows.filter { $0.how == .amount || $0.how == .done }.map { Quick(key: $0.key, label: $0.label, symbol: symbol($0.key), step: $0.how == .amount ? $0.step : 1, text: $0.today == nil ? "" : $0.how == .done ? "Done" : $0.text, done: ($0.today ?? 0) > 0) }
-        return Glance(day: t.day.date, headline: t.headline, rows: Array(rows), quick: quick)
+        let quick = h.rows.filter { ($0.how == .amount || $0.how == .done) && !$0.typed && !sensitive.contains($0.key) }.map { Quick(key: $0.key, label: $0.label, symbol: symbol($0.key), step: $0.how == .amount ? $0.step : 1, text: $0.today == nil ? "" : $0.how == .done ? "Done" : $0.text, done: ($0.today ?? 0) > 0) }
+        return Glance(day: t.day.date, headline: t.outside, rows: Array(rows), quick: quick)
     }
 
     static func symbol(_ key: String) -> String {

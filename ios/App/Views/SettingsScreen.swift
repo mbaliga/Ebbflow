@@ -9,8 +9,9 @@ struct SettingsScreen: View {
         List {
             Section {
                 if model.healthAsked { Button { UIApplication.shared.open(URL(string: "x-apple-health://")!) } label: { LabeledContent { Text(model.lastSync.map { $0.formatted(.relative(presentation: .named)) } ?? "–") } label: { Label("Health", systemImage: "heart.text.square") } }.tint(Look.ink).accessibilityHint("Opens Health") }
-                else { LabeledContent { Button("Allow") { Task { await model.connectHealth() } } } label: { Label("Health", systemImage: "heart.text.square") } }
+                else { LabeledContent { Button(model.healthStopped ? "Read again" : "Allow") { Task { await model.connectHealth() } } } label: { Label("Health", systemImage: "heart.text.square") } }
                 if let d = model.healthSince { LabeledContent("Allowed from", value: d.formatted(date: .abbreviated, time: .omitted)) }
+                row("Sources", "tray.and.arrow.down", .sources)
                 row("Focus", "moon.circle", .focus)
                 row("Devices", "applewatch", .devices)
                 row("Signals", "waveform.path", .signals)
@@ -65,7 +66,7 @@ struct DevicesScreen: View {
             List {
                 Section {
                     ForEach(s.devices) { d in
-                        Button { let id = d.main ? nil : d.id; Task { await model.tell(d.main ? "No main device" : "\(d.name) is main") { $0.main(device: id) } } } label: {
+                        Button { let id = d.id, on = !d.main; Task { await model.tell(on ? "\(d.name) is main" : "\(d.name) is not main") { $0.main(device: id, on: on) } } } label: {
                             HStack(spacing: 12) {
                                 Swatch(d.texture)
                                 VStack(alignment: .leading) { Text(d.name).foregroundStyle(Look.ink); Text(d.kind).font(.caption).foregroundStyle(Look.mid) }
@@ -134,9 +135,10 @@ private struct RuleEditor: View {
                 }
                 .onMove { order.move(fromOffsets: $0, toOffset: $1) }
             } header: { Text("First to last") } footer: { Text(rule.info) }
-            Section("Overlap") {
-                Picker("Overlap", selection: $overlap) { Text("One leads").tag("lead"); if rule.level { Text("Average").tag("average") }; Text("Show both").tag("both") }.pickerStyle(.segmented).labelsHidden()
-            }
+            // The average of two counts, or of two nights, means nothing.
+            if rule.level { Section("Overlap") {
+                Picker("Overlap", selection: $overlap) { Text("One leads").tag("lead"); Text("Average").tag("average") }.pickerStyle(.segmented).labelsHidden()
+            } }
             if changed, let effect { Section { Text(effect).foregroundStyle(Look.mid) } }
             if rule.own && !changed { Button("Reset") { let k = rule.key; Task { await model.tell("Reset") { $0.resetRule(key: k) } } } }
         }
@@ -152,11 +154,17 @@ private struct RuleEditor: View {
 struct SignalsScreen: View {
     @Environment(AppModel.self) private var model
     let sensitive: Bool
+    @State private var dropping: SignalRow?
     private static let groups = [("activity", "Movement"), ("heart", "Heart"), ("sleep", "Sleep"), ("mind", "Mind"), ("device", "Phone"), ("practice", "Habits"), ("context", "Around you"), ("other", "Other")]
     var body: some View {
         Asking(0, { $0.settings() }) { (s: SettingsPicture) in
             List {
-                if sensitive { Section { ForEach(s.signals.filter(\.sensitive)) { toggle($0) } } footer: { Text("Off: not read, and not in an export.") } } else {
+                if sensitive {
+                    Section { ForEach(s.signals.filter(\.sensitive)) { r in
+                        toggle(r)
+                        if let k = r.kept { HStack { Text("\(k) kept, hidden").font(.subheadline).foregroundStyle(Look.mid); Spacer(); Button("Delete", role: .destructive) { dropping = r }.buttonStyle(.borderless).accessibilityLabel("Delete \(r.label)") } }
+                    } } footer: { Text("Off: not read, not shown, not exported.") }
+                } else {
                     ForEach(Self.groups, id: \.0) { g in
                         let own = s.signals.filter { $0.category == g.0 && !$0.sensitive }
                         if !own.isEmpty { Section(g.1) { ForEach(own) { toggle($0) } } }
@@ -165,6 +173,9 @@ struct SignalsScreen: View {
             }
         }
         .navigationTitle(sensitive ? "Sensitive" : "Signals").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(dropping.map { "Deletes \($0.kept ?? "") of \($0.label.lowercased()) for good." } ?? "", isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), titleVisibility: .visible, presenting: dropping) { r in
+            Button("Delete", role: .destructive) { Task { await model.drop(r) } }
+        }
     }
 
     private func toggle(_ s: SignalRow) -> some View {
@@ -202,23 +213,40 @@ struct FocusScreen: View {
 }
 
 struct PrivacyScreen: View {
-    @Environment(AppModel.self) private var model
-    @State private var removing = false
     var body: some View {
         List {
             Section { row("iphone", "Stays on this iPhone"); row("wifi.slash", "No network"); row("person.slash", "No account"); row("icloud.slash", "Not in iCloud") }
             Section("Reads from Health") { Text(HealthTypes.all.filter { !$0.sensitive }.map(\.name).joined(separator: ", ")).font(.subheadline) }
-            if model.healthAsked {
-                Section {
-                    Button("Read Health again") { Task { await model.readAgain() } }.disabled(model.syncing)
-                    Button("Stop and remove Health", role: .destructive) { removing = true }
-                }
-            }
         }
         .navigationTitle("Privacy").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Remove what came from Health?", isPresented: $removing, titleVisibility: .visible) { Button("Remove", role: .destructive) { Task { await model.withdrawHealth() } } }
     }
     private func row(_ symbol: String, _ text: String) -> some View { Label(text, systemImage: symbol).foregroundStyle(Look.ink) }
+}
+
+/// Where readings come from. A source that is stopped is not read, and what it said is hidden until it is read again.
+struct SourcesScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var stopping: SourceRow?
+    var body: some View {
+        Asking(0, { $0.settings() }) { (s: SettingsPicture) in
+            List {
+                ForEach(s.sources) { r in
+                    HStack {
+                        VStack(alignment: .leading) { Text(r.name); Text(r.stopped ? "Stopped, hidden" : r.readings).font(.subheadline).foregroundStyle(Look.mid) }.accessibilityElement(children: .combine)
+                        Spacer()
+                        if !model.sample { Button(r.stopped ? "Read again" : "Stop") { if r.stopped { use(r, true) } else { stopping = r } }.buttonStyle(.borderless).accessibilityLabel("\(r.stopped ? "Read" : "Stop") \(r.name)\(r.stopped ? " again" : "")") }
+                    }
+                }
+                if s.sources.isEmpty { Text("–").foregroundStyle(Look.mid) }
+                if model.healthAsked && !model.sample { Section { Button("Read all of Health again") { Task { await model.readAgain() } }.disabled(model.syncing) } }
+            }
+        }
+        .navigationTitle("Sources").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(stopping.map { "Not read, and its \($0.readings) hidden, until you read it again." } ?? "", isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }), titleVisibility: .visible, presenting: stopping) { r in
+            Button("Stop", role: .destructive) { use(r, false) }
+        }
+    }
+    private func use(_ r: SourceRow, _ on: Bool) { Task { if r.src == "import:healthkit" { if on { await model.connectHealth() } else { await model.stopHealth() } } else { await model.use(r.src, on) } } }
 }
 
 struct BackupScreen: View {
@@ -263,6 +291,8 @@ struct BackupScreen: View {
 
 struct MoveScreen: View {
     @Environment(AppModel.self) private var model
+    /// On a new iPhone there is nothing to export yet.
+    var only = false
     @State private var exported: URL?
     @State private var working = false
     @State private var picking = false
@@ -274,14 +304,14 @@ struct MoveScreen: View {
 
     var body: some View {
         List {
-            Section {
+            if !only { Section {
                 if let e = exported { ShareLink("Save or send", item: e) }
                 else { Button { working = true; Task { exported = await model.export(); working = false; if exported == nil { problem = "No room. Free some space." } } } label: { HStack { Text("Export"); Spacer(); if working { ProgressView() } } }.disabled(working || model.sample) }
-            } footer: { Text("Opens on Android and Ubuntu Touch. Not locked. Sensitive signals that are off stay out.") }
-            Section { Button("Restore") { picking = true }.disabled(working || model.sample) }
+            } footer: { Text("Opens on Android and Ubuntu Touch. Not locked. What is off or stopped stays out.") } }
+            Section { Button { picking = true } label: { HStack { Text("Restore"); Spacer(); if only && working { ProgressView() } } }.disabled(working || model.sample) } footer: { Text("An export or a backup. Adds to what is here.") }
             if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Look.warn) }
         }
-        .navigationTitle("Export and restore").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(only ? "Restore" : "Export and restore").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .data]) { r in if case let .success(u) = r { file = u; pass = ""; Task { await look() } } }
         .alert("Passphrase", isPresented: $asking) {
             SecureField("Passphrase", text: $pass)

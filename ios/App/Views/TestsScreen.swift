@@ -3,25 +3,27 @@ import SwiftUI
 /// One change, one result, on days picked at random before the start.
 struct TestCard: View {
     @Environment(AppModel.self) private var model
-    let test: TestView
+    let test: TestView, asks: [TestAsk]
 
     var body: some View {
         let id = test.id
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(test.title) → \(test.result)")
-                Text([test.word, test.kept.map { $0.prefix(1).lowercased() + $0.dropFirst() }].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Look.mid)
+                Text([test.word, test.ready.map { "result \($0)" }, test.kept.map { $0.prefix(1).lowercased() + $0.dropFirst() }].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Look.mid)
             }
             .accessibilityElement(children: .ignore).accessibilityLabel(test.aloud)
             Plan(test: test)
-            if let on = test.today {
-                HStack(spacing: 12) {
-                    Label(on ? "Today: do it" : "Today: don't", systemImage: on ? "circle.fill" : "circle").font(.subheadline)
-                    Spacer()
-                    let kept = test.did["\(test.dayNumber)"]
-                    ForEach([true, false], id: \.self) { yes in
-                        Button(yes ? "Kept" : "Missed") { Task { await model.tell(yes ? "Kept" : "Missed") { $0.did(id: id, yes: yes) } } }
-                            .buttonStyle(.bordered).tint(kept == yes ? Look.violet : Look.ink).accessibilityAddTraits(kept == yes ? .isSelected : [])
+            // An evening is known the next morning, so yesterday is asked about until it is answered.
+            ForEach(asks, id: \.day) { ask in
+                let words = ask.on ? ["Did it", "Didn't"] : ["Did it anyway", "As usual"]
+                VStack(alignment: .leading, spacing: 8) {
+                    Label((ask.yesterday ? "Yesterday: " : "Today: ") + (ask.on ? "do it" : "as usual"), systemImage: ask.on ? "circle.fill" : "circle").font(.subheadline)
+                    HStack(spacing: 12) {
+                        ForEach([true, false], id: \.self) { yes in
+                            Button(words[yes ? 0 : 1]) { Task { await model.tell(words[yes ? 0 : 1]) { $0.did(id: id, day: ask.day, yes: yes) } } }
+                                .buttonStyle(.bordered).tint(ask.did == yes ? Look.violet : Look.ink).accessibilityAddTraits(ask.did == yes ? .isSelected : [])
+                        }
                     }
                 }
             }
@@ -30,6 +32,7 @@ struct TestCard: View {
                 if let s = test.strip { ForEach([true, false], id: \.self) { on in HStack(spacing: 10) { Text(on ? "With" : "Without").font(.footnote).foregroundStyle(Look.mid).frame(width: 60, alignment: .leading); dots(on ? test.with : test.without, s) } } }
             }
             if test.verdict == .running { Button("Stop") { Task { await model.tell("Stopped") { $0.stopTest(id: id) } } }.font(.subheadline).foregroundStyle(Look.mid).frame(minHeight: 44) }
+            else { Button("Remove") { Task { await model.tell("Removed") { $0.removeTest(id: id) } } }.font(.subheadline).foregroundStyle(Look.mid).frame(minHeight: 44) }
         }
     }
 
@@ -71,11 +74,12 @@ struct NewTestScreen: View {
     @State private var change = ""
     @State private var cause: String?
     @State private var key = ""
-    @State private var after = 1
     @State private var length = 1
     @State private var remind = true
     @State private var at = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now)!
     @State private var refused = false
+    /// The idea that was picked, for as long as its words stand.
+    @State private var picked = ""
 
     var body: some View {
         Form {
@@ -98,19 +102,20 @@ struct NewTestScreen: View {
         .task {
             plan = await model.ask { $0.plan() }
             let r = result; results = await model.ask { $0.resultsFor(key: r) } ?? []
-            change = idea ?? ""; cause = from.isEmpty ? nil : from; after = lag; key = results.first?.key ?? ""
+            change = idea ?? ""; cause = from.isEmpty ? nil : from; picked = change; key = results.first?.key ?? ""
         }
-        .onChange(of: change) { refused = false }
+        // A change in the person's own words is not the idea's any more.
+        .onChange(of: change) { refused = false; if change != picked { cause = from.isEmpty ? nil : from } }
     }
 
-    private func take(_ i: TestIdea) { change = i.change; cause = i.from; after = i.lag; results = i.results; key = i.results.first?.key ?? "" }
+    private func take(_ i: TestIdea) { picked = i.change; change = i.change; cause = i.from; results = i.results; key = i.results.first?.key ?? "" }
 
     private func start() {
         guard let p = plan else { return }
-        let c = change, f = cause, k = key, l = Int32(after), n = Int32(p.lengths[length]), minutes = Int32(Calendar.current.component(.hour, from: at) * 60 + Calendar.current.component(.minute, from: at)), ask = remind
+        let c = change, f = cause, k = key, own = results.first { $0.key == key }?.lag ?? 0, l = Int32(key == result && cause == from ? max(own, lag) : own), n = Int32(p.lengths[length]), minutes = Int32(Calendar.current.component(.hour, from: at) * 60 + Calendar.current.component(.minute, from: at)), ask = remind
         Task {
             if await model.ask({ $0.refuses(change: c) ? "true" : "false" }) ?? false { refused = true; return }
-            let r = ask && !model.sample ? await Reminders.allowed() : false
+            let r = ask ? await model.mayRemind() : false
             await model.tell("Starts tomorrow") { $0.startTest(change: c, from: f, result: k, lag: l, days: n, remind: r ? minutes : -1) }; dismiss()
         }
     }

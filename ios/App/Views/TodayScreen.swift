@@ -15,6 +15,7 @@ struct TodayScreen: View {
                 Asking(like, { $0.today(day: 0, like: Int32(like)) }) { (t: TodayView) in
                     VStack(alignment: .leading, spacing: 30) {
                         head(t)
+                        if model.syncing && (model.empty || t.rows.prefix(t.first).contains { $0.value == nil }) { HStack(spacing: 10) { ProgressView(); Text("Reading").foregroundStyle(Look.mid) }.accessibilityElement(children: .combine) }
                         ForEach(all ? t.rows : Array(t.rows.prefix(t.first))) { row in
                             NavigationLink(value: Route.measure(row.key, t.day)) { MeasureLine(row: row) }.buttonStyle(.plain)
                         }
@@ -111,7 +112,7 @@ struct MeasureScreen: View {
                     }
                     .accessibilityElement(children: .ignore).accessibilityLabel(m.row.aloud)
                     if (m.hours + m.usualHours).contains(where: { ($0 ?? 0) > 0 }) { Section2(title: "Hours") { VStack(spacing: 4) { HoursView(hours: m.hours, usual: m.usualHours); HourAxis() } } }
-                    if m.year.week.contains(where: { $0.dots.count > 1 }) { Section2(title: "Week") { ColumnsView(columns: m.year.week, lo: m.year.lo, hi: m.year.hi, title: "\(m.row.label) by weekday") } }
+                    if m.year.week.contains(where: { $0.dots.count > 1 }) { Section2(title: "Week") { ColumnsView(columns: m.year.week, lo: m.year.lo, hi: m.year.hi, title: "\(m.row.label) by weekday: \(m.year.weekAloud)") } }
                     if m.year.months.count > 1 { Section2(title: "Year") { ColumnsView(columns: m.year.months, lo: m.year.lo, hi: m.year.hi, title: m.year.aloud) } }
                     if !m.changes.isEmpty { Section2(title: "Changes") { ForEach(m.changes) { ChangeLine(change: $0) } } }
                     if !links.isEmpty { Section2(title: "Links") { ForEach(links) { l in NavigationLink(value: Route.link(l.id)) { LinkLine(link: l) }.buttonStyle(.plain) } } }
@@ -154,7 +155,8 @@ struct ChangeLine: View {
             }
             Spacer()
             Menu {
-                ForEach(KindMenu.all, id: \.id) { k in Button(k.name, systemImage: k.symbol) { Task { await model.tell(k.name) { $0.span(kind: k.id, from: c.from, until: c.until, note: "") } } } }
+                ForEach(KindMenu.all, id: \.id) { k in Button(k.name, systemImage: k.symbol) { Task { await model.tell(k.name) { if let m = c.mark { $0.remark(mark: m, kind: k.id) } else { $0.span(kind: k.id, from: c.from, until: c.until, note: "") } } } } }
+                if let m = c.mark { Divider(); Button("Remove", systemImage: "xmark", role: .destructive) { Task { await model.tell("Removed") { $0.remark(mark: m, kind: nil) } } } }
             } label: { Group { if let r = c.reason { Label(r, systemImage: KindMenu.all.first { $0.name == r }?.symbol ?? "tag") } else { Text("Why?") } }.font(.subheadline).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
         }
         .accessibilityElement(children: .contain)

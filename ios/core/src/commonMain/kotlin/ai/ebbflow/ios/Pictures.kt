@@ -1,6 +1,11 @@
 package ai.ebbflow.ios
 
+import ai.ebbflow.rhythm.Checkin
+import ai.ebbflow.rhythm.FoundHabit
+import ai.ebbflow.rhythm.HabitIdea
+import ai.ebbflow.rhythm.HabitRow
 import ai.ebbflow.rhythm.LinkView
+import ai.ebbflow.rhythm.TestView
 import kotlinx.serialization.Serializable
 
 // What the iPhone draws beside the engine's own views. All of it crosses to Swift as JSON.
@@ -40,7 +45,11 @@ data class Pair2(val x: Double, val y: Double)
 data class RulePicture(val key: String, val label: String, val devices: List<DeviceRow>, val overlap: String, val level: Boolean, val own: Boolean, val info: String)
 
 @Serializable
-data class SignalRow(val key: String, val label: String, val category: String, val on: Boolean, val sensitive: Boolean, val hidden: Boolean)
+data class SignalRow(val key: String, val label: String, val category: String, val on: Boolean, val sensitive: Boolean, val hidden: Boolean, /** Days that are still here of one that is off, as `12 days`. */ val kept: String? = null)
+
+/** Somewhere readings came from. A stopped one is not read, and what it said is hidden. */
+@Serializable
+data class SourceRow(val src: String, val name: String, val readings: String, val stopped: Boolean)
 
 @Serializable
 data class NormalRow(val key: String, val label: String, val text: String)
@@ -52,18 +61,39 @@ data class NormalPicture(val dates: String, val rows: List<NormalRow>)
 data class SettingsPicture(
     val devices: List<DeviceRow>, val main: String?, val order: List<Name>, val leaders: Map<String, String>, val measures: List<Name>, val ruled: List<String>,
     val signals: List<SignalRow>, val normal: NormalPicture?, val readings: Long, val since: String?, val latitude: Int?, val checkin: Boolean, val checkinAt: Int,
+    val sources: List<SourceRow>,
 )
 
 @Serializable
 data class TestPlan(val ideas: List<Idea>, val lengths: List<Int>)
 @Serializable
-data class Idea(val change: String, val from: String?, val lag: Int, val results: List<Result>)
+data class Idea(val change: String, val from: String?, val results: List<Result>)
 @Serializable
-data class Result(val key: String, val label: String, /** What a test of each length would notice. */ val notice: List<String?>)
+data class Result(val key: String, val label: String, /** 1 for a night, which is filed under the day it ends on. */ val lag: Int, /** What a test of each length would notice. */ val notice: List<String?>)
 
 /** What a file holds, before anything of it is kept. */
 @Serializable
 data class Found(/** `ok`, `locked`, `wrong` or `bad`. */ val state: String, val readings: Int = 0, val dates: String = "")
+
+/** What a restore did not show: names of what stays hidden, and of what stays stopped. */
+@Serializable
+data class Restored(val ok: Boolean, val hidden: List<String> = emptyList(), val stopped: List<String> = emptyList())
+
+/** A week of habits. [today] is -1 in a week that is over. */
+@Serializable
+data class HabitsPicture(
+    val week: Long, val today: Int, val title: String, val rows: List<HabitRow>, val found: List<FoundHabit>, val tests: List<TestView>, val ideas: List<HabitIdea>, val checkin: Checkin,
+    /** Habits with a reminder. */
+    val reminding: List<String>, val asks: List<Ask>,
+)
+
+/** A day of a test the person can still speak about: today, or yesterday until it is answered. */
+@Serializable
+data class Ask(val test: String, val day: Long, val yesterday: Boolean, /** Whether the change was due. */ val on: Boolean, val did: Boolean?)
+
+/** Signals [same] as one could be, and those joined to it already. */
+@Serializable
+data class Joins(val same: List<Name>, val joined: List<Name>)
 
 /** One of the engine's nudges, ready for the phone to hold. */
 @Serializable

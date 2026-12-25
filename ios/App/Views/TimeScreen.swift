@@ -260,7 +260,7 @@ private struct Year: View {
                         Text("All").tag(0)
                         ForEach(1..<8) { d in Text(Calendar.current.veryShortStandaloneWeekdaySymbols[d % 7]).accessibilityLabel(Calendar.current.weekdaySymbols[d % 7]).tag(d) }
                     }.pickerStyle(.segmented)
-                    Section2(title: "Week") { ColumnsView(columns: y.week, lo: y.lo, hi: y.hi, title: "\(y.label) by weekday") }
+                    Section2(title: "Week") { ColumnsView(columns: y.week, lo: y.lo, hi: y.hi, title: "\(y.label) by weekday: \(y.weekAloud)") }
                 }
             }
         }

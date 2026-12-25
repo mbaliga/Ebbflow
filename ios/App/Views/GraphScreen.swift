@@ -8,6 +8,9 @@ struct GraphScreen: View {
     @State private var search = ""
     @SceneStorage("graph.sources") private var sources = false
     @State private var links: [LinkView] = []
+    @State private var aside: [LinkView] = []
+    @State private var joins: Joins?
+    private struct Near: Hashable { var id: String?, turn: Int }
     @State private var naming: LifeNode?
     @State private var name = ""
 
@@ -23,7 +26,8 @@ struct GraphScreen: View {
         .searchable(text: $search, prompt: "Find")
         .toolbar { ToolbarItem(placement: .principal) { Picker("Map", selection: $sources) { Text("Life").tag(false); Text("Sources").tag(true) }.pickerStyle(.segmented).frame(maxWidth: 200) } }
         .onChange(of: sources) { focus = nil; month = -1 }
-        .task(id: model.turn) { links = await model.ask { $0.links() } ?? [] }
+        .task(id: model.turn) { links = await model.ask { $0.links() } ?? []; aside = await model.ask { $0.aside() } ?? [] }
+        .task(id: Near(id: focus, turn: model.turn)) { joins = nil; if let id = focus { joins = await model.ask { $0.joins(key: id) } } }
         .alert("Name", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("Name", text: $name)
             Button("Save") { if let id = naming?.id { let n = name; Task { await model.tell("Renamed") { $0.rename(id: id, name: n) } } } }
@@ -43,7 +47,10 @@ struct GraphScreen: View {
                 }
             }
             if let hits, !hits.isEmpty, focus == nil { ForEach(g.nodes.filter { hits.contains($0.id) }.prefix(6)) { n in Button { focus = n.id; search = "" } label: { Text(n.label).frame(minHeight: 44) }.buttonStyle(.plain) } }
-            if let id = focus, let n = g.nodes.first(where: { $0.id == id }) { chosen(n, g) } else if !sources { list(links) }
+            if let id = focus, let n = g.nodes.first(where: { $0.id == id }) { chosen(n, g) } else if !sources {
+                list(links)
+                if !aside.isEmpty { Section2(title: "Your word") { list(aside) } }
+            }
         }
     }
 
@@ -58,7 +65,8 @@ struct GraphScreen: View {
                     Button("Rename", systemImage: "pencil") { name = n.label; naming = n }
                     if measured {
                         Button("Hide", systemImage: "eye.slash") { focus = nil; Task { await model.tell("Hidden") { $0.hide(key: key, on: true) } } }
-                        Menu("Same as", systemImage: "arrow.triangle.merge") { ForEach(g.nodes.filter { $0.category == n.category && $0.id != key && $0.kind == n.kind }) { o in Button(o.label) { focus = nil; let stays = o.id; Task { await model.tell("Joined") { $0.merge(gone: key, stays: stays) } } } } }
+                        if let j = joins, !j.same.isEmpty { Menu("Same as", systemImage: "arrow.triangle.merge") { ForEach(j.same) { o in Button(o.label) { focus = nil; Task { await model.tell("Joined") { $0.merge(gone: key, stays: o.key) } } } } } }
+                        ForEach(joins?.joined ?? []) { o in Button("Split \(o.label)", systemImage: "arrow.triangle.branch") { Task { await model.tell("Split") { $0.split(key: o.key) } } } }
                     }
                 }.labelStyle(.iconOnly).frame(width: 44, height: 44)
             }
@@ -162,6 +170,13 @@ struct LinkScreen: View {
                         if let r = p.view.range { Text(r).font(.subheadline).foregroundStyle(Look.mid).monospacedDigit() }
                     }
                     .accessibilityElement(children: .ignore).accessibilityLabel(p.view.aloud)
+                    if let s = p.view.say, s != "reason" || p.view.reason != nil {
+                        HStack {
+                            Text(s == "no" ? "You said it can't be" : s == "forget" ? "You put it away" : "Your reason: \(p.view.reason ?? "")")
+                            Spacer()
+                            Button(s == "reason" ? "Remove" : "Bring back") { say("", nil, "Back in") }.frame(minHeight: 44)
+                        }
+                    }
                     Scatter(p: p)
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(p.view.climbs, id: \.self) { c in

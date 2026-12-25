@@ -24,10 +24,10 @@ struct MeasureRow: Codable, Hashable, Identifiable {
 struct KindOfDay: Codable, Hashable, Identifiable { var id, label: String }
 struct LikeChoice: Codable, Hashable { var label: String, days: Int }
 struct TodayView: Codable, Hashable {
-    var day: Int64, title, headline: String, kinds: [KindOfDay], choices: [LikeChoice], chosen: Int, rows: [MeasureRow], first: Int, upToHour: Int?, sample: Bool
+    var day: Int64, title, headline, outside: String, kinds: [KindOfDay], choices: [LikeChoice], chosen: Int, rows: [MeasureRow], first: Int, upToHour: Int?, sample: Bool
 }
 struct ChangeMark: Codable, Hashable, Identifiable {
-    var key, label: String, from, until: Int64, up: Bool, text, dates: String, reason: String?
+    var key, label: String, from, until: Int64, up: Bool, text, dates: String, reason, mark: String?
     var id: String { "\(key)@\(from)" }
 }
 struct MarkSpan: Codable, Hashable, Identifiable { var id, kind, label: String, from, until: Int64 }
@@ -37,7 +37,7 @@ struct Trace: Codable, Hashable, Identifiable {
 }
 struct WeeksView: Codable, Hashable { var from, until: Int64, traces: [Trace], marks: [MarkSpan], changes: [ChangeMark] }
 struct BoxCol: Codable, Hashable { var label: String, dots: [Dot], box: Box?, mid: Double? }
-struct YearView: Codable, Hashable { var key, label: String, lo, hi: Double, months, week: [BoxCol], aloud: String }
+struct YearView: Codable, Hashable { var key, label: String, lo, hi: Double, months, week: [BoxCol], aloud, weekAloud: String }
 struct MeasureView: Codable, Hashable { var row: MeasureRow, like: String, hours, usualHours: [Double?], year: YearView, usual: String?, changes: [ChangeMark] }
 
 enum HabitHow: String, Codable { case done, amount, scale, automatic }
@@ -46,15 +46,20 @@ struct HabitRow: Codable, Hashable, Identifiable {
     var id, key, label: String, how: HabitHow, step: Double, week: [DayCell], texts: [String?], done: Int, goal: Int?, text: String, weeks: [Int], today: Double?, at: Int?, scale: [String], aloud: String
     /// A period counts from nothing, every other scale from one.
     var lowest: Int { key == "cycle.flow" ? 0 : 1 }
+    /// A number read off a scale: no tap can add to it.
+    var typed: Bool { key == "weight.kg" }
 }
 struct FoundHabit: Codable, Hashable, Identifiable { var id, key, label: String, days: [Int], at, seen, of: Int }
 struct HabitIdea: Codable, Hashable, Identifiable { var key, label: String, how: HabitHow, step: Double; var id: String { key } }
 struct Checkin: Codable, Hashable { var on: Bool, at: Int }
 enum Verdict: String, Codable { case running, likely, no_clear, too_few, stopped }
 struct TestView: Codable, Hashable, Identifiable {
-    var id, title, result: String, verdict: Verdict, plan: String, did: [String: Bool], dayNumber, days: Int, today: Bool?, word: String, effect, range: String?, with, without: [Dot], strip: Strip?, kept: String?, aloud: String
+    var id, title, result: String, verdict: Verdict, plan: String, did: [String: Bool], dayNumber, days: Int, today: Bool?, word: String, effect, range, ready: String?, with, without: [Dot], strip: Strip?, kept: String?, aloud: String
 }
-struct HabitsView: Codable, Hashable { var week: Int64, today: Int, rows: [HabitRow], found: [FoundHabit], tests: [TestView], ideas: [HabitIdea], checkin: Checkin, evening: [HabitRow] }
+/// A day of a test the person can still speak about.
+struct TestAsk: Codable, Hashable { var test: String, day: Int64, yesterday, on: Bool, did: Bool? }
+/// A week of habits. `today` is -1 in a week that is over.
+struct HabitsView: Codable, Hashable { var week: Int64, today: Int, title: String, rows: [HabitRow], found: [FoundHabit], tests: [TestView], ideas: [HabitIdea], checkin: Checkin, reminding: [String], asks: [TestAsk] }
 
 struct Climb: Codable, Hashable { var step: Step, label: String, passed: Bool, info: String }
 struct LinkView: Codable, Hashable, Identifiable {
@@ -86,15 +91,18 @@ struct DayPicture: Codable, Hashable {
     var day: Int64, title: String, length: Double, now: Double?, key: String, keys: [Name], devices: [Lane], settled: Lane?, phone: [Lane], hours: [Double?], text: String, parts: [Part], certainty: String?, overlaps: Bool, aloud: String
 }
 struct RulePicture: Codable, Hashable { var key, label: String, devices: [DeviceRow], overlap: String, level, own: Bool, info: String }
-struct SignalRow: Codable, Hashable, Identifiable { var key, label, category: String, on, sensitive, hidden: Bool; var id: String { key } }
+struct SignalRow: Codable, Hashable, Identifiable { var key, label, category: String, on, sensitive, hidden: Bool, kept: String?; var id: String { key } }
+struct SourceRow: Codable, Hashable, Identifiable { var src, name, readings: String, stopped: Bool; var id: String { src } }
 struct NormalPicture: Codable, Hashable { struct Row: Codable, Hashable, Identifiable { var key, label, text: String; var id: String { key } }; var dates: String, rows: [Row] }
 struct SettingsPicture: Codable, Hashable {
-    var devices: [DeviceRow], main: String?, order: [Name], leaders: [String: String], measures: [Name], ruled: [String], signals: [SignalRow], normal: NormalPicture?, readings: Int, since: String?, latitude: Int?, checkin: Bool, checkinAt: Int
+    var devices: [DeviceRow], main: String?, order: [Name], leaders: [String: String], measures: [Name], ruled: [String], signals: [SignalRow], normal: NormalPicture?, readings: Int, since: String?, latitude: Int?, checkin: Bool, checkinAt: Int, sources: [SourceRow]
 }
 struct TestPlan: Codable, Hashable { var ideas: [TestIdea], lengths: [Int] }
-struct TestIdea: Codable, Hashable { var change: String, from: String?, lag: Int, results: [TestResult] }
-struct TestResult: Codable, Hashable, Identifiable { var key, label: String, notice: [String?]; var id: String { key } }
+struct TestIdea: Codable, Hashable { var change: String, from: String?, results: [TestResult] }
+struct TestResult: Codable, Hashable, Identifiable { var key, label: String, lag: Int, notice: [String?]; var id: String { key } }
 struct Found: Codable, Hashable { var state: String, readings: Int, dates: String }
+struct Restored: Codable, Hashable { var ok: Bool, hidden, stopped: [String] }
+struct Joins: Codable, Hashable { var same, joined: [Name] }
 struct Reminder: Codable, Hashable { var id, text: String, at: Int64 }
 
 extension Int64 {
