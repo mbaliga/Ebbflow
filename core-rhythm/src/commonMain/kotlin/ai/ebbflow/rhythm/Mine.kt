@@ -83,7 +83,8 @@ data class Mine(
                 val same = old.habits.filter { o -> o.id == h.id || (o.active && h.active && o.key == h.key) }
                 // What the backup says about the stretch that goes on here is known here already.
                 val on = h.active && !off(h.key)
-                h.copy(cut = h.cut + same.flatMap { old.kept(it, today, made, last).cut }, earlier = Habit.tidy(h.earlier + same.flatMap { old.kept(it, today, made, last).earlier }.filterNot { on && it.substringBefore('/') >= h.since }))
+                val all = same.map { old.kept(it, today, made, last) }; val more = all.flatMap { it.earlier }.filterNot { on && it.substringBefore('/') >= h.since }
+                h.copy(earlier = Habit.tidy(h.earlier + more)).marked(all.flatMapTo(HashSet()) { it.cut }.filter { d -> d !in h.dates && more.any { d in it.split('/') } })
             } + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) }.map { old.moved(it, off(it.key), today, made, last) },
             notHabits = notHabits + old.notHabits,
             tests = tests + old.tests.filter { o -> tests.none { it.id == o.id } },
@@ -94,6 +95,16 @@ data class Mine(
             latitude = latitude ?: old.latitude,
             checkin = if (checkin == Checkin()) old.checkin else checkin,
         )
+    }
+
+    /** The days the person changed a habit. */
+    internal fun asked(): Set<LocalDate> = habits.flatMapTo(HashSet()) { it.dates }.mapTo(HashSet(), LocalDate::parse)
+
+    /** Without the days up to [end] on which the person wrote nothing here, between two of [own], and did elsewhere, on [other]. */
+    internal fun unasked(own: Set<LocalDate>, other: Set<LocalDate>, end: LocalDate): Mine {
+        if (own.isEmpty() || other.all { it in own }) return this
+        val gaps = (own.filter { it < end }.sorted() + end).zipWithNext().filter { (a, b) -> other.any { it > a && it < b } }.map { (a, b) -> a.plusDays(1).toString() to b.toString() }
+        return if (gaps.isEmpty()) this else copy(habits = habits.map { if (it.how == HabitHow.AUTOMATIC) it else it.without(gaps, "$end", it.active && off(it.key)) })
     }
 
     /** As it is on a phone that had nothing: see [with]. */
@@ -188,6 +199,19 @@ data class Habit(
     internal val first: String get() = (earlier.map { it.substringBefore('/') } + since).min()
     /** With all its stretches in [earlier], one that goes on up to [until]. */
     internal fun closed(until: String, cut: Boolean = false): Habit = copy(earlier = tidy(earlier + "$since/${ended ?: until}"), cut = if (cut) this.cut + until else this.cut)
+    /** The days among its stretches' ends that the person chose. */
+    internal val dates: Set<String> get() = (listOfNotNull(since, ended) + earlier.flatMap { it.split('/') }).filterTo(HashSet()) { it !in cut }
+    internal fun marked(days: Collection<String>): Habit = if (days.all { it in cut }) this else copy(cut = cut + days)
+    /** Without [gaps], each a first day and the day after its last. [end] is as far as it goes when it goes on; [off]: its signal is off, and it ended before. */
+    internal fun without(gaps: List<Pair<String, String>>, end: String, off: Boolean): Habit {
+        fun less(all: List<Pair<String, String>>) = gaps.fold(all) { l, (from, until) -> l.flatMap { (a, b) -> if (from >= b || until <= a) listOf(a to b) else listOf(a to from, until to b).filter { it.first < it.second } } }
+        val was = earlier.map { it.substringBefore('/') to it.substringAfter('/') }; val past = less(was); val now = if (off) emptyList() else less(listOf(since to (ended ?: end)))
+        if (past == was && (off || now == listOf(since to (ended ?: end)) || since >= (ended ?: end))) return this
+        // What goes on goes on from after the last gap; what is off starts again when it is on.
+        val on = now.lastOrNull()?.takeIf { it.second == (ended ?: end) }; val from = on?.first ?: if (off && rested == null) since else ended ?: end
+        val all = past + now.filter { it != on }
+        return copy(since = if (off && all.any { it.first == since }) since else from, earlier = tidy(all.map { (a, b) -> "$a/$b" })).marked((all.flatMap { listOf(it.first, it.second) } + from).filter { it !in dates })
+    }
     /** It was kept that day, now or in an earlier stretch. */
     fun keptOn(day: LocalDate): Boolean = day.toString().let { d -> (d >= since && (ended == null || d < ended)) || earlier.any { e -> d >= e.substringBefore('/') && d < e.substringAfter('/') } }
 
