@@ -20,6 +20,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
@@ -63,7 +64,7 @@ class Backup(private val context: Context) {
     }
 
     /** Writes one backup now. True when it is in the folder and was opened again to make sure. */
-    suspend fun run(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun run(): Boolean = one.withLock { withContext(Dispatchers.IO) {
         val folder = prefs.getString(K_FOLDER, null)?.let(Uri::parse) ?: return@withContext false
         val local = File(context.cacheDir, "backup.age"); var made: Uri? = null; var problem = "Not written. Is this phone full?"
         runCatching {
@@ -88,7 +89,7 @@ class Backup(private val context: Context) {
                 Log.w(TAG, "Backup not written: ${it.javaClass.simpleName}: ${it.message}")
                 prefs.edit().putString(K_PROBLEM, problem).apply()
             }.also { local.delete() }.isSuccess
-    }
+    } }
 
     private fun sum(s: InputStream): ByteArray { val d = MessageDigest.getInstance("SHA-256"); val b = ByteArray(1 shl 16); while (true) { val n = s.read(b); if (n < 0) return d.digest(); d.update(b, 0, n) } }
 
@@ -131,6 +132,8 @@ class Backup(private val context: Context) {
 
     companion object {
         private const val TAG = "Backup"
+        /** By hand and by itself at the same time: one after the other, never into the same file. */
+        private val one = kotlinx.coroutines.sync.Mutex()
         private const val K_FOLDER = "folder"
         private const val K_PASS = "wrapped"
         private const val K_LAST = "last"

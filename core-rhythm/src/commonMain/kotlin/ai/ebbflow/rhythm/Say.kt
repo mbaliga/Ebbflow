@@ -112,6 +112,7 @@ object Say {
         "sleep.midpoint" -> if (high) "Late night" else "Early night"
         "steps" -> if (high) "Many steps" else "Few steps"
         "exercise.minutes" -> if (high) "Big workout" else "Light workout"
+        "sleep.awake.minutes" -> if (high) "Restless night" else "Calm night"
         "phone.first" -> if (high) "Late first look" else "Early first look"
         "phone.last" -> if (high) "Phone late" else "Phone away early"
         "phone.unlocks" -> if (high) "Many unlocks" else "Few unlocks"

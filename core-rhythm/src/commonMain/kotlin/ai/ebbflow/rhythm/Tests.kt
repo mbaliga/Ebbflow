@@ -65,7 +65,7 @@ object SelfTests {
     const val ALGO = "ebbflow-selftest/1"
     const val DAYS = 42
     val LENGTHS = listOf(28, 42, 56)
-    private const val MIN_PAIRS = 8
+    internal const val MIN_PAIRS = 8
     private const val FLIPS = 4000
 
     /** Pairs of neighbouring days, one with and one without, each pair in a random order. */
@@ -95,6 +95,9 @@ object SelfTests {
             if (test.plan[2 * p] == '1') a - b else b - a
         }
         if (differences.size < MIN_PAIRS) return TestResult(test, Verdict.TOO_FEW, pairs = differences.size, kept = kept, answered = answered, seen = seen)
+        // Most pairs were lived otherwise than drawn, and the person said so: then this was no test of the change.
+        val broken = (0 until test.days / 2).count { p -> 2 * p in seen && 2 * p + 1 in seen && listOf(2 * p, 2 * p + 1).any { i -> test.did[i]?.let { it != (test.plan[i] == '1') } == true } }
+        if (broken * 2 > differences.size) return TestResult(test, Verdict.TOO_FEW, pairs = differences.size, kept = kept, answered = answered, seen = seen)
         val flips = flips(differences.size, test.id)
         val p = chance(differences, 0.0, flips); val mean = differences.average()
         return TestResult(test, if (p < 0.05) Verdict.LIKELY else Verdict.NO_CLEAR, mean, edge(differences, mean, -1, flips), edge(differences, mean, 1, flips), p, differences.size, kept, answered, seen)
@@ -148,14 +151,17 @@ object SelfTests {
     private val REFUSED = Regex(" (medic|pills? |doses? |drugs? |insulin|inhaler|antidepress|treatment|therapy|prescri|supplement|melatonin|" +
         "skip breakfast|skip lunch|skip dinner|skip meal|no food|not eat|no eating|eat less|starv|calorie|purg|no water|" +
         "no sleep|less sleep|sleep less|stay awake|stay up|all-nighter|all nighter|ill |sick |smoke|drink alcohol|get drunk)")
-    /** Going without food, and not going at a good pace. */
-    private val FASTING = Regex("(?<! walk| walking| run| running| cycle| bike| ride| swim| row| go| very| too| type| work) (fast|fasting|fasts) (?!walk|run|jog|cycl|ride|pace|swim|row|music|interval|typing)")
+    /** Going without food, and not going at a good pace. By words, because not every platform's patterns can look behind. */
+    private fun fasting(t: String): Boolean { val w = t.trim().split(' '); return w.indices.any { i -> w[i] in FAST && w.getOrNull(i - 1) !in PACE_BEFORE && PACE_AFTER.none { w.getOrNull(i + 1).orEmpty().startsWith(it) } } }
+    private val FAST = setOf("fast", "fasts", "fasting")
+    private val PACE_BEFORE = setOf("walk", "walking", "run", "running", "cycle", "bike", "ride", "swim", "row", "go", "very", "too", "type", "work")
+    private val PACE_AFTER = listOf("walk", "run", "jog", "cycl", "ride", "pace", "swim", "row", "music", "interval", "typing")
 
     /** Medicine, treatment, illness, going without food, water or sleep: never offered, and not taken when typed. */
     fun refuses(change: String): Boolean {
         val t = " " + change.lowercase().replace(Regex("[^\\p{L}\\p{N}'-]+"), " ").trim().replace("fast food", "takeaway").replace("fast-food", "takeaway") + " "
         if (t.startsWith(" no smok") || t.startsWith(" no cigar")) return false
-        return TAKEN.containsMatchIn(t) || REFUSED.containsMatchIn(t) || FASTING.containsMatchIn(t)
+        return TAKEN.containsMatchIn(t) || REFUSED.containsMatchIn(t) || fasting(t)
     }
 }
 
@@ -180,12 +186,12 @@ data class TestView(
             val n = (a.today.toEpochDay() - t.first.toEpochDay()).toInt()
             val word = when (r.verdict) {
                 Verdict.RUNNING -> if (n < 0) "Starts ${Say.day(t.first, a.today)}" else "Day ${minOf(n + 1, t.days)} of ${t.days}"
-                Verdict.LIKELY -> "Likely cause"; Verdict.NO_CLEAR -> "No clear effect"; Verdict.TOO_FEW -> "Too few readings"; Verdict.STOPPED -> "Stopped"
+                Verdict.LIKELY -> "Likely cause"; Verdict.NO_CLEAR -> "No clear effect"; Verdict.TOO_FEW -> if (r.pairs >= SelfTests.MIN_PAIRS) "Not kept often enough" else "Too few readings"; Verdict.STOPPED -> "Stopped"
             }
             val effect = r.effect?.let(::size); val range = if (r.low != null && r.high != null) "${size(r.low)} to ${size(r.high)}" else null
             return TestView(t.id, t.change, a.labelOf(t.result), r.verdict, t.plan, t.did, n, t.days, if (r.verdict == Verdict.RUNNING) t.on(a.today) else null, word, effect, range, if (r.verdict == Verdict.RUNNING) Say.day(t.last.plusDays(1), a.today) else null,
                 r.seen.filterKeys { t.plan[it] == '1' }.map { (i, v) -> Dot(t.first.plusDays(i + t.lag).toEpochDay(), v) }, r.seen.filterKeys { t.plan[it] == '0' }.map { (i, v) -> Dot(t.first.plusDays(i + t.lag).toEpochDay(), v) },
-                if (dots.isEmpty()) null else Strip.of(dots, null, false), if (r.answered == 0) null else "Kept ${r.kept} of ${r.answered}",
+                if (dots.isEmpty()) null else Strip.of(dots, null, false), if (r.answered == 0) (if (r.verdict == Verdict.LIKELY || r.verdict == Verdict.NO_CLEAR) "You never said whether you kept to it" else null) else "Kept ${r.kept} of ${r.answered}",
                 listOfNotNull(t.change, a.labelOf(t.result), word, effect?.let { "$it, likely $range" }).joinToString(", "))
         }
     }

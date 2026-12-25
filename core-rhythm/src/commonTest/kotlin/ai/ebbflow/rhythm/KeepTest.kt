@@ -149,4 +149,28 @@ class KeepTest {
         val l = ledger(); l.add((1..40).map(::steps)); l.settleChanged(); l.change { it.copy(tests = listOf(SelfTest("t", "No alcohol", "alcohol.drinks", "steps", 1, today.minusDays(3).toString(), SelfTests.plan(28)))) }
         assertTrue(LifeGraph.of(l.analyse()).nodes.none { it.id == "test:t" }); l.change { it.copy(open = setOf("alcohol.drinks")) }; assertTrue(LifeGraph.of(l.analyse()).nodes.any { it.id == "test:t" })
     }
+
+    @Test fun aPhoneThatWasNotReadSinceNineSaysNothingOfTheAfternoon() {
+        fun walk(back: Int, hour: Int, n: Double) = Observation.of("steps", today.minusDays(back).atMs(hour, 10, zone), n, "count", Resolution.SAMPLE, hc, zone.id)
+        val store = MemoryStore(); fun at(h: Int) = Ledger(store, "t", { zone }, { Instant.fromEpochMilliseconds(today.atMs(h, 5, zone)) })
+        at(9).apply { add((1..60).flatMap { d -> listOf(walk(d, 8, 1000.0 + d % 7 * 10), walk(d, 12, 4000.0 + d % 5 * 20)) } + walk(0, 8, 1028.0)); readUntil(hc, today.atMs(9, 0, zone), body = true); settleChanged() }
+        listOf(9, 13, 20).forEach { h -> assertFalse(at(h).analyse().views.today().headline.contains("Few"), "at $h") }
+        at(20).readUntil(hc, today.atMs(20, 0, zone), body = true); assertTrue(at(20).analyse().views.today().headline.contains("Few"))
+    }
+
+    @Test fun whatIsKeptIsToldAlsoWhenItsSourceIsStopped() {
+        val l = ledger(); l.change { it.copy(open = setOf("weight.kg")) }; l.add((1..5).map { Observation.of("weight.kg", today.minusDays(it).atMs(8, 0, zone), 70.0, "kg", Resolution.SESSION, hc, zone.id) })
+        l.change { it.copy(open = emptySet()) }; l.withdraw(listOf(hc)); assertEquals(mapOf("weight.kg" to 5), l.analyse().kept); assertEquals(5, l.dropKept("weight.kg")); assertTrue(l.analyse().kept.isEmpty())
+    }
+
+    @Test fun aTestThatWasNotKeptToFindsNothing() {
+        val plan = SelfTests.plan(28); val first = today.minusDays(40); val days = DayTable(mapOf("steps" to (0..40).associate { first.plusDays(it) to 5000.0 + (if (plan.getOrNull(it) == '1') 2000.0 else 0.0) + it % 3 * 40 }))
+        val t = SelfTest("t", "Evening walk", null, "steps", 0, first.toString(), plan); assertEquals(Verdict.LIKELY, SelfTests.result(t, days, today).verdict)
+        assertEquals(Verdict.TOO_FEW, SelfTests.result(t.copy(did = (0..27).associateWith { false }), days, today).verdict); assertEquals(Verdict.LIKELY, SelfTests.result(t.copy(did = (0..27).associateWith { plan[it] == '1' }), days, today).verdict)
+    }
+
+    @Test fun aGapInTheEveningIsNotTheNight() {
+        val d = today; val on = listOf(Span(d.minusDays(1).atMs(18, 0, zone), d.minusDays(1).atMs(18, 20, zone)), Span(d.minusDays(1).atMs(23, 50, zone), d.atMs(0, 30, zone)), Span(d.atMs(5, 0, zone), d.atMs(5, 20, zone)))
+        val r = PhoneStates.rest(on, d, zone)!!; assertEquals(d, Series.localDate(r)); assertEquals(270.0, r.value)
+    }
 }

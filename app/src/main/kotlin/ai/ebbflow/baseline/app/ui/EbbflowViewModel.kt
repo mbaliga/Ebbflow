@@ -37,7 +37,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 
 /** A few words after something was done, and how to take it back. */
-class Told(val text: String, val undo: (suspend () -> Unit)? = null)
+class Told(val text: String, val undo: (suspend () -> Unit)? = null, /** Done to the samples: it can't be taken back in the person's own record. */ val sample: Boolean = false)
 
 /** Holds where the person is and turns the repository's state into what the screens read. */
 class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
@@ -47,6 +47,8 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     val room = MutableStateFlow(Room.TODAY)
     val pages = MutableStateFlow<List<Place>>(emptyList())
     val evening = MutableStateFlow(false)
+    /** The day the evening's questions are about, when a reminder asked them: after midnight that is yesterday. */
+    var eveningDay: Long? = null
     val told = MutableStateFlow<Told?>(null)
 
     private val busy = MutableStateFlow(false)
@@ -65,8 +67,8 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     init { run { repo.redraw(); opened = true; repo.sync() } }
 
     private fun run(what: suspend CoroutineScope.() -> Unit) { viewModelScope.launch(full, block = what) }
-    fun say(text: String?, undo: (suspend () -> Unit)? = null) { told.value = text?.let { Told(it, undo) } }
-    fun undo() { val t = told.value; told.value = null; t?.undo?.let { u -> run { u() } } }
+    fun say(text: String?, undo: (suspend () -> Unit)? = null) { told.value = text?.let { Told(it, undo, repo.sampleMode) } }
+    fun undo() { val t = told.value; told.value = null; t?.undo?.let { u -> run { if (repo.sampleMode == t.sample) u() } } }
 
     fun go(to: Place) { told.value = null; pages.value += to }
     fun back() { pages.value = pages.value.dropLast(1) }
@@ -77,7 +79,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     /** Every time the app is looked at, and now and then while it stays open. */
     fun catchUp() = run { if (opened) repo.catchUp(); turn.value++ }
     fun sync() = run { repo.sync(); turn.value++ }
-    fun samples(on: Boolean) = run { if (on) repo.enterSample() else { repo.leaveSample(); repo.sync() }; home() }
+    fun samples(on: Boolean) = run { told.value = null; if (on) repo.enterSample() else { repo.leaveSample(); repo.sync() }; home() }
 
     fun change(say: String?, by: (Mine) -> Mine) = run { val was = repo.change(by); if (say != null) say(say) { repo.change { was } } }
     fun log(h: Habit, day: LocalDate, value: Double?) = run {
@@ -99,15 +101,18 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
 
     private val files get() = getApplication<Application>().contentResolver
 
+    /** Over a file that was there already, nothing of the old one may be left at the end. */
+    private fun fresh(uri: Uri) = runCatching { files.openOutputStream(uri, "wt") }.getOrNull() ?: files.openOutputStream(uri)!!
+
     fun export(uri: Uri) = run {
-        val ok = runCatching { withContext(Dispatchers.IO) { files.openOutputStream(uri)!! }.use { repo.writeRecord(it) } }.isSuccess
+        val ok = runCatching { withContext(Dispatchers.IO) { fresh(uri) }.use { repo.writeRecord(it) } }.isSuccess
         say(if (ok) "Saved" else "Couldn't write there")
     }
 
     fun saveNormal(uri: Uri) = run {
         if (repo.sampleMode) { say("Samples are never saved"); return@run }
         val text = repo.state.value.a?.snapshot?.baseline?.toJson() ?: return@run
-        val ok = runCatching { withContext(Dispatchers.IO) { files.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } } }.isSuccess
+        val ok = runCatching { withContext(Dispatchers.IO) { fresh(uri).use { it.write(text.toByteArray()) } } }.isSuccess
         say(if (ok) "Saved" else "Couldn't write there")
     }
 
@@ -120,7 +125,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     fun backupStop() { backups.stop(); turn.value++; say("Off. Your files stay.") }
 
     /** Samples are made up and go without a word: what comes in belongs to the person's own record. */
-    fun restoreFrom(uri: Uri) = run { if (repo.sampleMode) repo.leaveSample(); picked = uri to null; look() }
+    fun restoreFrom(uri: Uri) = run { told.value = null; if (repo.sampleMode) repo.leaveSample(); picked = uri to null; look() }
     fun restoreUnlock(pass: String) { picked = picked?.copy(second = pass.toCharArray()); look() }
     fun restoreCancel() { picked = null; incoming.value = null }
 
@@ -144,7 +149,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         if (incoming.value == null) { picked = null; say(if (e is NotARecord || e is Age.Damaged) e.message ?: "Couldn't read it" else "Couldn't read it") }
     }
 
-    fun deleteAll() = run { repo.deleteEverything(); turn.value++; home() }
+    fun deleteAll() = run { told.value = null; repo.deleteEverything(); turn.value++; home() }
 
     // What the screens read.
 

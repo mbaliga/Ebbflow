@@ -12,6 +12,7 @@ import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.Mark
 import ai.ebbflow.rhythm.SelfTest
 import ai.ebbflow.rhythm.SelfTests
+import ai.ebbflow.rhythm.encrypt
 import ai.ebbflow.rhythm.plusDays
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry

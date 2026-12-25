@@ -214,6 +214,7 @@ class RhythmRepository private constructor(private val context: Context) {
         // Health Connect says what changed, but its list of deletions is not something to rest a number on: the last
         // days are read again each time, and the whole month once a day.
         val near = today.minusDays(2); val whole = now - prefs.getLong(K_HC_WHOLE, 0L) > 20 * HOUR_MS
+        l.blind("exercise.minutes", HealthConnectSource.Kind.EXERCISE.permission !in grants && grants.isNotEmpty())
         for (kind in HealthConnectSource.Kind.entries) if (kind.permission in grants) runCatching {
             // A sensitive signal that is off is not asked for, whatever Android would allow. On again, it is read from where it stopped.
             if (kind.sensitive?.let { it !in open } == true) { prefs.edit().remove(K_HC_MARK + kind.name).apply(); return@runCatching }
@@ -230,6 +231,7 @@ class RhythmRepository private constructor(private val context: Context) {
             prefs.edit().putString(K_HC_MARK + kind.name, next).putLong(K_HC_DONE + kind.name, (gap ?: today).toEpochDay()).apply()
         }.onFailure { Log.w(TAG, "Health Connect ${kind.name} skipped: ${it.message}") }
         if (whole) prefs.edit().putLong(K_HC_WHOLE, now).apply()
+        l.readUntil(HealthConnectSource.SRC, now, body = true)
     }
 
     /** Reads whole days again and brings the record in line with them: added, edited and deleted readings. */
@@ -293,7 +295,8 @@ class RhythmRepository private constructor(private val context: Context) {
 
     /** Whole clock hours only, so an hour is written once. Returns from when on Android's log knew the theme. */
     private fun syncUsage(l: Ledger, now: Long): Long? {
-        val hourNow = hour(now); val today = l.today()
+        // Never back: on a flight west the clock's hours can start later than the last one that was read.
+        val hourNow = maxOf(hour(now), prefs.getLong(K_USAGE, 0L)); val today = l.today()
         // A new kind of reading is taken from the days Android still holds. Readings already here are left as they are.
         val again = prefs.getInt(K_USAGE_READS, 0) < USAGE_READS
         val last = prefs.getLong(K_USAGE, 0L)
@@ -325,6 +328,7 @@ class RhythmRepository private constructor(private val context: Context) {
         }
         // Only a day whose evening was looked at can be a day without late use.
         told?.let { l.cover(PhoneStates.SRC, evening, it); prefs.edit().putLong(K_EVENING, it.toEpochDay()).apply() }
+        l.readUntil(UsageSource.SRC, hourNow)
         prefs.edit().putLong(K_USAGE, hourNow).putInt(K_USAGE_READS, USAGE_READS).apply()
         return recent.themeFrom
     }
@@ -341,6 +345,7 @@ class RhythmRepository private constructor(private val context: Context) {
         // Half a day of looks is enough to call a state that never showed up a zero.
         dao.looks(localDay(from, zone).minusDays(1).startMs(zone)).groupingBy { localDay(it.atMs, zone) }.eachCount().filter { it.value >= 24 && it.key < l.today() }.keys.forEach { l.cover(PhoneStates.SRC_LOOKS, it, it) }
         dao.dropLooks(hourNow - 14 * DAY_MS)
+        l.readUntil(PhoneStates.SRC_LOOKS, hourNow)
         prefs.edit().putLong(K_LOOKS, hourNow).apply()
     }
 
@@ -349,7 +354,7 @@ class RhythmRepository private constructor(private val context: Context) {
         // The last hours are read again: an app may write its current hour late. Newest wins.
         val read = feeds.read(st.producer, pkg, l.store.latestAt(src)?.let { it - FEED_OVERLAP_MS } ?: 0L)
         read.kinds.forEach(Signals::declare)
-        l.addNewest(read.observations, read.labels)
+        l.addNewest(read.observations, read.labels); l.readUntil(src, System.currentTimeMillis())
         // The app answered, so a day without a reading is a day it did not happen.
         read.observations.minOfOrNull { Series.localDate(it) }?.let { l.cover(src, it, l.today().minusDays(1)) }
     }
@@ -370,11 +375,12 @@ class RhythmRepository private constructor(private val context: Context) {
 
     suspend fun log(h: Habit, day: LocalDate, value: Double? = null): Observation = work { l -> l.log(h, day, value ?: if (h.how == HabitHow.AMOUNT) h.step else 1.0) }
     /**
-     * One tap on a reminder or the widget: written to the person's own record, on the day it is at that moment, whatever is on screen.
+     * One tap on a reminder or the widget: written to the person's own record, whatever is on screen. A reminder answered after midnight is
+     * about the day it came for ([on]); the widget is about the day it is.
      * Returns false when there was nothing to write.
      */
-    suspend fun tap(id: String): Boolean = work { _ ->
-        val h = real.mine.habits.firstOrNull { it.id == id && it.active } ?: return@work false; val day = real.today()
+    suspend fun tap(id: String, on: LocalDate? = null): Boolean = work { _ ->
+        val h = real.mine.habits.firstOrNull { it.id == id && it.active } ?: return@work false; val day = on ?: real.today()
         val seen = h.how == HabitHow.DONE && db.rhythmDao().countOn(h.key, Mine.ME, day.toEpochDay()) > 0
         if (seen || Habits.typed(h.key) || real.mine.off(h.key) || h.how != HabitHow.AMOUNT && h.how != HabitHow.DONE) return@work false
         real.log(h, day, if (h.how == HabitHow.AMOUNT) h.step else 1.0); true
@@ -461,9 +467,9 @@ class RhythmRepository private constructor(private val context: Context) {
     }
 
     /** Removes what is kept of a sensitive signal that is off, for good. */
-    suspend fun dropKept(key: String): Int = work { _ ->
-        HealthConnectSource.Kind.entries.filter { it.sensitive == key }.forEach { realPrefs.edit().remove(K_HC_DONE + it.name).remove(K_HC_BACK + it.name).apply() }
-        real.dropKept(key)
+    suspend fun dropKept(key: String): Int = work { l ->
+        if (!sampleMode) HealthConnectSource.Kind.entries.filter { it.sensitive == key }.forEach { realPrefs.edit().remove(K_HC_DONE + it.name).remove(K_HC_BACK + it.name).apply() }
+        l.dropKept(key)
     }
 
     // Taking it with you.
