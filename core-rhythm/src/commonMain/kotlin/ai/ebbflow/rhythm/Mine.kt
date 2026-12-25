@@ -39,7 +39,7 @@ data class Mine(
     fun shownTests(): List<SelfTest> = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }
 
     /** With [h] kept. A habit that was ended and is picked again goes on as the one it was, counted from today. */
-    fun adding(h: Habit): Mine = if (habits.none { it.id == h.id }) copy(habits = habits + h) else copy(habits = habits.map { if (it.id == h.id) (if (it.active) it else it.copy(ended = null, since = h.since)) else it })
+    fun adding(h: Habit): Mine = if (habits.none { it.id == h.id }) copy(habits = habits + h) else copy(habits = habits.map { if (it.id == h.id) (if (it.active) it else it.copy(ended = null, since = h.since, earlier = it.earlier + "${it.since}/${it.ended}")) else it })
 
     /** What may stand in a file others can read: nothing about signals that are off, or that only a stopped source told ([gone]). */
     fun forOthers(gone: (String) -> Boolean = { false }): Mine {
@@ -61,7 +61,11 @@ data class Mine(
             marks = marks + old.marks.filter { o -> marks.none { it.id == o.id || (it.kind == o.kind && it.from == o.from) } },
             kinds = kinds + old.kinds.filter { o -> kinds.none { it.id == o.id } },
             // The same thing kept twice would count twice: the habit made here stays.
-            habits = habits + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) },
+            habits = habits.map { h ->
+                // It stays with its past: a day it was not done before this phone is still a day it was not done.
+                val same = old.habits.filter { o -> o.id == h.id || (o.active && h.active && o.key == h.key) }
+                h.copy(earlier = (h.earlier + same.flatMap { o -> o.earlier + listOfNotNull("${o.since}/${o.ended ?: h.since}".takeIf { o.since < (o.ended ?: h.since) && o.since < h.since }) }).distinct())
+            } + old.habits.filter { it.id !in ids && !(it.active && it.key in keys) },
             notHabits = notHabits + old.notHabits,
             tests = tests + old.tests.filter { o -> tests.none { it.id == o.id } },
             words = words + old.words.filter { o -> words.none { it.about(o.a, o.b) } },
@@ -87,6 +91,8 @@ data class Mark(val id: String, val kind: String, val from: String, /** Null whi
     val first: LocalDate get() = LocalDate.parse(from)
     val last: LocalDate? get() = until?.let(LocalDate::parse)
     fun covers(day: LocalDate): Boolean = day >= first && last.let { it == null || day <= it }
+    /** Whether it can be the reason for something that began on [day]: it was there by then, or came within the week after. A later one explains nothing. */
+    fun mayExplain(day: LocalDate): Boolean = first <= day.plusDays(7) && last.let { it == null || it >= day.minusDays(2) }
 }
 
 /** [apart] kinds are compared only with each other: a day in bed is not a slow Tuesday. */
@@ -128,6 +134,8 @@ data class Habit(
     /** When it usually happens, in minutes after midnight, and how far from it still counts. */
     val at: Int? = null,
     val within: Int = 60,
+    /** The stretches it was kept before it was ended and taken up again, each as `from/until`. A day in one of them without it is still a day without it. */
+    val earlier: List<String> = emptyList(),
     /** Remind at [at] on days it has not happened. */
     val remind: Boolean = false,
     /** Set for a habit Ebbflow found and the person kept. */
@@ -136,6 +144,8 @@ data class Habit(
     val ended: String? = null,
 ) {
     val active: Boolean get() = ended == null
+    /** It was kept that day, now or in an earlier stretch. */
+    fun keptOn(day: LocalDate): Boolean = day.toString().let { d -> (d >= since && (ended == null || d < ended)) || earlier.any { e -> d >= e.substringBefore('/') && d < e.substringAfter('/') } }
 }
 
 @Serializable

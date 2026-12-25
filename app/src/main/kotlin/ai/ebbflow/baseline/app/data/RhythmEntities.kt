@@ -118,6 +118,9 @@ interface RhythmDao {
     @Query("UPDATE observations SET retractedAtMs = NULL, retractedBy = NULL WHERE src = :src AND retractedBy = 'person'")
     fun resumeSource(src: String): Int
 
+    @Query("SELECT `key` AS src, COUNT(DISTINCT day) AS n FROM observations WHERE `key` IN (:keys) GROUP BY `key`")
+    fun daysOf(keys: List<String>): List<SourceCountRow>
+
     @Query("DELETE FROM observations WHERE `key` IN (:keys)")
     fun drop(keys: List<String>): Int
 

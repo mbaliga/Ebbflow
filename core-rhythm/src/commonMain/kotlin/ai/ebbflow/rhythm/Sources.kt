@@ -82,6 +82,8 @@ data class SourceRules(
     val order: List<DeviceKind> = DEFAULT_ORDER,
     /** The person's main device, which settles a tie between two of the same kind. */
     val main: String? = null,
+    /** The main ones of other kinds: a main phone says nothing about which of two watches leads. */
+    val mains: List<String> = emptyList(),
     /** Activity type (`running`, or `any`) to the device that leads while it is under way. */
     val activities: Map<String, String> = emptyMap(),
     /** During a workout, the watch it was started on leads, also when no device is named above. */
@@ -91,12 +93,16 @@ data class SourceRules(
     @SerialName("left_out") val leftOut: Set<String> = emptySet(),
 ) {
     /** Only what is about [devices] and measures that are not [gone]. */
-    fun only(devices: Set<String>, gone: (String) -> Boolean): SourceRules = copy(main = main?.takeIf { it in devices }, activities = activities.filterValues { it in devices },
+    fun only(devices: Set<String>, gone: (String) -> Boolean): SourceRules = copy(main = main?.takeIf { it in devices }, mains = mains.filter { it in devices }, activities = activities.filterValues { it in devices },
         measures = measures.filterKeys { !gone(it) }.mapValues { (_, m) -> m.copy(first = m.first.filter { it in devices }, leftOut = m.leftOut.filterTo(HashSet()) { it in devices }) },
         stretches = stretches.filter { it.device in devices && it.key?.let(gone) != true }, leftOut = leftOut.filterTo(HashSet()) { it in devices })
 
     /** These rules with those of a backup beside them. Where both decide the same thing, these win. */
-    fun with(old: SourceRules): SourceRules = copy(main = main ?: old.main, activities = old.activities + activities, measures = old.measures + measures, stretches = (stretches + old.stretches).distinct())
+    fun with(old: SourceRules): SourceRules = copy(main = main ?: old.main, mains = if (main == null && mains.isEmpty()) old.mains else mains, activities = old.activities + activities, measures = old.measures + measures, stretches = (stretches + old.stretches).distinct())
+
+    fun isMain(device: String): Boolean = device == main || device in mains
+    /** [device] leads among its own kind, the [peers]. What was chosen for another kind stays. */
+    fun leading(device: String, peers: Collection<String>): SourceRules = copy(main = device, mains = (mains + listOfNotNull(main)).distinct().filter { it != device && it !in peers })
 
     fun measure(key: String): MeasureRule = measures[Resolver.groupKey(key)] ?: DEFAULT_MEASURE
     fun isDefaultFor(key: String): Boolean = measure(key) == DEFAULT_MEASURE
@@ -147,7 +153,7 @@ class SourceOrder(
         fun at(i: Int) = if (i < 0) Int.MAX_VALUE else i
         return refs.distinct().map { r ->
             Place(r, at(first.indexOfFirst { it == r.deviceId || it == r.kind.name.lowercase() }), at(rules.order.indexOf(r.kind)),
-                if (r.deviceId == rules.main) 0 else 1, deviceDays.getValue(r.deviceId), days.getValue(r))
+                if (rules.isMain(r.deviceId)) 0 else 1, deviceDays.getValue(r.deviceId), days.getValue(r))
         }.sortedWith(compareBy<Place>({ it.measure }, { it.kind }, { it.main }, { -it.deviceDays }, { it.ref.deviceId }, { -it.appDays }, { it.ref.app }))
     }
 
@@ -208,8 +214,8 @@ object SourceShifts {
     private const val MIN_SHARED_MIN = 60.0
 
     /** Signals where a device's own bias is big enough to pass for a change. */
-    fun watched(key: String): Boolean = key in setOf("steps", "distance", "energy.active", "hr", "hr.resting", "hrv.rmssd",
-        "sleep.minutes", "sleep.deep.minutes", "sleep.rem.minutes", "sleep.awake.minutes")
+    fun watched(key: String): Boolean = key in setOf("steps", "distance", "energy.active", "hr", "hr.resting", "hrv.rmssd", "hrv.sdnn", "spo2", "breath.rate", "skin.temp",
+        "sleep.minutes", "sleep.midpoint", "sleep.deep.minutes", "sleep.rem.minutes", "sleep.awake.minutes")
 
     fun find(key: String, days: List<Resolved>): List<SourceShift> {
         if (!watched(key)) return emptyList()
@@ -229,7 +235,7 @@ object SourceShifts {
         return out
     }
 
-    private fun compare(key: String, old: String, new: String, days: List<Resolved>): Pair<Int, Double?> {
+    fun compare(key: String, old: String, new: String, days: List<Resolved>): Pair<Int, Double?> {
         val ratio = Signals.kindOf(key).rollup == DailyRollup.SUM
         val each = days.mapNotNull { d ->
             val (sign, o) = when (d.leadDevice) {
@@ -238,7 +244,11 @@ object SourceShifts {
                 else -> 0 to null
             }
             if (o == null || o.sharedMin < MIN_SHARED_MIN) return@mapNotNull null
-            if (ratio) { if (o.ours <= 0 || o.theirs <= 0) null else sign * kotlin.math.ln(o.theirs / o.ours) } else sign * (o.theirs - o.ours)
+            if (ratio) {
+                // Whole days, not the shared minutes: what a phone misses is what it lay on the desk for.
+                val theirs = o.whole ?: o.theirs; val ours = if (o.whole != null) d.value else o.ours
+                if (ours <= 0 || theirs <= 0) null else sign * kotlin.math.ln(theirs / ours)
+            } else sign * (o.theirs - o.ours)
         }
         if (each.size < MIN_COMPARED) return each.size to null
         val mid = Stats.median(each)

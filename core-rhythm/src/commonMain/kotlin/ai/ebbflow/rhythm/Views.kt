@@ -69,7 +69,7 @@ class Likeness(private val table: DayTable, private val mine: Mine) {
 
     private fun days(from: LocalDate, before: LocalDate) = (from.toEpochDay() until before.toEpochDay()).map(::dayOf)
 
-    companion object { const val WORKOUT_MIN = 10.0; const val MOST = 40; const val ENOUGH = 5 }
+    companion object { const val WORKOUT_MIN = 10.0; const val MOST = 40; const val ENOUGH = 8 }
 }
 
 @Serializable
@@ -128,12 +128,14 @@ data class TodayView(
     val rows: List<MeasureRow>, val first: Int,
     /** The day is still going: counts are compared up to this hour. */
     val upToHour: Int? = null,
+    /** The headline for a home screen, where others can read along: nothing about what is sensitive. */
+    val outside: String = "",
     val sample: Boolean = false,
 )
 
 /** A stretch in which a signal moved and stayed. */
 @Serializable
-data class ChangeMark(val key: String, val label: String, val from: Long, val until: Long, val up: Boolean, val before: Double, val after: Double, val text: String, val dates: String, /** A mark that covers it. */ val reason: String? = null)
+data class ChangeMark(val key: String, val label: String, val from: Long, val until: Long, val up: Boolean, val before: Double, val after: Double, val text: String, val dates: String, /** A mark that covers it. */ val reason: String? = null, val mark: String? = null)
 
 @Serializable
 data class MarkSpan(val id: String, val kind: String, val label: String, val from: Long, val until: Long)
@@ -150,7 +152,7 @@ data class BoxCol(val label: String, val dots: List<Dot>, val box: Box?, val mid
 
 /** One signal by month and by weekday. */
 @Serializable
-data class YearView(val key: String, val label: String, val lo: Double, val hi: Double, val months: List<BoxCol>, val week: List<BoxCol>, val aloud: String)
+data class YearView(val key: String, val label: String, val lo: Double, val hi: Double, val months: List<BoxCol>, val week: List<BoxCol>, val aloud: String, /** The weekdays, read out. */ val weekAloud: String)
 
 /** One signal on its own. */
 @Serializable
@@ -177,43 +179,72 @@ class Views(private val a: Analysis) {
     fun main(): List<String> {
         val own = a.mine.habits.filter { it.active && it.how != HabitHow.DONE }.map { it.key }
         val has = { k: String -> k !in a.twice && k in a.selected && k !in a.mine.hidden && k in a.days.keys }
-        val seen = (MAIN + own).distinct().filter(has)
+        val seen = (MAIN + own).distinct().filter(has); val ticks = a.mine.habits.filter { it.how == HabitHow.DONE }.map { it.key }.toSet()
         val recent = now.minusDays(27)
         val (live, quiet) = seen.partition { k -> a.days.days(k).let { it.isNotEmpty() && it.lastKey() >= recent } }
-        val rest = a.selected.filter { has(it) && it !in seen && !Resolver.isRaw(it) && a.days.days(it).let { d -> d.isNotEmpty() && d.lastKey() >= recent } }.sortedBy { a.labelOf(it) }
+        val rest = a.selected.filter { has(it) && it !in seen && it !in ticks && !Resolver.isRaw(it) && a.days.days(it).let { d -> d.isNotEmpty() && d.lastKey() >= recent } }.sortedBy { a.labelOf(it) }
         return live + rest + quiet
     }
 
     fun row(key: String, day: LocalDate, like: Like, before: List<LocalDate> = likeness.days(day, like)): MeasureRow {
         val label = a.labelOf(key); val unit = Signals.kindOf(key, a.days.unit(key)).unit
         val whole = a.days.comparable(key, day)
-        val shown = whole[day]
+        // What it says is what was told; what it is held against is what the usual device would have told.
+        val shown = (if (key == Signals.HEART_RATE.key) a.resolved[key]?.get(day)?.value else null) ?: a.days.days(key)[day]
         // A morning always looks low next to whole days, a pulse as much as a count: the same hours are compared.
         val part = if (day == now) a.soFar[key] else null; val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
-        val days = if (part != null) before.filter { it in whole }.mapNotNull { d -> (part[d] ?: if (sum) 0.0 else null)?.let { d to it } } else before.mapNotNull { d -> whole[d]?.let { d to it } }
-        val at = if (part != null && shown != null) part[day] ?: if (sum) 0.0 else null else shown
+        fun off(at: Double?, days: List<Pair<LocalDate, Double>>) = if (at == null || days.size < 5) 0.0 else (at - Stats.median(days.map { it.second })) / Stats.robustSpread(days.map { it.second }, maxOf(abs(at) * 0.02, 1e-6))
+        // Hours are told by the device of their day. They are moved as that whole day is, or a new watch would pass for a new you.
+        val raw = a.days.days(key); fun moved(d: LocalDate, v: Double) = raw[d]?.let { r -> val w = whole.getValue(d); if (!sum) v + w - r else if (r > 0) v * w / r else v } ?: v
+        val dark by lazy { a.withoutHours(key) }
+        fun beside(part: Map<LocalDate, Double>) = before.filter { it in whole }.mapNotNull { d -> (part[d] ?: if (sum && d >= a.hoursFrom && d !in dark) 0.0 else null)?.let { d to moved(d, it) } }
+        var days = if (part != null) beside(part) else before.mapNotNull { d -> whole[d]?.let { d to it } }
+        var at = if (day !in whole) null else if (part != null && shown != null) (part[day] ?: if (sum) 0.0 else null)?.let { moved(day, it) } else whole[day]
+        // A walk in this very hour counts: next to days that had the whole hour, a count that isn't low now isn't low.
+        if (part != null && sum && shown != null && off(at, days) < 0) { val then = beside(a.soon[key].orEmpty()); val by = whole[day]; if (off(by, then) > off(at, days)) { days = then; at = by } }
+        // The last hour a watch handed over may be half an hour. What was low only for that is not low.
+        if (part != null && sum && shown != null && off(at, days) < 0) a.short[key]?.let { s -> val then = beside(s); val by = moved(day, s[day] ?: 0.0); if (off(by, then) > off(at, days)) { days = then; at = by } }
+        if (key == Signals.HEART_RATE.key && shown != null) a.sameHours(key, day, before.filter { it in whole })?.let { (own, theirs) -> at = if (own.isNaN() || day !in whole) null else moved(day, own); if (!own.isNaN()) days = theirs.map { (d, v) -> d to moved(d, v) } }
+        // Two devices that never told the same day: a day of the second is held against its other days.
+        if (day !in whole && shown != null && part == null) a.days.device(key, day)?.let { by -> val own = before.filter { a.days.device(key, it) == by }.mapNotNull { d -> raw[d]?.let { d to it } }; if (own.size >= 5) { days = own; at = shown } }
+        // Where most days have none, any amount is much. An ordinary workout is held against workouts.
+        val seldom = sum && at != null && at!! > 0 && days.count { it.second == 0.0 } >= 0.3 * days.size
+        val some = if (!seldom) emptyList() else if (part == null || part[day] == whole[day]) whole.subMap(day.minusDays(120), day).values.filter { it > 0 } else days.filter { it.second > 0 }.map { it.second }
+        val plain = seldom && (some.size < 5 || some.count { it >= at!! } * 8 > some.size)
         val strip = Strip.of(days, at, Signals.kindOf(key).rollup == DailyRollup.SUM)
-        val place = if (at == null) Place.UNKNOWN else place(at, days.map { it.second })
+        // A few steps before eight are more than none, and still nothing to speak of next to a whole day.
+        val small = if (part != null && sum && days.isNotEmpty()) 0.05 * Stats.median(days.map { whole[it.first] ?: it.second }) else 0.0
+        val place = if (at == null || (day == now && key.startsWith("sleep.") && a.nightOpen(before))) Place.UNKNOWN else if (plain) Place.USUAL else if (small > 0 && abs(at!! - Stats.median(days.map { it.second })) < small) Place.USUAL else place(at!!, days.map { it.second })
         val tag = Say.tag(place, days.size, timing(key), Say.isVital(key))
-        val off = if (at == null || days.size < 5) 0.0 else (at - Stats.median(days.map { it.second })) / Stats.robustSpread(days.map { it.second }, maxOf(abs(at) * 0.02, 1e-6))
+        val off = off(at, days)
         val aloud = listOfNotNull(label, shown?.let { Say.aloud(key, it, unit) } ?: "no reading", tag?.let(Say::inline) ?: "usual".takeIf { place == Place.USUAL },
             if (days.size >= 3) "next to ${days.size} ${Say.inline(likeness.label(day, like))}" else null).joinToString(", ")
         return MeasureRow(key, label, shown, shown?.let { Say.value(key, it, unit) } ?: "–", place, tag, strip, aloud, off)
     }
 
+    /** What to compare with first. With a new watch four Wednesdays say too little of the body, and all weekdays enough. */
+    private fun first(day: LocalDate, choices: List<Like>): Like {
+        val best = likeness.first(day, choices); if (best.by != Like.By.WEEKDAY) return best
+        val part = choices.firstOrNull { it.by == Like.By.WEEK_PART } ?: return best
+        fun told(like: Like): Int { val days = likeness.days(day, like); return main().count { k -> val c = a.days.comparable(k); days.count { it in c } >= Likeness.ENOUGH } }
+        return if (told(part) >= told(best) + 3) part else best
+    }
+
     fun today(day: LocalDate = now, like: Like? = null): TodayView {
         val choices = likeness.choices(day)
-        val chosen = choices.indexOf(like).takeIf { it >= 0 } ?: choices.indexOf(likeness.first(day, choices)); val pick = choices[chosen]
+        val chosen = choices.indexOf(like).takeIf { it >= 0 } ?: choices.indexOf(first(day, choices)); val pick = choices[chosen]
         val before = likeness.days(day, pick)
         val rows = main().map { row(it, day, pick, before) }.let { l -> val (yes, no) = l.withIndex().partition { it.value.value != null || it.index < FIRST }; (yes + no).map { it.value } }
             // What the headline names comes first, so it can be seen without looking for it.
             .let { l -> val o = odd(l); o + (l - o.toSet()) }
         return TodayView(day.toEpochDay(), Say.day(day, now), headline(rows, day, pick), likeness.kinds(day),
             choices.map { LikeChoice(it, likeness.label(day, it), likeness.days(day, it).count { d -> d in recorded }) }, chosen, rows, minOf(FIRST, rows.size),
-            upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() })
+            upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() }, outside = headline(rows.filter { it.key !in Signals.SENSITIVE }, day, pick))
     }
 
-    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= 5 && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= ODD }.sortedByDescending { abs(it.off) }.take(2)
+    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= Likeness.ENOUGH && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= rows.count { r -> r.value != null }.let { n -> if (n >= 20) ODD_OF_TWENTY else if (n >= 12) ODD_OF_MANY else ODD }.let { o -> if (it.key == "sleep.minutes") minOf(o, ODD_OF_MANY - 0.5) else o } }.sortedByDescending { abs(it.off) }
+        // Practice and its sessions are one thing: the second word is for something else.
+        .let { l -> l.take(1) + l.drop(1).filterNot { l.isEmpty() || GraphBuilder().mechanicallyLinked(l[0].key, it.key) }.take(1) }
 
     private fun headline(rows: List<MeasureRow>, day: LocalDate, like: Like): String {
         val told = rows.filter { it.value != null && it.strip.dots.size >= 5 }
@@ -222,13 +253,15 @@ class Views(private val a: Analysis) {
             return if (n == 0) "Nothing recorded yet" else if (rows.all { it.value == null }) "No readings" else Say.count(n, "day") + " recorded"
         }
         val odd = odd(rows)
+        // Usual is a word for something that was looked at: under eight days nothing can stand out, and a new watch has nothing to be held against.
+        if (odd.isEmpty() && rows.filter { it.value != null }.let { l -> l.count { it.strip.dots.size >= Likeness.ENOUGH && it.place != Place.UNKNOWN } * 2 < l.size }) return if (recorded.size < 14) Say.count(recorded.size, "day") + " recorded" else "Too few days like it"
         if (odd.isEmpty()) return if (day == now) "Usual so far" else "A usual ${likeness.one(day, like)}"
-        val words = odd.map { Say.unusual(it.key, it.label, high = it.off > 0) }
+        val words = odd.map { if (it.key == "exercise.minutes" && it.value == 0.0) "No workout" else Say.unusual(it.key, it.label, high = it.off > 0) }
         return words.first() + words.drop(1).joinToString("") { ", " + Say.inline(it) }
     }
 
     fun measure(key: String, day: LocalDate = now, like: Like? = null): MeasureView {
-        val choices = likeness.choices(day); val pick = like?.takeIf { it in choices } ?: likeness.first(day, choices)
+        val choices = likeness.choices(day); val pick = like?.takeIf { it in choices } ?: first(day, choices)
         val row = row(key, day, pick)
         val normal = a.snapshot?.baseline?.signal(key)
         val usual = normal?.hourly.orEmpty(); val here = a.hoursOf(key, day)
@@ -251,11 +284,11 @@ class Views(private val a: Analysis) {
 
     private fun mark(e: ChangeEvent): ChangeMark {
         val from = LocalDate.parse(e.from); val until = LocalDate.parse(e.until)
-        val reason = a.mine.marks.filter { m -> m.first <= until && (m.last ?: now) >= from.minusDays(2) }.maxByOrNull { it.first }
+        val reason = a.mine.marks.filter { it.first <= until && it.mayExplain(from) }.minByOrNull { abs(it.first.toEpochDay() - from.toEpochDay()) }
         fun v(x: Double) = Say.value(e.key, x, e.unit)
         return ChangeMark(e.key, a.labelOf(e.key), from.toEpochDay(), until.toEpochDay(), e.direction == Direction.UP, e.before, e.after,
-            if (e.unit == ChangeDetector.DAYS_A_WEEK) "${Say.oneDecimal(e.before)} > ${v(e.after)}" else "${v(e.before)} > ${v(e.after)}",
-            if (until >= now.minusDays(1)) "Since ${DayNames.date(from, now)}" else Say.days(from, until, now), reason?.let { a.mine.kind(it.kind).label })
+            if (e.unit == ChangeDetector.DAYS_A_WEEK) "${Say.oneDecimal(e.before)} > ${v(e.after)}" else if (v(e.before) == v(e.after) && e.unit != "min" && e.unit != Say.CLOCK) "${Say.oneDecimal(e.before)} > ${Say.oneDecimal(e.after)} ${e.unit}" else "${v(e.before)} > ${v(e.after)}",
+            if (until >= now.minusDays(1)) "Since ${DayNames.date(from, now)}" else Say.days(from, until, now), reason?.let { a.mine.kind(it.kind).label }, reason?.id)
     }
 
     fun marks(from: LocalDate, until: LocalDate): List<MarkSpan> = a.mine.marks.filter { it.first <= until && (it.last ?: now) >= from }
@@ -297,13 +330,17 @@ class Views(private val a: Analysis) {
         val lo = if (Signals.kindOf(key).rollup == DailyRollup.SUM && low < 0.35 * hi) 0.0 else low
         val unit = Signals.kindOf(key, a.days.unit(key)).unit
         return YearView(key, a.labelOf(key), lo, if (hi > lo) hi else lo + 1, months, week,
-            a.labelOf(key) + ", " + months.joinToString(", ") { m -> "${m.label} ${m.mid?.let { Say.aloud(key, it, unit) }}" })
+            a.labelOf(key) + ", " + months.joinToString(", ") { m -> "${m.label} ${m.mid?.let { Say.aloud(key, it, unit) } ?: "none"}" },
+            week.joinToString(", ") { g -> "${g.label} ${g.mid?.let { Say.aloud(key, it, unit) } ?: "none"}" })
     }
 
     companion object {
         const val FIRST = 7
         /** Spreads from the middle before a headline names it. */
         const val ODD = 1.6
+        /** Of a dozen things two are always a little off. */
+        const val ODD_OF_MANY = 2.5
+        const val ODD_OF_TWENTY = 3.0
 
         val MAIN = listOf("sleep.minutes", "sleep.midpoint", "hr.resting", "hrv.rmssd", "hrv.sdnn", "steps", "exercise.minutes", "phone.screen.minutes", "screen.minutes",
             "screen.late.minutes", "phone.unlocks", "phone.rest.minutes", "mindful.minutes", "bocal.practice.minutes", "runout.listening.minutes", "reading.minutes", "mood", "energy.felt", "stress.felt",

@@ -221,7 +221,7 @@ object SampleRecord {
                 Habit("sample-coffee", "caffeine.mg", "Coffee", HabitHow.AMOUNT, 80.0, since = since),
                 Habit("sample-energy", "energy.felt", "Energy", HabitHow.SCALE, since = since),
             ),
-            tests = listOf(SelfTest("sample-test", "No phone after ${Say.clock(22 * 60)}", "screen.late.minutes", "sleep.minutes", 1, start.toString(), plan, plan.indices.associateWith { it % 9 != 4 })),
+            tests = listOf(SelfTest("sample-test", "No phone after ${Say.clock(22 * 60)}", "screen.late.minutes", "sleep.minutes", 1, start.toString(), plan, plan.indices.associateWith { (plan[it] == '1') == (it % 9 != 4) })),
             checkin = Checkin(true),
         )
     }

@@ -59,9 +59,12 @@ fun TodayRoom(s: Scene, act: Acts, day: Long?, onDay: (Long?) -> Unit) {
             (if (all) t.rows else t.rows.take(t.first)).forEach { r -> Measure(r) { act.go(Place.Measure(r.key, t.day)) } }
             // One of the two doors may still be shut. It says so once, and goes when asked to.
             if (day == null && !s.sample && a != null) s.sources.filter { (it.id == "health" || it.id == "usage") && it.state == SourceRow.State.OFF && it.id !in s.quiet }.forEach { r ->
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) { Line(r.label, null, Modifier.weight(1f), hint = r.hint); Word("Allow", { act.allow(r.id) }); Word("Not now", { act.hush(r.id) }, strong = false) }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) { Line(r.label, null, Modifier.weight(1f), hint = r.hint); Word("Allow", { act.allow(r.id) }, about = r.label); Word("Not now", { act.hush(r.id) }, strong = false, about = r.label) }
             }
-            if (s.syncing && (a?.readings ?: 0L) < 200) Mid("Reading", Type.label, Modifier.padding(top = 8.dp))
+            // A backup that fails is only found out when it is needed, unless it says so here.
+            if (day == null && !s.sample && s.backup.on && s.backup.problem != null && !s.backup.busy) Line("Backup isn't being written", { act.go(Place.Backup) }, hint = s.backup.problem)
+            if (day == null && a != null && "reminders" !in s.quiet && (a.mine.checkin.on || a.mine.habits.any { it.active && it.remind } || a.mine.shownTests().any { it.remind != null && it.stopped == null && it.last >= a.today })) NoReminders(s, act) { act.hush("reminders") }
+            if (s.syncing && ((a?.readings ?: 0L) < 200 || day == null && t.rows.take(t.first).any { it.value == null })) Mid("Reading", Type.label, Modifier.padding(top = 8.dp))
             if (t.rows.size > t.first) Word(if (all) "Less" else "More", { all = !all }, Modifier.padding(top = 8.dp).flush(), strong = false)
             Spacer(Modifier.height(28.dp))
         }

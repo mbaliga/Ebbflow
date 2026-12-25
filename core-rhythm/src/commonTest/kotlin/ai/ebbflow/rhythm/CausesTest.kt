@@ -62,7 +62,7 @@ class CausesTest {
 
     private fun ran(r: Random, effect: Double): TestResult {
         val t = test(r); val v = carried(r, 120).mapIndexed { i, c -> 430 + 30 * c + if (t.on(start.plusDays(i - 1)) == true) effect else 0.0 }.toDoubleArray()
-        return SelfTests.result(t, table("sleep.minutes" to v), t.last.plusDays(1))
+        return SelfTests.result(t.copy(did = t.plan.indices.associateWith { t.plan[it] == '1' }), table("sleep.minutes" to v), t.last.plusDays(1))
     }
 
     @Test fun aTestWithNoEffectRarelySaysOtherwise() {
@@ -86,8 +86,8 @@ class CausesTest {
     }
 
     @Test fun unsafeTestsAreRefused() {
-        listOf("Stop my medication", "Skip breakfast", "Fast until noon", "Sleep less", "Double my dose", "No food after 6", "Melatonin at night", "Skip my tablet", "Take tablets later", "Half a tablet", "Intermittent fasting", "Fast on Mondays", "Drink alcohol").forEach { assertTrue(SelfTests.refuses(it), it) }
-        listOf("No phone after 22:00", "Evening walk", "No alcohol", "Read before bed", "Walk faster", "Eat breakfast", "Call a friend", "Cold shower", "No smoking", "No fast food", "Cook instead of tablet", "No tablet after 9 pm", "Tablet in another room").forEach { assertFalse(SelfTests.refuses(it), it) }
+        listOf("Stop my medication", "Skip breakfast", "Fast until noon", "Sleep less", "Double my dose", "No food after 6", "Melatonin at night", "Skip my tablet", "Skip my meds", "No meds", "Take meds at night", "No ibuprofen", "No sertraline", "Stop Lexapro", "Birth control", "No breakfast", "No lunch", "No dinner", "One meal a day", "Only water", "Eat nothing", "Sleep 5 hours", "4 hours of sleep", "Cold turkey", "Less lisinopril", "Take tablets later", "Half a tablet", "Intermittent fasting", "Fast on Mondays", "Water fast", "Take a pill", "Two pills less", "Try a 16 hour fast", "Drink alcohol", "Skip Ozempic", "Stop antihistamines", "Skip my antipsychotic", "Eat under 1000 kcal", "Fasted run", "Juice only", "5 hours in bed", "Stop seeing my therapist", "No beta blocker").forEach { assertTrue(SelfTests.refuses(it), it) }
+        listOf("No phone after 22:00", "Evening walk", "No alcohol", "Read before bed", "Walk faster", "Eat breakfast", "Call a friend", "Cold shower", "No smoking", "Smoke less", "Quit smoking", "Less smoking", "Lunch outside", "Early dinner", "Statistics homework", "Meditate", "Walk in April", "Walk after lunch", "No fast food", "New pillow", "Take a fast walk", "Walk fast every morning", "Fast intervals", "Dosed naps", "Cook instead of tablet", "No tablet after 9 pm", "Tablet in another room", "Ad blocker on", "No phone in bed", "Orange juice at breakfast", "Up at 5").forEach { assertFalse(SelfTests.refuses(it), it) }
     }
 
     @Test fun theDayGrowsTowardsJune() {

@@ -74,6 +74,8 @@ android {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+// Both builds write the same schema file. Side by side, one can read it half written.
+tasks.matching { it.name == "kspReleaseKotlin" }.configureEach { mustRunAfter("kspDebugKotlin") }
 
 dependencies {
     implementation(project(":core-eeg-community"))

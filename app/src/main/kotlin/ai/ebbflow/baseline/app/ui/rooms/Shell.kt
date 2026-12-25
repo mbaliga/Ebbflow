@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,19 +38,25 @@ import androidx.compose.ui.unit.dp
 
 /** The whole app: four rooms and the pages on top of them. [recorder] is the one screen that needs the phone itself. */
 @Composable
-fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, page: Place?, evening: Boolean = false, onEvening: () -> Unit = {}, recorder: @Composable () -> Unit = {}) {
-    var day by rememberSaveable { mutableStateOf<Long?>(null) }; val keep = rememberSaveableStateHolder()
+fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, pages: List<Place>, evening: Boolean = false, onEvening: () -> Unit = {}, eveningDay: Long? = null, toToday: Int = 0, recorder: @Composable () -> Unit = {}) {
+    var day by rememberSaveable { mutableStateOf<Long?>(null) }; val keep = rememberSaveableStateHolder(); val page = pages.lastOrNull()
+    // The widget speaks of today, and a new day is not the one that was looked at yesterday.
+    var seen by rememberSaveable { mutableStateOf(toToday to 0L) }; val now = s.a?.today?.toEpochDays()?.toLong() ?: 0L
+    LaunchedEffect(toToday, now) { if (now != 0L && (seen.first != toToday || (seen.second != 0L && seen.second != now))) day = null; if (now != 0L) seen = toToday to now }
+    // A page that was closed opens fresh the next time, not with what was typed in it.
+    var open by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(pages) { val now = pages.map { "page:$it" }; (open - now.toSet()).forEach(keep::removeState); open = now }
     when {
-        evening && s.a != null -> Evening(s, act, onEvening)
-        page != null -> keep.SaveableStateProvider("page:$page") { when (page) {
+        evening && s.a != null && (s.started || s.sample) -> Evening(s, act, eveningDay, onEvening)
+        page != null -> Column(Modifier.fillMaxSize()) { if (s.sample) Samples(act); Box(Modifier.weight(1f)) { keep.SaveableStateProvider("page:$page") { when (page) {
             is Place.Measure -> MeasurePage(s, act, page.key, page.day); is Place.Link -> LinkPage(s, act, page); is Place.Test -> TestPage(s, act, page.id); is Place.NewTest -> NewTestPage(s, act, page)
             is Place.EditHabit -> HabitPage(s, act, page.id); is Place.Days -> DaysPage(s, act, page); is Place.Thing -> ThingPage(s, act, page.id); is Place.Rule -> RulePage(s, act, page.key)
             Place.Settings -> SettingsPage(s, act); Place.Sources -> SourcesPage(s, act); Place.Signals -> SignalsPage(s, act); Place.Backup -> BackupPage(s, act); Place.Restore -> RestorePage(s, act)
             Place.Sensitive -> SensitivePage(s, act); Place.Sharing -> SharingPage(s, act); Place.Privacy -> PrivacyPage(act::back); Place.Delete -> DeletePage(s, act); Place.Recorder -> recorder()
-        } }
+        } } } }
         !s.started && !s.sample -> Welcome(act)
         else -> Column(Modifier.fillMaxSize()) {
-            if (s.sample) Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 12.dp), verticalAlignment = Alignment.CenterVertically) { Mid("Made-up samples", modifier = Modifier.weight(1f)); Word("Leave", { act.samples(false) }) }
+            if (s.sample) Samples(act)
             Box(Modifier.weight(1f)) { keep.SaveableStateProvider(room) { when (room) {
                 Room.TODAY -> TodayRoom(s, act, day) { day = it }; Room.TIME -> TimeRoom(s, act, day, { day = it }); Room.HABITS -> HabitsRoom(s, act); Room.GRAPH -> GraphRoom(s, act)
             } } }
@@ -75,3 +82,7 @@ private fun Menu(room: Room, onRoom: (Room) -> Unit) {
         }
     }
 }
+
+/** Over every room and page: none of this is the person's own. */
+@Composable
+private fun Samples(act: Acts) = Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 12.dp), verticalAlignment = Alignment.CenterVertically) { Mid("Made-up samples", modifier = Modifier.weight(1f)); Word("Leave", { act.samples(false) }) }

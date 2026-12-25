@@ -59,14 +59,14 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
             }
             val changes = a.snapshot?.changes.orEmpty()
             for (m in a.mine.marks) {
-                val touched = changes.filter { it.key in keys && LocalDate.parse(it.from) <= (m.last ?: a.today) && LocalDate.parse(it.until) >= m.first }.map { it.key }.distinct()
+                val touched = changes.filter { it.key in keys && LocalDate.parse(it.until) >= m.first && m.mayExplain(LocalDate.parse(it.from)) }.map { it.key }.distinct()
                 if (touched.isEmpty()) continue
                 val id = "mark:${m.id}"; nodes[id] = LifeNode(id, Thing.EVENT, m.note?.takeIf(String::isNotBlank) ?: a.mine.kind(m.kind).label, Category.CONTEXT); born[id] = m.first
                 touched.forEach { edges += LifeEdge(id, it, Relation.EXPLAINS) }
             }
             val weekend = keys.filter { k -> weekendMoves(a.days.comparable(k).tailMap(a.today.minusDays(89))) }
             if (weekend.isNotEmpty()) { nodes[WEEKEND] = LifeNode(WEEKEND, Thing.CONTEXT, "Weekend", Category.CONTEXT); weekend.forEach { edges += LifeEdge(WEEKEND, it, Relation.TRUE_ON) } }
-            for (t in a.mine.tests) if (t.result in nodes) {
+            for (t in a.mine.shownTests()) if (t.result in nodes) {
                 val id = "test:${t.id}"; nodes[id] = LifeNode(id, Thing.TEST, t.change, Category.CONTEXT); born[id] = t.first
                 edges += LifeEdge(id, t.result, Relation.MEASURES); if (t.from in nodes) edges += LifeEdge(id, t.from!!, Relation.CHANGES)
             }

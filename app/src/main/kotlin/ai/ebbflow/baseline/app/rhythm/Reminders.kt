@@ -3,19 +3,20 @@ package ai.ebbflow.baseline.app.rhythm
 import ai.ebbflow.baseline.app.R
 import ai.ebbflow.baseline.app.ui.MainActivity
 import ai.ebbflow.rhythm.Analysis
+import ai.ebbflow.rhythm.dayOf
+import ai.ebbflow.rhythm.localDay
+import ai.ebbflow.rhythm.toEpochDay
+import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.HabitHow
-import ai.ebbflow.rhythm.HabitsView
 import ai.ebbflow.rhythm.Nudge
 import ai.ebbflow.rhythm.Nudges
 import ai.ebbflow.rhythm.toEpochDay
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -38,36 +39,47 @@ object Reminders {
     private const val WORK = "nudge"
     private const val CHANNEL = "reminders"
 
-    fun allowed(context: Context): Boolean = android.os.Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    /** Android lets them show: the permission, the app's notifications and this kind of them. */
+    fun allowed(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).let { it.areNotificationsEnabled() && it.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE }
 
-    fun ahead(a: Analysis, h: HabitsView, now: Long = System.currentTimeMillis()): List<Nudge> {
-        val done = h.rows.filter { it.today != null }.map { it.id }.toSet()
-        return Nudges.ahead(a.mine, now, TimeZone.currentSystemDefault()) { x, day -> day == a.today.toEpochDay() && x.id in done }
+    private fun done(a: Analysis): (Habit, Long) -> Boolean = { x, day -> a.days.days(x.key)[dayOf(day)]?.let { it > 0 || x.how == HabitHow.SCALE } == true }
+    private fun next(a: Analysis, now: Long) = Nudges.ahead(a.mine, now, TimeZone.currentSystemDefault(), done = done(a)).firstOrNull()?.atMs
+    internal fun due(a: Analysis, since: Long, now: Long) = Nudges.due(a.mine, maxOf(since, now - LATE), now, TimeZone.currentSystemDefault(), done(a))
+
+    /** After anything changed in the person's own record. A reminder that is due and not shown yet is not lost over it: it comes now. */
+    fun plan(context: Context, a: Analysis, now: Long = System.currentTimeMillis()) {
+        val armed = marks(context).getLong(ARMED, 0L)
+        arm(context, if (armed in 1..now && due(a, armed, now).isNotEmpty()) armed else next(a, now), ExistingWorkPolicy.REPLACE)
     }
 
-    fun plan(context: Context, a: Analysis, h: HabitsView) = wait(context, ahead(a, h).firstOrNull(), ExistingWorkPolicy.REPLACE)
+    /** From the worker itself, which must not call itself off: hence APPEND. */
+    internal fun goOn(context: Context, a: Analysis, now: Long) = arm(context, next(a, now), ExistingWorkPolicy.APPEND_OR_REPLACE)
 
-    /** [how] is APPEND from the worker itself, which must not call itself off. */
-    internal fun wait(context: Context, n: Nudge?, how: ExistingWorkPolicy) {
-        val work = WorkManager.getInstance(context)
-        if (n == null) { if (how == ExistingWorkPolicy.REPLACE) work.cancelUniqueWork(WORK); return }
-        work.enqueueUniqueWork(WORK, how, OneTimeWorkRequestBuilder<NudgeWorker>().setInitialDelay((n.atMs - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
-            .setInputData(workDataOf("kind" to n.kind.name, "id" to n.id, "title" to n.title, "at" to n.atMs)).build())
+    private fun arm(context: Context, at: Long?, how: ExistingWorkPolicy) {
+        val work = WorkManager.getInstance(context); marks(context).edit().putLong(ARMED, at ?: 0L).apply()
+        if (at == null) { if (how == ExistingWorkPolicy.REPLACE) work.cancelUniqueWork(WORK); return }
+        work.enqueueUniqueWork(WORK, how, OneTimeWorkRequestBuilder<NudgeWorker>().setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            .setInputData(workDataOf("at" to at)).build())
     }
+
+    private fun marks(context: Context) = context.getSharedPreferences(WORK, Context.MODE_PRIVATE)
+    private const val ARMED = "armed"
+    /** Later than this a reminder is no help any more. */
+    private const val LATE = 6 * 3_600_000L
 
     fun cancel(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(WORK)
+        WorkManager.getInstance(context).cancelUniqueWork(WORK); marks(context).edit().clear().apply()
         context.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
-    internal fun show(context: Context, kind: Nudge.Kind, id: String, title: String, tap: Boolean) {
+    internal fun show(context: Context, kind: Nudge.Kind, id: String, title: String, day: Long, tap: Boolean) {
         if (!allowed(context)) return
         val notes = context.getSystemService(NotificationManager::class.java)
         notes.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.reminders), NotificationManager.IMPORTANCE_DEFAULT))
-        val to = when (kind) { Nudge.Kind.TEST -> MainActivity.TEST + id; else -> MainActivity.EVENING }
-        val b = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_cell).setContentTitle(title).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
+        val to = when (kind) { Nudge.Kind.TEST -> MainActivity.TEST + id; else -> "${MainActivity.EVENING}:$day" }
+        val b = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_cell).setContentTitle(title).setAutoCancel(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setTimeoutAfter(6 * 3_600_000L).setContentIntent(open(context, to))
-        if (tap) b.addAction(0, context.getString(R.string.done), Logger.intent(context, id))
+        if (tap) b.addAction(0, context.getString(R.string.done), Logger.intent(context, id, day))
         notes.notify(tag(kind, id), 1, b.build())
     }
 
@@ -80,14 +92,10 @@ object Reminders {
 
 class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val s = RhythmRepository.get(applicationContext).current(plan = false); val a = s.a; val h = s.habits
-        if (a == null || h == null || s.sample) return Result.success()
-        val kind = runCatching { Nudge.Kind.valueOf(inputData.getString("kind").orEmpty()) }.getOrNull() ?: return Result.success()
-        val id = inputData.getString("id").orEmpty(); val at = inputData.getLong("at", 0L)
-        // It may have happened, or been changed, since this was set.
-        val due = Reminders.ahead(a, h, at - 1).any { it.atMs == at && it.kind == kind && it.id == id }
-        if (due) Reminders.show(applicationContext, kind, id, inputData.getString("title").orEmpty(), kind == Nudge.Kind.HABIT && h.rows.any { it.id == id && it.how == HabitHow.DONE })
-        Reminders.wait(applicationContext, Reminders.ahead(a, h, maxOf(at, System.currentTimeMillis())).firstOrNull(), ExistingWorkPolicy.APPEND_OR_REPLACE)
+        // The person's own record, also while samples show. A habit may have happened, or been changed, since this was set.
+        val a = RhythmRepository.get(applicationContext).own() ?: return Result.success(); val now = System.currentTimeMillis()
+        Reminders.due(a, inputData.getLong("at", now), now).forEach { n -> Reminders.show(applicationContext, n.kind, n.id, n.title, localDay(n.atMs, TimeZone.currentSystemDefault()).toEpochDay(), n.kind == Nudge.Kind.HABIT && a.mine.habits.any { it.id == n.id && it.how == HabitHow.DONE }) }
+        Reminders.goOn(applicationContext, a, now)
         return Result.success()
     }
 }
@@ -95,18 +103,23 @@ class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 /** One tap, from a reminder or the widget: writes a habit down without opening the app. */
 class Logger : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val id = intent.getStringExtra(HABIT) ?: return; val wait = goAsync(); val app = context.applicationContext
+        val id = intent.getStringExtra(HABIT) ?: return; val day = intent.getLongExtra(DAY, 0L).takeIf { it > 0 }?.let(::dayOf); val wait = goAsync(); val app = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                RhythmRepository.get(app).tap(id)
+                RhythmRepository.get(app).tap(id, day)
                 app.getSystemService(NotificationManager::class.java).cancel(Reminders.tag(Nudge.Kind.HABIT, id), 1)
+            } catch (e: Exception) {
+                // A full phone, most likely. A tap that did not count is said, never swallowed.
+                android.util.Log.w("Reminders", "Not saved: ${e.message}"); Reminders.show(app, Nudge.Kind.HABIT, id, app.getString(R.string.not_saved), day?.toEpochDay() ?: localDay(System.currentTimeMillis(), TimeZone.currentSystemDefault()).toEpochDay(), false)
             } finally { wait.finish() }
         }
     }
 
     companion object {
         private const val HABIT = "habit"
-        fun intent(context: Context, habit: String): PendingIntent = PendingIntent.getBroadcast(context, habit.hashCode(),
-            Intent(context, Logger::class.java).setData(Uri.parse("ebbflow:log/$habit")).putExtra(HABIT, habit), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        private const val DAY = "day"
+        /** [day] is the day it is about. Without one: the day it is pressed on. */
+        fun intent(context: Context, habit: String, day: Long = 0L): PendingIntent = PendingIntent.getBroadcast(context, habit.hashCode(),
+            Intent(context, Logger::class.java).setData(Uri.parse("ebbflow:log/$habit/$day")).putExtra(HABIT, habit).putExtra(DAY, day), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

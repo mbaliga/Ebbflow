@@ -45,7 +45,7 @@ class UsageSource(private val context: Context) {
         /** False when Android would not answer (the phone is still locked after a restart): try again, do not call it a day without use. */
         val read: Boolean = true,
         /** True when Android's log knew the theme, so looks are not needed for it. */
-        val themeKnown: Boolean = false,
+        val themeFrom: Long? = null,
     )
 
     fun read(since: Instant, now: Instant = Instant.now()): Result {
@@ -90,7 +90,7 @@ class UsageSource(private val context: Context) {
             out += obs(Signals.APP_SESSIONS.key, hour, hour + HOUR_MS, n.toDouble(), "count", Resolution.SAMPLE, zone)
         }
         out += PhoneStates.screen(screen, from, to, zone.id) + PhoneStates.theme(screen, from, to, zone.id)
-        return Result(out, labels, themeKnown = screen.any { it.type == ScreenEvent.Type.THEME && it.atMs < to })
+        return Result(out, labels, themeFrom = screen.filter { it.type == ScreenEvent.Type.THEME && it.atMs < to }.minOfOrNull { it.atMs })
     }
 
     /**
@@ -135,7 +135,8 @@ class UsageSource(private val context: Context) {
             events.getNextEvent(e)
             when (e.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.FRONT)
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.BACK)
+                // Not ACTIVITY_STOPPED: it comes a moment after the app's next screen has opened, and would end that one.
+                UsageEvents.Event.ACTIVITY_PAUSED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.BACK)
                 UsageEvents.Event.SCREEN_INTERACTIVE -> screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.ON)
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE -> { screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.OFF); apps += UsageEvent(null, e.timeStamp, UsageEvent.Type.DARK) }
                 UsageEvents.Event.KEYGUARD_SHOWN -> apps += UsageEvent(null, e.timeStamp, UsageEvent.Type.DARK)

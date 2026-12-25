@@ -189,6 +189,17 @@ class ResolverTest {
         assertNull(told(night(watch, 15.0, 15.5))["sleep.minutes"])
     }
 
+    @Test fun upForAnHourAndBackToBedIsOneNight() {
+        val r = told(night(watch, -1.0, 2.0) + night(watch, 3 + 20 / 60.0, 7.0))
+        assertEquals(400.0, r.getValue("sleep.minutes").value, 0.1); assertEquals(0.0, r.getValue("sleep.nap.minutes").value, 0.0)
+        assertEquals(180.0, r.getValue("sleep.midpoint").value, 0.1)
+        // The first part ended before midnight, and it still belongs to this night.
+        assertEquals(60.0 + 330.0, told(night(watch, -2.0, -1.0) + night(watch, 1.5, 7.0)).getValue("sleep.minutes").value, 0.1)
+        // Up at five, asleep again after lunch: a nap. Four hours up: two sleeps.
+        assertEquals(60.0, told(night(watch, -1.0, 6.0) + night(watch, 9.0, 10.0)).getValue("sleep.nap.minutes").value, 0.1)
+        assertEquals(240.0, told(night(watch, -2.0, 1.0) + night(watch, 5.5, 9.5)).getValue("sleep.minutes").value, 0.1)
+    }
+
     @Test fun lateReadingsSettleTheDayAgain() {
         val early = walk(phone, 9.0, 40, 90.0)
         assertEquals(3600.0, steps(early).value, 0.1)

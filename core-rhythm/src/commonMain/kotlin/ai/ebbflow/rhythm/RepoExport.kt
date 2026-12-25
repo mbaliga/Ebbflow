@@ -133,7 +133,8 @@ class RepoExport(
         }
     }
 
-    fun writeMetrics(sink: RepoSink, table: DayTable) {
+    /** [today] is not over yet, and says so. */
+    fun writeMetrics(sink: RepoSink, table: DayTable, today: LocalDate? = null) {
         for (key in table.keys.sorted()) {
             val unit = table.unit(key)
             val days = table.days(key)
@@ -146,6 +147,7 @@ class RepoExport(
                     put("v", v)
                     put("unit", unit)
                     put("res", "day")
+                    if (day == today) put("partial", true)
                     put("src", "ebbflow")
                     put("auth", "machine")
                     put("class", "private")

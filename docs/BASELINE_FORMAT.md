@@ -17,7 +17,7 @@ compare a new reading against it without running Ebbflow.
    live in `local/baseline/`, not `derived/`, because they are history.)
 3. **Private by default.** `class: private`. The file holds your body's signals; it syncs only with the
    rest of `local/`, and only encrypted.
-4. **Open format, layered engines.** The open engine (`baseline-community/1`, in `:core-rhythm`) uses
+4. **Open format, layered engines.** The open engine (`baseline-community/2`, in `:core-rhythm`) uses
    medians and percentiles only. Baseline Advanced may write its own fields (prefixed `x_`) or its own
    files; it never changes the open numbers. Readers ignore fields they do not know.
 5. **Honest about thin data.** A signal with fewer days than `min_days` is `status: too_few_days`. Views
@@ -34,7 +34,7 @@ compare a new reading against it without running Ebbflow.
   "src": "ebbflow",
   "auth": "machine",
   "class": "private",
-  "ver": { "app": "0.2.0", "algo": "baseline-community/1" },
+  "ver": { "app": "0.2.0", "algo": "baseline-community/2" },
   "window": { "from": "2026-11-23", "until": "2026-12-20", "days": 28 },
   "min_days": 14,
   "supersedes": "2026-12-13-baseline-81c0d2",
