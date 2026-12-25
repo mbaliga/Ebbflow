@@ -13,7 +13,7 @@ adb install -r "$APP"
 adb install -r "$TEST"
 adb logcat -c || true
 
-adb shell am instrument -w -r -e class ai.ebbflow.baseline.app.StoreTest,ai.ebbflow.baseline.app.JourneyTest \
+adb shell am instrument -w -r -e class ai.ebbflow.baseline.app.StoreTest,ai.ebbflow.baseline.app.JourneyTest,ai.ebbflow.baseline.app.WipeTest \
   "$APP_ID.test/androidx.test.runner.AndroidJUnitRunner" | tee journey/instrument.txt
 
 adb exec-out run-as "$APP_ID" tar -C files -cf - screens > journey/screens.tar || true

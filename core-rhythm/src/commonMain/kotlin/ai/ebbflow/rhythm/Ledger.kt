@@ -200,10 +200,15 @@ class Ledger(
     fun resume(srcs: List<String>): Int { owed(); val n = srcs.filter { it != Mine.ME }.sumOf { store.resumeSource(it) }; settleAll(); return n }
 
     /** Removes what is kept of a sensitive signal that is off, for good. */
-    fun dropKept(key: String): Int = if (mine.off(key)) store.drop(listOf(key)) else 0
+    fun dropKept(key: String): Int { val m = mine; if (!m.off(key)) return 0; m.merged[key]?.let { store.thinBaselines(listOf(it)) }; return store.drop(listOf(key)) }
 
     /** Changes what the person made, in one step. Returns what was there, for an undo. */
-    fun change(by: (Mine) -> Mine): Mine { val was = mine; mine = by(was); return was }
+    fun change(by: (Mine) -> Mine): Mine {
+        val was = mine; val now = by(was); mine = now
+        // Split again: normals that earlier builds kept of the two together say something about the sensitive one.
+        (was.mixed - now.mixed).takeIf { it.isNotEmpty() }?.let(store::thinBaselines)
+        return was
+    }
 
     /** Writes a habit down for [day]. A tick or a scale is one a day, so writing it again changes it; amounts add up. */
     fun log(h: Habit, day: LocalDate, value: Double = if (h.how == HabitHow.AMOUNT) h.step else 1.0): Observation {
@@ -231,7 +236,7 @@ class Ledger(
     /** What can be shown. Sensitive signals stay out until each is turned on, also when another app wrote them. */
     private fun available(keys: Set<String>): List<String> {
         val m = mine
-        return keys.filterNot { Resolver.isRaw(it) || it == Signals.DAY_LENGTH.key || m.off(it) || it in m.merged }.sorted()
+        return keys.filterNot { Resolver.isRaw(it) || it == Signals.DAY_LENGTH.key || m.off(it) || it in m.joins }.sorted()
     }
 
     /** Behaviour that comes back and that the person has not named yet. */
@@ -278,23 +283,23 @@ class Ledger(
 
     /** Signals the person joined are one: the one that stays wins where both have a day, but its nothing is no answer to the other's something. */
     private fun merged(plain: Map<String, Map<LocalDate, Double>>, m: Mine): Map<String, Map<LocalDate, Double>> {
-        if (m.merged.isEmpty()) return plain
+        val joins = m.joins; if (joins.isEmpty()) return plain
         val out = plain.toMutableMap()
-        m.merged.forEach { (gone, stays) -> val g = out.remove(gone); if (g != null) { val s = out[stays].orEmpty(); out[stays] = g + s.filter { (d, v) -> v != 0.0 || (g[d] ?: 0.0) == 0.0 } } }
+        joins.forEach { (gone, stays) -> val g = out.remove(gone); if (g != null) { val s = out[stays].orEmpty(); out[stays] = g + s.filter { (d, v) -> v != 0.0 || (g[d] ?: 0.0) == 0.0 } } }
         return out
     }
 
     /** Readings hour by hour: settled hours for signals several devices record, plain readings for the rest. */
     fun hours(keys: Collection<String>, from: LocalDate, until: LocalDate): List<Observation> {
-        val z = zone()
-        val (body, plain) = keys.partition(Resolver::settles)
+        val z = zone(); val m = mine
+        val (body, plain) = keys.filterNot(m::off).partition(Resolver::settles)
         return body.flatMap { k -> settled[k]?.values.orEmpty().filter { it.day in from..until }.flatMap { it.hourly(z) } } +
             plain.chunked(200).flatMap { store.plainReadings(it, from.toEpochDay(), until.toEpochDay()) }
     }
 
     /** Readings of a signal that was joined to another count as that one, on days it has none of its own: as the days do. */
     private fun joined(rows: List<Observation>): List<Observation> {
-        val m = mine.merged; if (m.isEmpty()) return rows
+        val m = mine.joins; if (m.isEmpty()) return rows
         val own = rows.filter { it.key in m.values }.mapTo(HashSet()) { it.key to Series.localDate(it) }
         return rows.mapNotNull { o -> val stays = m[o.key]; if (stays == null) o else if (stays to Series.localDate(o) in own) null else o.copy(key = stays) }
     }
@@ -303,9 +308,12 @@ class Ledger(
 
     /** [src] was read up to [ms]. A count is next to other days only as far as it was read: an app that was not opened since nine knows nothing of the afternoon.
      * [body] is true for the source of steps, sleep and heart: what several devices tell and is settled first. */
-    fun readUntil(src: String, ms: Long, body: Boolean = false) { store.putText(UNTIL + src, "$ms"); if (body) store.putText(UNTIL + Resolver.SRC, "$ms") }
+    fun readUntil(src: String, ms: Long, body: Boolean = false) { readTo(src, ms); if (body) readTo(Resolver.SRC, ms) }
+    /** Never back, and never past now: a mark from a clock that was ahead says nothing. */
+    private fun readTo(src: String, ms: Long) { val now = now(); store.putText(UNTIL + src, "${maxOf(minOf(ms, now), readTo(src) ?: Long.MIN_VALUE)}") }
+    private fun readTo(src: String): Long? = store.text(UNTIL + src)?.toLongOrNull()?.takeIf { it <= now() }
     private fun hourOf(rows: List<Observation>, hour: Int, today: LocalDate, z: TimeZone): Int {
-        val told = rows.mapTo(HashSet()) { it.src }.map { src -> store.text(UNTIL + src)?.toLongOrNull()?.let { ms -> if (localDay(ms, z) < today) 0 else localTime(ms, z).hour } ?: hour }
+        val told = rows.mapTo(HashSet()) { it.src }.map { src -> readTo(src)?.let { ms -> if (localDay(ms, z) < today) 0 else localTime(ms, z).hour } ?: hour }
         return minOf(hour, told.maxOrNull() ?: hour)
     }
 
@@ -322,13 +330,14 @@ class Ledger(
         val available = available(table.keys)
         val selected = selected(available)
         val history = store.baselines(); val previous = history.firstOrNull()
-        val recent = joined(hours(selected + mine.merged.filterValues { it in selected }.keys, today.minusWeeks(Perspective.WEEKS), today))
+        val recent = joined(hours(selected + mine.joins.filterValues { it in selected }.keys, today.minusWeeks(Perspective.WEEKS), today))
         val snapshot = if (selected.isEmpty()) null else engine.analyse(table, recent, selected, today, z, at, previous)
         var baselines = history
-        if (keep && snapshot != null && snapshot.baseline.signals.isNotEmpty() && engine.needsNewBaseline(previous, snapshot.baseline.signals.map { it.key }, today)) {
+        val own = snapshot?.baseline?.without(mine.mixed)
+        if (keep && own != null && own.signals.isNotEmpty() && engine.needsNewBaseline(previous, own.signals.map { it.key }, today)) {
             // A phone that is full must still open: the normal is worked out again next time.
-            runCatching { store.keepBaseline(snapshot.baseline) }
-            baselines = listOf(snapshot.baseline) + history.filter { it.id != snapshot.baseline.id }
+            runCatching { store.keepBaseline(own) }
+            baselines = listOf(own) + history.filter { it.id != own.id }
         }
         val byKey = recent.groupBy { it.key }; val hour = localTime(at.toEpochMilliseconds(), z).hour
         val cut = HashMap<String, Int>()
@@ -383,7 +392,7 @@ class Ledger(
         repo.writeManifest(sink)
         val on = store.counts().keys; val devices = if (locked) emptySet() else store.bodySeen(0, Long.MAX_VALUE).mapTo(HashSet()) { it.ref.deviceId }
         repo.writeState(sink, if (locked) EbbflowState(store.labels(), chosen, off, store.coverage().mapValues { EbbflowState.ranges(it.value) }, rules, m, unselected = unchosen)
-            else EbbflowState(store.labels().filterKeys { !m.off(it) && !gone(it) }, chosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }, emptySet(), store.coverage().filterKeys { it in on }.mapValues { EbbflowState.ranges(it.value) }, rules.only(devices, ::gone), m.forOthers(::gone), unselected = unchosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }))
+            else EbbflowState(store.labels().filterKeys { !m.off(it) && !gone(it) }, chosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }, emptySet(), store.coverage().filterKeys { it in on }.mapValues { EbbflowState.ranges(it.value) }, rules.only(devices, ::gone), m.forOthers(devices, ::gone), unselected = unchosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }))
         store.span()?.let { span ->
             var month = YearMonth.from(dayOf(span.first)); val last = YearMonth.from(dayOf(span.last))
             while (month <= last) {
@@ -391,7 +400,7 @@ class Ledger(
                 month = month.plusMonths(1)
             }
         }
-        val hushed = a.baselines.flatMapTo(HashSet()) { b -> b.signals.map { it.key } }.filter { m.off(it) || gone(it) }
+        val hushed = a.baselines.flatMapTo(HashSet()) { b -> b.signals.map { it.key } }.filter { m.off(it) || gone(it) || it in m.mixed }
         repo.writeMetrics(sink, a.days, a.today)
         repo.writeResolved(sink, settled.values.flatMap { it.values }, a.sources)
         repo.writeBaselines(sink, a.baselines.map { it.without(hushed) }.filter { it.signals.isNotEmpty() })
@@ -452,10 +461,12 @@ class Ledger(
                 took.rules?.let { r -> write(RULES, SourceRules.serializer(), if (store.text(RULES) == null) r else rules.with(r)) }
                 // Which apps may read is asked on every phone anew.
                 took.mine?.let { mine = if (own) mine.with(it) else it.copy(readers = emptySet()) }
+                // Earlier builds kept normals of a sensitive signal and another together.
+                took.mine?.mixed?.takeIf { it.isNotEmpty() }?.let(store::thinBaselines)
             }
             latest.forEach { (src, at) -> if (at >= (store.text(HELD + src)?.toLongOrNull() ?: Long.MIN_VALUE)) store.putText(HELD + src, "${at + 1}") }
             // A backup knows its day up to its last reading. The rest of it is for this phone to read.
-            (latest + listOfNotNull(latest.values.maxOrNull()?.let { Resolver.SRC to it })).forEach { (src, at) -> if (store.text(UNTIL + src) == null) store.putText(UNTIL + src, "$at") }
+            (latest + listOfNotNull(latest.values.maxOrNull()?.let { Resolver.SRC to it })).forEach { (src, at) -> readTo(src, at) }
             s
         }
         settleAll()
