@@ -78,21 +78,28 @@ fun HabitsRoom(s: Scene, act: Acts) {
 @Composable
 private fun LogRow(r: HabitRow, i: Int, onLog: (Double) -> Unit, onClear: () -> Unit) {
     if (r.how == HabitHow.SCALE) Words(r.scale, r.scale.indexOf(r.texts[i]), { onLog((it + Habits.lowest(r.key)).toDouble()) })
-    else if (r.key == "weight.kg") { var t by remember { mutableStateOf("") }; Row(verticalAlignment = Alignment.Bottom) { Field(t, { t = it.take(6) }, "kg", Modifier.weight(1f), KeyboardOptions(keyboardType = KeyboardType.Decimal)); Word("Save", { t.replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..400.0 }?.let(onLog) }) } }
+    else if (Habits.typed(r.key)) Typed(onLog)
     else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         T(r.texts[i] ?: "–", Type.label, Modifier.weight(1f)); listOf(1.0, 2.0).forEach { k -> Word(Say.size(r.key, r.step * k), { onLog(r.step * k) }) }; if (r.texts[i] != null) Word("Clear", onClear, strong = false)
     }
 }
 
+/** A weight is a number someone read off a scale. */
+@Composable
+private fun Typed(onLog: (Double) -> Unit) {
+    var t by remember { mutableStateOf("") }; val v = t.replace(',', '.').toDoubleOrNull()
+    Row(verticalAlignment = Alignment.Bottom) { Field(t, { t = it.take(6) }, "kg", Modifier.weight(1f), KeyboardOptions(keyboardType = KeyboardType.Decimal), problem = if (v != null && t.length > 1 && v !in 20.0..400.0) "20 to 400" else null); Word("Save", { v?.let(onLog) }, enabled = v != null && v in 20.0..400.0) }
+}
+
 @Composable
 private fun Found(f: FoundHabit, act: Acts, today: String) {
     Line(f.label, null, hint = "${Say.weekdays(f.days)}, ${f.seen} of ${f.of}")
-    Row(Modifier.flush()) { Word("Keep", { act.change("Kept") { m -> m.copy(habits = m.habits + Habit("found-" + f.id.filter { it.isLetterOrDigit() }, f.key, f.label.substringBefore(" around"), HabitHow.AUTOMATIC, daysAWeek = f.days.size, at = f.at, found = true, since = today)) } }); Word("Not a habit", { act.change("Left out") { m -> m.copy(notHabits = m.notHabits + f.id) } }, strong = false) }
+    Row(Modifier.flush()) { Word("Keep", { act.change("Kept") { m -> m.adding(Habit("found-" + f.id.filter { it.isLetterOrDigit() }, f.key, f.label.substringBefore(" around"), HabitHow.AUTOMATIC, daysAWeek = f.days.size, at = f.at, found = true, since = today)) } }); Word("Not a habit", { act.change("Left out") { m -> m.copy(notHabits = m.notHabits + f.id) } }, strong = false) }
 }
 
 @Composable
 private fun Ideas(ideas: List<HabitIdea>, act: Acts, today: String) {
-    ideas.take(6).forEach { i -> Line(i.label, { act.change("Added") { m -> m.copy(habits = m.habits + of(i, today)) } }, value = "Add", go = false) }
+    ideas.take(6).forEach { i -> Line(i.label, { act.change("Added") { m -> m.adding(of(i, today)) } }, value = "Add", go = false) }
     Line("Your own", { act.go(Place.EditHabit(null)) }, value = "Name it", go = false)
 }
 
@@ -121,7 +128,7 @@ fun HabitPage(s: Scene, act: Acts, id: String?) {
         if (old == null) { Words(listOf("Done", "Amount", "1 to 5"), how, { how = it }, Modifier.padding(top = 12.dp)) }
         Stepper("Days a week", if (goal == 0) "Any" else "$goal", { if (goal > 0) goal-- }, { if (goal < 7) goal++ }, Modifier.padding(top = 14.dp))
         if (old?.how != HabitHow.AUTOMATIC) { Switch(remind, "Remind me", { remind = it }); if (remind) Stepper("At", Say.clock(at), { at = (at - 30).mod(1440) }, { at = (at + 30).mod(1440) }) }
-        if (old == null && h != null && h.ideas.isNotEmpty()) { Part("Or"); h.ideas.forEach { i -> Line(i.label, { act.change("Added") { m -> m.copy(habits = m.habits + of(i, today)) }; act.back() }, value = "Add", go = false) } }
+        if (old == null && h != null && h.ideas.isNotEmpty()) { Part("Or"); h.ideas.forEach { i -> Line(i.label, { act.change("Added") { m -> m.adding(of(i, today)) }; act.back() }, value = "Add", go = false) } }
         if (old != null && old.key in a.days.keys) Line("Days and hours", { act.go(Place.Measure(old.key, a.today.toEpochDays().toLong())) }, Modifier.padding(top = 10.dp))
     }
 }
@@ -139,7 +146,7 @@ fun Evening(s: Scene, act: Acts, onDone: () -> Unit) {
             when (r.how) {
                 HabitHow.SCALE -> Words(r.scale, -1, { act.log(habit, a.today, (it + Habits.lowest(r.key)).toDouble()) })
                 HabitHow.DONE -> Words(listOf("Yes"), -1, { act.log(habit, a.today, null) })
-                else -> FlowRow(Modifier.flush()) { listOf(1.0, 2.0, 3.0).forEach { k -> Word(Say.size(r.key, r.step * k), { act.log(habit, a.today, r.step * k) }) } }
+                else -> if (Habits.typed(r.key)) Typed { act.log(habit, a.today, it) } else FlowRow(Modifier.flush()) { listOf(1.0, 2.0, 3.0).forEach { k -> Word(Say.size(r.key, r.step * k), { act.log(habit, a.today, r.step * k) }) } }
             }
         }
         val running = s.habits?.tests.orEmpty().filter { it.today != null && it.dayNumber !in it.did }

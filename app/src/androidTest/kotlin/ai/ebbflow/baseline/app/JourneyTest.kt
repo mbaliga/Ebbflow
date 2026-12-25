@@ -238,6 +238,9 @@ class JourneyTest {
             assertTrue("and clears the reminder", notes.activeNotifications.none { it.tag?.contains("walk") == true })
             ai.ebbflow.baseline.app.rhythm.Logger.intent(ctx, "water").send(); Thread.sleep(3000)
             assertEquals("one tap adds a glass", 250.0, repo.state.value.habits!!.rows.first { it.id == "water" }.today!!, 0.0)
+            // A weight is typed. No tap may ever write one.
+            val kg = ai.ebbflow.rhythm.Habit("h-weightkg", "weight.kg", "Weight", ai.ebbflow.rhythm.HabitHow.AMOUNT, step = 0.1, since = today.toString()); runBlocking { repo.change { it.copy(open = it.open + "weight.kg", habits = it.habits + kg) }; assertTrue("no weight from a tap", !repo.tap("h-weightkg")) }
+            runBlocking { repo.change { it.copy(open = it.open - "weight.kg", habits = it.habits - kg) } }
             room("Habits"); shot("habits-logged")
             widget()
         }

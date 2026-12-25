@@ -35,11 +35,21 @@ data class Mine(
     /** A sensitive signal that is not switched on: not read, not shown, not counted, and in no export. */
     fun off(key: String): Boolean = key in Signals.SENSITIVE && key !in open
 
-    /** What may stand in a file others can read: nothing about signals that are off. */
-    fun forOthers(): Mine = copy(
-        habits = habits.filterNot { off(it.key) }, tests = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }, words = words.filterNot { off(it.a) || off(it.b) || it.reason?.let(::off) == true },
-        names = names.filterKeys { !off(it) }, merged = merged.filterNot { off(it.key) || off(it.value) }, hidden = hidden.filterNotTo(HashSet()) { off(it) },
-    )
+    /** Tests about signals that are on. */
+    fun shownTests(): List<SelfTest> = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::off) }
+
+    /** With [h] kept. A habit that was ended and is picked again goes on as the one it was, counted from today. */
+    fun adding(h: Habit): Mine = if (habits.none { it.id == h.id }) copy(habits = habits + h) else copy(habits = habits.map { if (it.id == h.id) (if (it.active) it else it.copy(ended = null, since = h.since)) else it })
+
+    /** What may stand in a file others can read: nothing about signals that are off, or that only a stopped source told ([gone]). */
+    fun forOthers(gone: (String) -> Boolean = { false }): Mine {
+        fun no(key: String) = off(key) || gone(key)
+        return copy(
+            habits = habits.filterNot { off(it.key) || (it.how == HabitHow.AUTOMATIC && gone(it.key)) }, tests = tests.filterNot { t -> listOfNotNull(t.from, t.result).any(::no) }, words = words.filterNot { no(it.a) || no(it.b) || it.reason?.let(::no) == true },
+            names = names.filterKeys { !no(it) }, merged = merged.filterNot { no(it.key) || no(it.value) }, hidden = hidden.filterNotTo(HashSet(), ::no),
+            notHabits = notHabits.filterNotTo(HashSet()) { id -> no(id.substringBefore('@')) }, readers = emptySet(),
+        )
+    }
 
     /**
      * This phone's choices with those of a backup beside them. Both sets are kept; where they speak about the same

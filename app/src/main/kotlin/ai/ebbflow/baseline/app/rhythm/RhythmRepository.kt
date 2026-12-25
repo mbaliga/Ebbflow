@@ -12,6 +12,7 @@ import ai.ebbflow.rhythm.Analysis
 import ai.ebbflow.rhythm.DayLines
 import ai.ebbflow.rhythm.Evenings
 import ai.ebbflow.rhythm.Habit
+import ai.ebbflow.rhythm.Habits
 import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.HabitsView
 import ai.ebbflow.rhythm.Ledger
@@ -88,6 +89,8 @@ data class RhythmState(
         val off: Set<String> = emptySet(),
         /** Extra Health Connect permissions this phone offers. */
         val extras: Set<String> = emptySet(),
+        /** Not to be asked about on Today again. */
+        val quiet: Set<String> = emptySet(),
     ) {
         val healthOn: Boolean get() = health.any { it in HealthConnectSource.PERMISSIONS } && SourceIds.HEALTH !in off
         val usageOn: Boolean get() = usageAllowed && SourceIds.USAGE !in off
@@ -107,6 +110,8 @@ object SourceIds {
         id == USAGE -> listOf(UsageSource.SRC, UsageSource.SRC_DAILY, PhoneStates.SRC)
         id == PHONE -> listOf(PhoneStates.SRC_LOOKS)
         id == EEG -> listOf(EegSource.SRC)
+        // A source only another phone has, such as Apple Health in a backup from an iPhone.
+        id.startsWith("src:") -> listOf(id.removePrefix("src:"))
         id.startsWith("feed:") -> listOf(FeedSource.srcFor(id.removePrefix("feed:")))
         else -> emptyList()
     }
@@ -152,8 +157,8 @@ class RhythmRepository private constructor(private val context: Context) {
     private val zone get() = TimeZone.currentSystemDefault()
 
     /** One thing at a time, off the main thread, and the screens drawn again after it. */
-    private suspend fun <T> work(redraw: Boolean = true, what: suspend (Ledger) -> T): T = lock.withLock {
-        withContext(Dispatchers.IO) { val out = what(ledger); if (redraw) draw(); out }
+    private suspend fun <T> work(redraw: Boolean = true, plan: Boolean = true, what: suspend (Ledger) -> T): T = lock.withLock {
+        withContext(Dispatchers.IO) { val out = what(ledger); if (redraw) draw(plan); out }
     }
 
     private fun started(): Boolean = realPrefs.getBoolean(K_STARTED, false) || realPrefs.getLong(K_SYNC, 0L) > 0
@@ -172,7 +177,7 @@ class RhythmRepository private constructor(private val context: Context) {
      * Pulls new readings from every allowed source, then works everything out again. Safe to call often. [closed] is
      * true when the app is not open: Health Connect may then be read only with its own permission for that.
      */
-    suspend fun sync(closed: Boolean = false) = work { pull(it, closed) }
+    suspend fun sync(closed: Boolean = false) { work { pull(it, closed) }; if (!closed) dig() }
 
     /** The app is looked at again: what is new is read, unless that was done a moment ago. A new day always counts as new. */
     suspend fun catchUp() {
@@ -185,7 +190,7 @@ class RhythmRepository private constructor(private val context: Context) {
 
     private suspend fun pull(l: Ledger, closed: Boolean) {
         if (sampleMode || !started()) return
-        _state.value = _state.value.copy(syncing = true)
+        _state.value = _state.value.copy(syncing = true, sources = sources())
         val now = System.currentTimeMillis(); val off = off()
         fun trying(what: String, f: () -> Unit) = runCatching(f).onFailure { Log.w(TAG, "$what skipped: ${it.message}") }
         if (SourceIds.HEALTH !in off) runCatching { syncHealth(l, now, closed) }.onFailure { Log.w(TAG, "Health Connect skipped: ${it.message}") }
@@ -219,10 +224,9 @@ class RhythmRepository private constructor(private val context: Context) {
                 val since = health.since(kind, mark); next = since.next
                 from = if (since.all || whole) month else maxOf(minOf(since.from?.let { localDay(it.toEpochMilli(), zone) } ?: near, near), month)
             }
-            readGap(l, kind, month)
+            val gap = readGap(l, kind, month)
             readHealth(l, kind, from, now)
-            prefs.edit().putString(K_HC_MARK + kind.name, next).putLong(K_HC_DONE + kind.name, today.toEpochDay()).apply()
-            if (HealthConnectSource.HISTORY in grants) readHistory(l, kind, month)
+            prefs.edit().putString(K_HC_MARK + kind.name, next).putLong(K_HC_DONE + kind.name, (gap ?: today).toEpochDay()).apply()
         }.onFailure { Log.w(TAG, "Health Connect ${kind.name} skipped: ${it.message}") }
         if (whole) prefs.edit().putLong(K_HC_WHOLE, now).apply()
     }
@@ -243,28 +247,42 @@ class RhythmRepository private constructor(private val context: Context) {
     /**
      * The days between the last one read and the month that is read anyway: a phone in a drawer, a source that was stopped. Health
      * Connect keeps what came after the permission readable, however old. These days are only added to, never taken from: it may
-     * hold back some of them without saying so.
+     * hold back some of them without saying so. Returns the day it could not get past, to try again from there, or null.
      */
-    private suspend fun readGap(l: Ledger, kind: HealthConnectSource.Kind, month: LocalDate) {
+    private suspend fun readGap(l: Ledger, kind: HealthConnectSource.Kind, month: LocalDate): LocalDate? {
         var day = dayOf(prefs.getLong(K_HC_DONE + kind.name, month.toEpochDay())); val floor = month.minusDays(HISTORY_DAYS); if (day < floor) day = floor
         while (day < month) {
             val until = minOf(day.plusDays(30), month); val a = day.startMs(zone); val b = until.startMs(zone)
-            val rows = runCatching { health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b)) }.onFailure { Log.w(TAG, "Health Connect ${kind.name} held back $day: ${it.message}") }.getOrDefault(emptyList())
+            val rows = runCatching { health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b)) }.getOrElse { Log.w(TAG, "Health Connect ${kind.name} held back $day: ${it.message}"); return day }
             l.add(rows.filter { it.atMs in a until b }); day = until
         }
+        return null
     }
 
-    /** Once, going back in time a month at a go, and picking up where it stopped. Amounts are kept in quarter hours. */
-    private suspend fun readHistory(l: Ledger, kind: HealthConnectSource.Kind, month: LocalDate) {
-        val oldest = month.minusDays(HISTORY_DAYS)
-        var until = dayOf(prefs.getLong(K_HC_BACK + kind.name, month.toEpochDay()))
-        while (until > oldest) {
-            val from = maxOf(until.minusDays(30), oldest)
-            val a = from.startMs(zone); val b = until.startMs(zone)
-            l.add(health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b), coarse = true).filter { it.atMs in a until b })
-            prefs.edit().putLong(K_HC_BACK + kind.name, from.toEpochDay()).apply()
-            until = from
+    /**
+     * Once, going back in time a month at a go, and picking up where it stopped. Amounts are kept in quarter hours. Two years take a
+     * while, so the lock is let go after every month: a tap on a habit never waits for it.
+     */
+    private suspend fun dig() {
+        var some = false
+        for (kind in HealthConnectSource.Kind.entries) while (true) {
+            val more = runCatching { lock.withLock { withContext(Dispatchers.IO) { back(kind) } } }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; Log.w(TAG, "Health Connect ${kind.name} history skipped: ${it.message}"); false }
+            if (!more) break; some = true
         }
+        if (some) redraw()
+    }
+
+    /** One month further back. False when there is nothing left to read. */
+    private suspend fun back(kind: HealthConnectSource.Kind): Boolean {
+        if (sampleMode || !started() || SourceIds.HEALTH in off()) return false
+        val l = real; val grants = health.granted(); val mark = K_HC_BACK + kind.name
+        if (HealthConnectSource.HISTORY !in grants || kind.permission !in grants || kind.sensitive?.let { l.mine.off(it) } == true || !realPrefs.contains(K_HC_DONE + kind.name)) return false
+        val month = l.today().minusDays(HC_DAYS); val oldest = month.minusDays(HISTORY_DAYS); val until = dayOf(realPrefs.getLong(mark, month.toEpochDay()))
+        if (until <= oldest) return false
+        val from = maxOf(until.minusDays(30), oldest); val a = from.startMs(zone); val b = until.startMs(zone)
+        l.add(health.read(kind, Instant.ofEpochMilli(a - 36 * HOUR_MS), Instant.ofEpochMilli(b), coarse = true).filter { it.atMs in a until b }); l.settleChanged()
+        realPrefs.edit().putLong(mark, from.toEpochDay()).apply()
+        return true
     }
 
     private fun hour(ms: Long): Long { val d = localDay(ms, zone); val s = d.startMs(zone); return s + (ms - s) / HOUR_MS * HOUR_MS }
@@ -290,15 +308,19 @@ class RhythmRepository private constructor(private val context: Context) {
         if (!recent.read) return false
         l.add(recent.observations, recent.labels)
         val first = localDay(since, zone)
-        for (src in listOf(UsageSource.SRC, PhoneStates.SRC)) l.cover(src, first, today.minusDays(1))
-        var day = first.minusDays(1)
+        l.cover(UsageSource.SRC, first, today.minusDays(1))
+        // An evening is over at four the next morning. A look at the phone before that must not cost the night: it is taken up again.
+        val evening = prefs.getLong(K_EVENING, 0L).takeIf { it > 0 }?.let { dayOf(it).plusDays(1) }?.coerceAtLeast(localDay(kept, zone)) ?: first
+        var told: LocalDate? = null; var day = minOf(first.minusDays(1), evening)
         while (day <= today) {
             // The night's rest from the phone, once the morning is over; the evening, once the night is.
             val noon = day.atMs(14, 0, zone); val dawn = day.plusDays(1).atMs(4, 0, zone)
             if (noon < now) PhoneStates.rest(usage.screenOn(Instant.ofEpochMilli(day.minusDays(1).atMs(12, 0, zone)), Instant.ofEpochMilli(noon)), day, zone)?.let { l.add(listOf(it)) }
-            if (dawn < now && day >= first) l.add(Evenings.rows(usage.screenOn(Instant.ofEpochMilli(day.atMs(4, 0, zone)), Instant.ofEpochMilli(dawn)), day, zone))
+            if (dawn < now && day >= evening) { l.add(Evenings.rows(usage.screenOn(Instant.ofEpochMilli(day.atMs(4, 0, zone)), Instant.ofEpochMilli(dawn)), day, zone)); told = day }
             day = day.plusDays(1)
         }
+        // Only a day whose evening was looked at can be a day without late use.
+        told?.let { l.cover(PhoneStates.SRC, evening, it); prefs.edit().putLong(K_EVENING, it.toEpochDay()).apply() }
         prefs.edit().putLong(K_USAGE, hourNow).putInt(K_USAGE_READS, USAGE_READS).apply()
         return recent.themeKnown
     }
@@ -348,10 +370,11 @@ class RhythmRepository private constructor(private val context: Context) {
     suspend fun tap(id: String): Boolean = work { _ ->
         val h = real.mine.habits.firstOrNull { it.id == id && it.active } ?: return@work false; val day = real.today()
         val seen = h.how == HabitHow.DONE && db.rhythmDao().countOn(h.key, Mine.ME, day.toEpochDay()) > 0
-        if (seen || h.how != HabitHow.AMOUNT && h.how != HabitHow.DONE) return@work false
+        if (seen || Habits.typed(h.key) || real.mine.off(h.key) || h.how != HabitHow.AMOUNT && h.how != HabitHow.DONE) return@work false
         real.log(h, day, if (h.how == HabitHow.AMOUNT) h.step else 1.0); true
     }
     fun today(): LocalDate = localDay(System.currentTimeMillis(), zone)
+    suspend fun logged(h: Habit, day: LocalDate): List<Observation> = work(redraw = false) { it.logged(h, day) }
     suspend fun unlog(h: Habit, day: LocalDate): List<Observation> = work { it.unlog(h, day) }
     suspend fun takeBack(o: Observation) = work { it.store.withdraw(listOf(o.id), System.currentTimeMillis(), ai.ebbflow.rhythm.Reconcile.BY_PERSON) }
     suspend fun putBack(rows: List<Observation>) = work { it.unretract(rows) }
@@ -366,20 +389,21 @@ class RhythmRepository private constructor(private val context: Context) {
 
     // Drawing.
 
-    private suspend fun draw() {
+    /** [plan] is false when the reminders' own worker asks: planning them anew would call that worker off before it has shown anything. */
+    private suspend fun draw(plan: Boolean = true) {
         val l = ledger; val a = l.analyse(); val habits = l.habits(a)
         a.linkViews
         val now = _state.value
         _state.value = RhythmState(a, habits, now.firstLook, SourceNames.of(context, l.store.bodySeen(0, Long.MAX_VALUE).map { it.ref }.distinct()),
             prefs.getLong(K_SYNC, 0L).takeIf { it > 0 }, false, sources(), started(), sampleMode)
-        if (!sampleMode) { keepLook(a.views.today()); Reminders.plan(context, a, habits); Shared.changed(context) }
+        if (!sampleMode) { runCatching { keepLook(a.views.today()) }; if (plan) Reminders.plan(context, a, habits); Shared.changed(context) }
         LogWidget.refresh(context)
     }
 
-    suspend fun redraw() = work { }
+    suspend fun redraw(plan: Boolean = true) = work(plan = plan) { }
 
     /** The last picture of the record, worked out now if this process has just started or the day has changed since. */
-    suspend fun current(): RhythmState { if (dayPassed()) redraw(); return _state.value }
+    suspend fun current(plan: Boolean = true): RhythmState { if (dayPassed()) redraw(plan); return _state.value }
 
     /** What an app the person allowed may read: the normal, or the links. Never readings, and never samples. */
     suspend fun shared(reader: String, what: String): String? = work(redraw = false) { _ ->
@@ -403,8 +427,12 @@ class RhythmRepository private constructor(private val context: Context) {
         val counts = HashMap<String, Long>()
         db.rhythmDao().counts().forEach { c -> SourceIds.idOf(c.src)?.let { counts[it] = (counts[it] ?: 0) + c.n } }
         return RhythmState.Sources(health.status(), runCatching { health.granted() }.getOrDefault(emptySet()), usage.allowed(),
-            runCatching { feeds.statuses() }.getOrDefault(emptyList()), counts, off(), runCatching { health.extras() }.getOrDefault(emptySet()))
+            runCatching { feeds.statuses() }.getOrDefault(emptyList()), counts, off(), runCatching { health.extras() }.getOrDefault(emptySet()), quiet())
     }
+
+    /** Sources the person doesn't want to be asked about on Today. */
+    fun quiet(): Set<String> = realPrefs.getStringSet(K_QUIET, emptySet()).orEmpty()
+    suspend fun hush(id: String) { realPrefs.edit().putStringSet(K_QUIET, quiet() + id).apply(); refreshSources() }
 
     private fun off(): Set<String> = realPrefs.getStringSet(K_OFF, emptySet()).orEmpty()
 
@@ -441,7 +469,9 @@ class RhythmRepository private constructor(private val context: Context) {
         check(!sampleMode) { "Leave samples first" }
         val summary = plain(open(), passphrase).use { l.restore(it.asByteSource(), off().flatMapTo(HashSet(), SourceIds::srcs)) }
         // A beta record names the app and not the device. Reading the last month again replaces those rows.
-        prefs.edit().apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_MARK + it.name) } }.putBoolean(K_STARTED, true).apply()
+        // What was stopped stays stopped, and can be read again under Sources like any other.
+        val halted = summary.stopped.map { SourceIds.idOf(it) ?: "src:$it" }
+        prefs.edit().apply { HealthConnectSource.Kind.entries.forEach { remove(K_HC_MARK + it.name) } }.putBoolean(K_STARTED, true).putStringSet(K_OFF, off() + halted).apply()
         l.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC)
         summary
     }
@@ -502,6 +532,8 @@ class RhythmRepository private constructor(private val context: Context) {
         private const val K_USAGE_READS = "usage.reads"
         private const val K_LOOKS = "looks.lastHour"
         private const val K_WATCH = "phone.watch"
+        private const val K_EVENING = "usage.evening"
+        private const val K_QUIET = "sources.quiet"
         private const val K_HC_DONE = "hc.done."
         private const val MINUTE_MS = 60_000L
         private const val HOUR_MS = 3_600_000L

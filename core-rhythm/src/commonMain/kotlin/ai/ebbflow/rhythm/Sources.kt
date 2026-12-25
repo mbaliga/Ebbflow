@@ -90,6 +90,11 @@ data class SourceRules(
     val stretches: List<StretchChoice> = emptyList(),
     @SerialName("left_out") val leftOut: Set<String> = emptySet(),
 ) {
+    /** Only what is about [devices] and measures that are not [gone]. */
+    fun only(devices: Set<String>, gone: (String) -> Boolean): SourceRules = copy(main = main?.takeIf { it in devices }, activities = activities.filterValues { it in devices },
+        measures = measures.filterKeys { !gone(it) }.mapValues { (_, m) -> m.copy(first = m.first.filter { it in devices }, leftOut = m.leftOut.filterTo(HashSet()) { it in devices }) },
+        stretches = stretches.filter { it.device in devices && it.key?.let(gone) != true }, leftOut = leftOut.filterTo(HashSet()) { it in devices })
+
     /** These rules with those of a backup beside them. Where both decide the same thing, these win. */
     fun with(old: SourceRules): SourceRules = copy(main = main ?: old.main, activities = old.activities + activities, measures = old.measures + measures, stretches = (stretches + old.stretches).distinct())
 

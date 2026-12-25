@@ -40,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -79,7 +81,8 @@ private fun DayView(s: Scene, act: Acts, day: Long?, onDay: (Long?) -> Unit) {
                 val zone = TimeZone.currentSystemDefault(); val c = hyle()
                 fun clock(t: Long) = localTime(t, zone).let { Say.clock(it.hour * 60 + it.minute) }
                 val kind = l.devices.withIndex().associate { it.value.device to Texture.of(it.index + 1) }
-                Canvas(Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp).semantics { contentDescription = told.stretches.joinToString(", ") { "${clock(it.at)} to ${clock(it.until)}, ${s.nameOf(it.device)}, ${Say.why(it.why)}" } }
+                Canvas(Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp).semantics { contentDescription = told.stretches.joinToString(", ") { "${clock(it.at)} to ${clock(it.until)}, ${s.nameOf(it.device)}, ${Say.why(it.why)}" }
+                    customActions = told.stretches.map { p -> CustomAccessibilityAction("${clock(p.at)} to ${clock(p.until)}") { picked = p; true } } }
                     .pointerInput(told) { detectTapGestures { p -> val t = l.span.start + ((p.x / size.width) * (l.span.end - l.span.start)).toLong(); picked = told.stretches.minByOrNull { if (t in it.at..it.until) 0L else minOf(kotlin.math.abs(it.at - t), kotlin.math.abs(it.until - t)) } } }) {
                     fun x(t: Long) = ((t - l.span.start).toFloat() / (l.span.end - l.span.start)).coerceIn(0f, 1f) * size.width
                     told.stretches.forEach { stretch(x(it.at), x(it.until), 8.dp.toPx(), 32.dp.toPx(), kind[it.device] ?: Texture.SOLID, if (it === picked && c.dark) Radium else c.textHigh, if (it === picked) .4f else .14f) }
@@ -149,14 +152,15 @@ private fun YearPane(s: Scene, act: Acts) {
 fun DaysPage(s: Scene, act: Acts, at: Place.Days) {
     val a = s.a ?: return; val old = a.mine.marks.firstOrNull { it.id == at.mark }
     var kind by rememberSaveable { mutableStateOf(old?.kind ?: a.mine.marks.firstOrNull { it.covers(dayOf(at.day)) }?.kind) }
-    var from by rememberSaveable { mutableStateOf(old?.first?.toEpochDay() ?: at.day) }; var until by rememberSaveable { mutableStateOf(old?.last?.toEpochDay() ?: at.until ?: at.day) }
+    var from by rememberSaveable { mutableStateOf(old?.first?.toEpochDay() ?: at.day) }; var until by rememberSaveable { mutableStateOf(if (old != null && old.until == null) a.today.toEpochDay() else old?.last?.toEpochDay() ?: at.until ?: at.day) }
     var note by rememberSaveable { mutableStateOf(old?.note.orEmpty()) }; var own by rememberSaveable { mutableStateOf<String?>(null) }
     val now = a.today.toEpochDay(); val kinds = a.mine.allKinds()
-    val open = until >= now && until > from
+    // It ends today unless the person says that it goes on.
+    var on by rememberSaveable { mutableStateOf(old != null && old.until == null) }; val open = on && until == now
     fun save(m: Mine): Mine {
         val label = own?.trim().orEmpty(); val id = if (label.isNotEmpty()) kinds.firstOrNull { it.label.equals(label, true) }?.id ?: ("own-" + label.lowercase().filter { it.isLetterOrDigit() }.take(20)) else kind!!
         val made = if (label.isNotEmpty() && kinds.none { it.id == id }) m.kinds + DayKind(id, label) else m.kinds
-        return m.copy(kinds = made, marks = m.marks.filterNot { it.id == old?.id } + DayMark(old?.id ?: "m$from-$id", id, dayOf(from).toString(), if (open && until == now) null else dayOf(until).toString(), note.trim().ifEmpty { null }))
+        return m.copy(kinds = made, marks = m.marks.filterNot { it.id == old?.id } + DayMark(old?.id ?: "m$from-$id", id, dayOf(from).toString(), if (open) null else dayOf(until).toString(), note.trim().ifEmpty { null }))
     }
     Page("What was it?", act::back, tip = "Trips, illness and days off are then compared only with each other.", foot = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -168,7 +172,8 @@ fun DaysPage(s: Scene, act: Acts, at: Place.Days) {
         own?.let { Field(it, { v -> own = v.take(30) }, "Name", Modifier.padding(top = 14.dp)) }
         Part("Days")
         Stepper("From", Say.near(dayOf(from), a.today), { from--; }, { if (from < now) { from++; if (until < from) until = from } })
-        Stepper("To", if (open && until == now) "Still on" else Say.near(dayOf(until), a.today), { if (until > from) until-- }, { if (until < now) until++ })
+        Stepper("To", Say.near(dayOf(until), a.today), { if (until > from) until-- }, { if (until < now) until++ })
+        if (until == now) Switch(on, "Still on", { on = it })
         Field(note, { note = it.take(60) }, "Note", Modifier.padding(top = 22.dp))
     }
 }

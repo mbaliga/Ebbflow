@@ -60,8 +60,9 @@ class ChangeDetector(
     fun detect(observations: List<Observation>, keys: Collection<String> = Series.keys(observations)): List<ChangeEvent> =
         detect(DayTable.of(observations), keys)
 
-    fun detect(table: DayTable, keys: Collection<String> = table.keys): List<ChangeEvent> =
-        keys.distinct().flatMap { key -> table.stretches(key).flatMap { detect(key, it, table.unit(key)) } }.sortedWith(compareBy({ it.from }, { it.key }))
+    /** Up to and with [until]: a day that isn't over is no evidence of anything. */
+    fun detect(table: DayTable, keys: Collection<String> = table.keys, until: LocalDate = DayTable.FAR): List<ChangeEvent> =
+        keys.distinct().flatMap { key -> table.stretches(key, until).flatMap { detect(key, it, table.unit(key)) } }.sortedWith(compareBy({ it.from }, { it.key }))
 
     private data class Flag(
         val day: LocalDate,

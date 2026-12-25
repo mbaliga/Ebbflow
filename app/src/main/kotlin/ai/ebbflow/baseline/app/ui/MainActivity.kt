@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val recorder: StreamViewModel = viewModel()
             val s by vm.scene.collectAsStateWithLifecycle(); val room by vm.room.collectAsStateWithLifecycle(); val pages by vm.pages.collectAsStateWithLifecycle(); val evening by vm.evening.collectAsStateWithLifecycle(); val told by vm.told.collectAsStateWithLifecycle()
-            var pass by remember { mutableStateOf<String?>(null) }; var asked by rememberSaveable { mutableStateOf(false) }
+            var asked by rememberSaveable { mutableStateOf(false) }
 
             LifecycleResumeEffect(Unit) { vm.catchUp(); onPauseOrDispose { } }
             // A screen left open turns to the new day by itself, and takes in what came meanwhile.
@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
             val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(vm::export) }
             val normal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::saveNormal) }
             val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) { if (vm.pages.value.lastOrNull() != Place.Restore) vm.go(Place.Restore); vm.restoreFrom(u) } }
-            val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u -> val p = pass; pass = null; if (u != null && p != null) vm.backupStart(u, p) }
+            val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u -> if (u != null) vm.backupStart(u) else vm.passphrase = null }
 
             val act = remember { object : Acts {
                 override fun go(to: Place) = vm.go(to)
@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
                 override fun log(h: Habit, day: LocalDate, value: Double?) = vm.log(h, day, value)
                 override fun unlog(h: Habit, day: LocalDate) = vm.unlog(h, day)
                 override fun drop(key: String) = vm.drop(key)
+                override fun hush(id: String) = vm.hush(id)
                 override fun rules(r: SourceRules) = vm.rules(r)
                 override fun select(key: String, on: Boolean) = vm.select(key, on)
                 override suspend fun lines(day: LocalDate, key: String?) = vm.repo.lines(day, key)
@@ -121,7 +122,7 @@ class MainActivity : ComponentActivity() {
                 override suspend fun preview(r: SourceRules) = vm.repo.preview(r)
                 override fun export() = if (vm.repo.sampleMode) vm.say("Samples are never saved") else export.launch("ebbflow-${Day.now()}.repo.zip")
                 override fun saveNormal() = normal.launch("baseline-${Day.now()}.json")
-                override fun backupStart(passphrase: String) { pass = passphrase; folder.launch(null) }
+                override fun backupStart(passphrase: String) { vm.passphrase = passphrase; folder.launch(null) }
                 override fun backupNow() = vm.backupNow()
                 override fun backupStop() = vm.backupStop()
                 override fun restorePick() = restore.launch(arrayOf("*/*"))

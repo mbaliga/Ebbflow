@@ -29,7 +29,7 @@ data class SelfTest(
     val start: String,
     /** A letter a day: `1` with the change, `0` without. Drawn once, and kept. */
     val plan: String,
-    /** What the person said they did, by day number. Missing: they did not say. */
+    /** Whether the person did the change that day, by day number, also on days planned without it. Missing: they did not say. */
     val did: Map<Int, Boolean> = emptyMap(),
     /** Minutes after midnight for the day's reminder. */
     val remind: Int? = null,
@@ -84,7 +84,7 @@ object SelfTests {
 
     /** Fewer usable days than this and the test cannot say anything. */
     fun result(test: SelfTest, table: DayTable, today: LocalDate): TestResult {
-        val kept = test.did.count { it.value }; val answered = test.did.size
+        val kept = test.did.count { (i, did) -> did == (test.plan.getOrNull(i) == '1') }; val answered = test.did.size
         if (test.stopped != null) return TestResult(test, Verdict.STOPPED, kept = kept, answered = answered)
         if (today <= test.last) return TestResult(test, Verdict.RUNNING, kept = kept, answered = answered)
         val days = table.comparable(test.result, test.last)
@@ -139,12 +139,14 @@ object SelfTests {
             .sortedByDescending { i -> i.from != null && i.from in a.days.keys }
     }
 
-    private val REFUSED = listOf("medic", "pill", "tablet", "dose", "drug", "insulin", "inhaler", "antidepress", "treatment", "therapy", "prescri", "supplement", "melatonin",
+    /** Said about a tablet, these make it a medicine and not a screen. */
+    private val TAKEN = Regex(" (tablets|(take|taking|skip|skipping|stop|miss|half|halve|double|extra|another|one|two|my) (a |the |my |morning |evening |daily |water |heart |pain |sleeping )*tablet)")
+    private val REFUSED = listOf("medic", "pill", "dose", "drug", "insulin", "inhaler", "antidepress", "treatment", "therapy", "prescri", "supplement", "melatonin",
         "fast", "skip breakfast", "skip lunch", "skip dinner", "skip meal", "no food", "not eat", "no eating", "eat less", "starv", "calorie", "purge", "no water",
         "no sleep", "less sleep", "sleep less", "stay awake", "stay up", "all-nighter", "all nighter", "ill", "sick", "smoke", "drink alcohol", "get drunk")
 
     /** Medicine, treatment, illness, going without food, water or sleep: never offered, and not taken when typed. */
-    fun refuses(change: String): Boolean { val t = " " + change.lowercase() + " "; return !t.trim().startsWith("no smok") && !t.trim().startsWith("no cigar") &&
+    fun refuses(change: String): Boolean { val t = " " + change.lowercase().replace(Regex("\\s+"), " ").replace("fast food", "takeaway").replace("fast-food", "takeaway") + " "; return TAKEN.containsMatchIn(t) || !t.trim().startsWith("no smok") && !t.trim().startsWith("no cigar") &&
         REFUSED.any { w -> t.contains(" $w") && !(w == "ill" && !t.contains(" ill ")) && !(w == "fast" && (t.contains("breakfast") || t.contains("faster"))) } }
 }
 

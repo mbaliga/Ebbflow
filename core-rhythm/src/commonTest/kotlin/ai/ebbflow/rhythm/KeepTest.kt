@@ -1,0 +1,87 @@
+package ai.ebbflow.rhythm
+
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** What must not be lost, and what must not be told. */
+class KeepTest {
+    private val zone = TimeZone.UTC; private val today = LocalDate(2026, 12, 23); private val hc = "import:healthconnect"; private val phone = "import:usage"
+    private fun ledger(day: LocalDate = today, hour: Int = 19) = Ledger(MemoryStore(), "t", { zone }, { Instant.fromEpochMilliseconds(day.atMs(hour, 0, zone)) })
+    private fun steps(d: Int, v: Double = 5000.0, hour: Int = 9) = Observation.of("steps", today.minusDays(d).atMs(hour, 0, zone), v, "count", Resolution.SAMPLE, hc, zone.id, untilMs = today.minusDays(d).atMs(hour + 1, 0, zone), app = "a", device = "Pixel Watch", deviceKind = DeviceKind.WATCH)
+    private fun app(d: Int) = Observation.of("app.minutes:com.secret", today.minusDays(d).atMs(9, 0, zone), 20.0, "min", Resolution.SAMPLE, phone, zone.id)
+    private class Files : RepoSink { val all = LinkedHashMap<String, String>(); override fun write(path: String, bytes: ByteArray) { all[path] = bytes.decodeToString() } }
+    private fun zip(l: Ledger, locked: Boolean = true) = BytesOut().also { out -> ZipSink(out).use { l.export(it, locked = locked) } }.bytes()
+    private fun from(d: Int) = today.minusDays(d).startMs(zone); private val end = today.plusDays(1).startMs(zone)
+
+    @Test fun aNewPhonesEmptySourceTakesNothingFromARestoredRecord() {
+        val old = ledger(); old.follow(hc, from(60), end, (0..60).map(::steps)); val file = zip(old)
+        val new = ledger(); new.restore(BytesIn(file)); assertEquals(61, new.analyse().days.days("steps").size)
+        new.follow(hc, from(29), end, emptyList()); new.settleChanged(); assertEquals(61, new.analyse().days.days("steps").size, "the new phone's source never had them")
+        // What this phone reads from now on is followed as ever.
+        val later = Observation.of("steps", today.atMs(17, 0, zone), 300.0, "count", Resolution.SAMPLE, hc, zone.id, untilMs = today.atMs(18, 0, zone), app = "a", device = "Pixel Watch", deviceKind = DeviceKind.WATCH)
+        new.follow(hc, from(1), end, listOf(later)); new.settleChanged(); assertEquals(5300.0, new.analyse().days.days("steps")[today]); new.follow(hc, from(1), end, emptyList()); new.settleChanged(); assertEquals(5000.0, new.analyse().days.days("steps")[today])
+    }
+
+    @Test fun restoringAgainBringsBackWhatASourceTook() {
+        val l = ledger(); l.follow(hc, from(30), end, (0..20).map(::steps)); val file = zip(l); l.follow(hc, from(30), end, emptyList()); l.settleChanged(); assertTrue(l.analyse().days.days("steps").isEmpty())
+        l.restore(BytesIn(file)); assertEquals(21, l.analyse().days.days("steps").size)
+    }
+
+    @Test fun anOpenExportSaysNothingOfAStoppedSource() {
+        val l = ledger(); l.add((1..40).map(::steps)); l.add((1..40).map(::app), mapOf("app.minutes:com.secret" to "Secret")); l.cover(phone, today.minusDays(40), today.minusDays(1)); l.settleChanged(); l.select("app.minutes:com.secret", true)
+        l.rules = SourceRules(main = "device:pixel-watch"); l.change { it.copy(names = mapOf("app.minutes:com.secret" to "My secret"), words = listOf(LinkWord("app.minutes:com.secret", "steps", LinkWord.Say.NO)), habits = listOf(Habit("r", "habit.r", "Read", HabitHow.DONE, since = "2026-12-01"))) }
+        l.log(l.mine.habits[0], today); l.analyse(); l.withdraw(listOf(phone, hc))
+        val open = Files(); l.export(open, setOf("health", "usage")); val all = open.all.entries.joinToString("\n") { it.key + "\n" + it.value }
+        for (word in listOf("secret", "Secret", "com.secret", "steps", "pixel-watch", phone, hc, "5000")) assertFalse(all.contains(word), "$word in ${open.all.filter { word in it.key || word in it.value }.keys}")
+        assertTrue(all.contains("Read"), "what the person made is there")
+        val locked = Files(); l.export(locked, locked = true); assertTrue(locked.all.values.any { it.contains("com.secret") })
+    }
+
+    @Test fun anUnfinishedDayChangesNothing() {
+        fun at(hour: Int) = ledger(today, hour).apply { add((1..60).flatMap { d -> listOf(steps(d, 4000.0 + d % 7 * 30), steps(d, 4000.0 + d % 5 * 40, 17)) } + steps(0, 900.0, 7)); settleChanged() }.analyse().snapshot!!.changes.filter { it.key == "steps" }
+        assertEquals(at(22), at(8))
+    }
+
+    @Test fun aHabitThatEndedIsOverAndCanBeginAgain() {
+        val water = Habit("h-water", "habit.read", "Read", HabitHow.DONE, since = "2026-11-01"); val l = ledger(); l.change { it.adding(water) }
+        for (d in listOf(40, 38, 36)) l.log(water, today.minusDays(d)); l.change { m -> m.copy(habits = m.habits.map { it.copy(ended = "2026-12-01") }) }
+        assertEquals(LocalDate(2026, 11, 30), l.analyse().days.days("habit.read").keys.max(), "no zeros after its last day")
+        l.change { it.adding(water.copy(since = "2026-12-20")) }; assertEquals(1, l.mine.habits.size); assertTrue(l.mine.habits[0].active); assertEquals("2026-12-20", l.mine.habits[0].since); assertEquals(3, l.analyse().days.days("habit.read").count { it.value > 0 })
+    }
+
+    @Test fun aScaleHoldsOneAnswerADay() {
+        val l = ledger(); l.change { it.copy(open = setOf("mood")) }; val h = Habit("m", "mood", "Mood", HabitHow.SCALE, since = "2026-12-01")
+        l.log(h, today, 5.0); val was = l.logged(h, today); val o = l.log(h.copy(at = 21 * 60), today, 1.0); assertEquals(1.0, l.table().days("mood")[today])
+        l.store.withdraw(listOf(o.id), 1, Reconcile.BY_PERSON); l.unretract(was); assertEquals(5.0, l.table().days("mood")[today], "and undo brings the first one back")
+    }
+
+    @Test fun keptMeansKeptToThePlan() {
+        val t = SelfTest("t", "Walk", null, "steps", 1, "2026-12-01", "1001", did = mapOf(0 to true, 1 to false, 2 to true, 3 to false)); val r = SelfTests.result(t.copy(plan = "1001" + "10".repeat(20)), DayTable(emptyMap()), today); assertEquals(2, r.kept); assertEquals(4, r.answered)
+    }
+
+    @Test fun aTestOnSomethingOffIsNotShown() {
+        val l = ledger(); val t = SelfTest("t", "Quiet", null, "mood", 0, "2026-12-20", "10".repeat(14), remind = 540); l.change { it.copy(open = setOf("mood"), tests = listOf(t)) }; assertEquals(1, l.analyse().testViews.size)
+        l.change { it.copy(open = emptySet()) }; assertTrue(l.analyse().testViews.isEmpty()); assertTrue(Nudges.ahead(l.mine, today.atMs(8, 0, zone), zone).isEmpty())
+    }
+
+    @Test fun damagedChoicesAreSaidAndNothingIsHalfRestored() {
+        val l = ledger(); l.add((1..5).map(::steps)); val out = BytesOut(); ZipSink(out).use { z -> l.export(object : RepoSink { override fun write(path: String, bytes: ByteArray) = z.write(path, if (path == EbbflowState.PATH) "{\"mine\": 3}".encodeToByteArray() else bytes) }, locked = true) }
+        val fresh = ledger(); assertFailsWith<NotARecord> { fresh.restore(BytesIn(out.bytes())) }; assertEquals(null, fresh.store.span())
+    }
+
+    @Test fun aSwitchMovesOnlyItself() {
+        val l = ledger(); l.add((1..20).map(::steps)); l.add((1..20).map(::app)); l.select("steps", false); l.select("steps", true); l.withdraw(listOf(hc))
+        val water = (1..20).map { Observation.of("water.ml", today.minusDays(it).atMs(9, 0, zone), 200.0, "ml", Resolution.SAMPLE, "import:x", zone.id) }; l.add(water); assertTrue("water.ml" in l.analyse().selected, "a signal that arrives later is followed")
+        l.select("app.minutes:com.secret", true); l.select("water.ml", false); l.resume(listOf(hc)); assertEquals(setOf("app.minutes:com.secret", "steps"), l.analyse().selected)
+        val moved = ledger(); moved.restore(BytesIn(zip(l))); assertEquals(l.analyse().selected, moved.analyse().selected)
+        val old = ledger(); old.add((1..20).map(::steps)); old.add(water); old.settleChanged(); old.chosen = setOf("steps"); assertEquals(setOf("steps"), old.analyse().selected); old.select("steps", false); assertTrue(old.analyse().selected.isEmpty(), "an older choice is kept as it was")
+    }
+
+    @Test fun noAppMayReadAfterARestoreUntilAskedAgain() { val l = ledger(); l.change { it.copy(readers = setOf("x")) }; val f = ledger(); f.restore(BytesIn(zip(l))); assertTrue(f.mine.readers.isEmpty()) }
+}
