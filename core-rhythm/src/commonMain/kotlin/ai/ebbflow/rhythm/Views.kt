@@ -193,12 +193,17 @@ class Views(private val a: Analysis) {
         // A morning always looks low next to whole days, a pulse as much as a count: the same hours are compared.
         val part = if (day == now) a.soFar[key] else null; val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
         fun off(at: Double?, days: List<Pair<LocalDate, Double>>) = if (at == null || days.size < 5) 0.0 else (at - Stats.median(days.map { it.second })) / Stats.robustSpread(days.map { it.second }, maxOf(abs(at) * 0.02, 1e-6))
-        fun beside(part: Map<LocalDate, Double>) = before.filter { it in whole }.mapNotNull { d -> (part[d] ?: if (sum) 0.0 else null)?.let { d to it } }
+        // Hours are told by the device of their day. They are moved as that whole day is, or a new watch would pass for a new you.
+        val raw = a.days.days(key); fun moved(d: LocalDate, v: Double) = raw[d]?.let { r -> val w = whole.getValue(d); if (!sum) v + w - r else if (r > 0) v * w / r else v } ?: v
+        val dark by lazy { a.withoutHours(key) }
+        fun beside(part: Map<LocalDate, Double>) = before.filter { it in whole }.mapNotNull { d -> (part[d] ?: if (sum && d >= a.hoursFrom && d !in dark) 0.0 else null)?.let { d to moved(d, it) } }
         var days = if (part != null) beside(part) else before.mapNotNull { d -> whole[d]?.let { d to it } }
         var at = if (part != null && shown != null) part[day] ?: if (sum) 0.0 else null else shown
         // A walk in this very hour counts: next to days that had the whole hour, a count that isn't low now isn't low.
         if (part != null && sum && shown != null && off(at, days) < 0) { val then = beside(a.soon[key].orEmpty()); if (off(shown, then) > off(at, days)) { days = then; at = shown } }
-        if (key == Signals.HEART_RATE.key && shown != null) a.sameHours(key, day, before)?.let { (own, theirs) -> at = own; days = theirs }
+        // The last hour a watch handed over may be half an hour. What was low only for that is not low.
+        if (part != null && sum && shown != null && off(at, days) < 0) a.short[key]?.let { s -> val then = beside(s); val by = s[day] ?: 0.0; if (off(by, then) > off(at, days)) { days = then; at = by } }
+        if (key == Signals.HEART_RATE.key && shown != null) a.sameHours(key, day, before.filter { it in whole })?.let { (own, theirs) -> at = own; days = theirs.map { (d, v) -> d to moved(d, v) } }
         val strip = Strip.of(days, at, Signals.kindOf(key).rollup == DailyRollup.SUM)
         val place = if (at == null) Place.UNKNOWN else place(at, days.map { it.second })
         val tag = Say.tag(place, days.size, timing(key), Say.isVital(key))

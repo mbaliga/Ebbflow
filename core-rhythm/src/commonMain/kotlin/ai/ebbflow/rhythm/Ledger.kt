@@ -244,8 +244,10 @@ class Ledger(
     private fun table(totals: List<RecordStore.DayTotal>, sources: List<RecordStore.KeySource>): DayTable {
         val m = mine; Habits.declare(m)
         val covered = store.coverage().mapValues { (_, d) -> d.map(::dayOf) }
-        // The person was there to write a habit down on every day from the first they kept it to the last.
-        fun own(key: String) = m.habits.filter { it.key == key }.flatMap { h -> (LocalDate.parse(h.since).toEpochDay() until (h.ended?.let { LocalDate.parse(it).toEpochDay() } ?: today().toEpochDay())).map(::dayOf) + h.earlier.flatMap { e -> val (from, until) = e.split('/').map(LocalDate::parse); (from.toEpochDay() until until.toEpochDay()).map(::dayOf) } }
+        // The person was there to write a habit down on every day from the first they kept it to the last day they wrote anything at all.
+        // After that nobody was there: someone who stops writing has not stopped drinking.
+        val wrote = (listOfNotNull(store.latestAt(Mine.ME)?.let { localDay(it, zone()).plusDays(1) }) + m.habits.flatMap { listOfNotNull(it.since, it.ended) }.map(LocalDate::parse)).maxOrNull()?.let { minOf(it, today()) } ?: today()
+        fun own(key: String) = m.habits.filter { it.key == key }.flatMap { h -> (LocalDate.parse(h.since).toEpochDay() until (h.ended?.let { LocalDate.parse(it).toEpochDay() } ?: today().toEpochDay())).map(::dayOf) + h.earlier.flatMap { e -> val (from, until) = e.split('/').map(LocalDate::parse); (from.toEpochDay() until until.toEpochDay()).map(::dayOf) } }.filter { it < wrote }
         val srcs = sources.groupBy({ it.key }, { it.src })
         val plain = totals.filterNot { m.off(it.key) }.groupBy { it.key }.mapValues { (key, rows) ->
             val rollup = Signals.kindOf(key).rollup
@@ -314,10 +316,12 @@ class Ledger(
             baselines = listOf(snapshot.baseline) + history.filter { it.id != snapshot.baseline.id }
         }
         val byKey = recent.groupBy { it.key }; val hour = localTime(at.toEpochMilliseconds(), z).hour
+        val cut = HashMap<String, Int>()
         val far = byKey.mapValues { (k, r) ->
             val read = hourOf(r.filter { Series.localDate(it) > today.minusDays(7) }, hour, today, z)
             // A watch hands on what it has when it likes. After its last reading of today nobody knows, and that is not the same as nothing.
             val last = if (Resolver.settles(k)) r.filter { it.res != Resolution.DAY && Series.localDate(it) == today }.maxOfOrNull { Series.localHour(it) } else null
+            if (last != null && last < read - 1 && settled[k]?.get(today)?.stretches.orEmpty().maxOfOrNull { it.until }?.let { localTime(it, z) }?.let { it.hour == last && it.minute < 50 } == true) cut[k] = last
             if (last == null) read else minOf(read, last + 1)
         }
         val counts = store.counts()
@@ -331,6 +335,7 @@ class Ledger(
             rules = rules, mine = mine, labels = store.labels(), available = available, selected = selected, baselines = baselines,
             hourOf = far, soFar = selected.filter { k -> Signals.kindOf(k).rollup != DailyRollup.LAST && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), far[k] ?: hour, Signals.kindOf(k).rollup == DailyRollup.SUM) },
             soon = selected.filter { k -> Signals.kindOf(k).rollup == DailyRollup.SUM && byKey[k].orEmpty().any { it.res != Resolution.DAY } }.associateWith { k -> upTo(byKey.getValue(k), (far[k] ?: hour) + 1, true) },
+            short = cut.filterKeys { it in selected && Signals.kindOf(it).rollup == DailyRollup.SUM }.mapValues { (k, h) -> upTo(byKey.getValue(k), h, true) },
             hours = byKey,
             hits = Habits.hits(mine) { k -> hours(k, today.minusWeeks(HabitsView.STEADY_WEEKS + 1), today) },
             kept = store.daysOf(Signals.SENSITIVE.filter(mine::off)),
@@ -481,6 +486,8 @@ class Analysis(
     val hourOf: Map<String, Int> = emptyMap(),
     /** Counts up to the end of the hour it is now: what is only low because this hour is still going is not low. */
     val soon: Map<String, Map<LocalDate, Double>> = emptyMap(),
+    /** The same before the last hour a watch handed over, where it stopped partway through it. */
+    val short: Map<String, Map<LocalDate, Double>> = emptyMap(),
     private val hours: Map<String, List<Observation>> = emptyMap(),
     /** Sensitive signals that are off and still have readings on this phone: on how many days. */
     val kept: Map<String, Int> = emptyMap(),
@@ -493,6 +500,10 @@ class Analysis(
         val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
         return List(24) { h -> own[h]?.let { r -> if (sum) r.sumOf { it.value } else r.map { it.value }.average() } }
     }
+    /** From this day on the hours are at hand; of days before it only what the whole day came to. */
+    internal val hoursFrom: LocalDate get() = today.minusWeeks(Perspective.WEEKS)
+    /** Days that were told as one sum. What of it fell before noon nobody knows. */
+    internal fun withoutHours(key: String): Set<LocalDate> = hours[key].orEmpty().groupBy { Series.localDate(it) }.filterValues { r -> r.all { it.res == Resolution.DAY } }.keys
     /** The mean of [key] on [day], and on [others], over the hours [day] has. A watch that was off all afternoon tells of a calm morning, not of a calm day. */
     fun sameHours(key: String, day: LocalDate, others: List<LocalDate>): Pair<Double, List<Pair<LocalDate, Double>>>? {
         val own = hours[key].orEmpty().filter { it.res != Resolution.DAY }.groupBy { Series.localDate(it) }

@@ -83,10 +83,10 @@ fun SourcesPage(s: Scene, act: Acts) {
         if (a != null && s.devices.isNotEmpty()) {
             val rules = a.rules
             Part("Who counts first", tip = "When two devices record the same time, the first one here is used. They are never added up.")
-            s.undecided?.let { (x, y) -> T("${s.nameOf(x)} or ${s.nameOf(y)}?", Type.body, Modifier.padding(top = 4.dp)); Row(Modifier.flush()) { listOf(x, y).forEach { d -> Word(s.nameOf(d), { act.rules(rules.copy(main = d)) }) } } }
+            s.undecided?.let { (x, y) -> T("${s.nameOf(x)} or ${s.nameOf(y)}?", Type.body, Modifier.padding(top = 4.dp)); Row(Modifier.flush()) { listOf(x, y).forEach { d -> Word(s.nameOf(d), { act.rules(rules.leading(d, s.devices.filter { s.kindOf(it) == s.kindOf(d) })) }) } } }
             val kinds = rules.order.filter { k -> s.devices.any { s.kindOf(it) == k } || k in FIRST }
-            kinds.forEachIndexed { i, k -> Order(Say.kind(k), s.devices.filter { s.kindOf(it) == k }.joinToString("  ") { s.nameOf(it) + if (it == rules.main) " (main)" else "" }.ifEmpty { null }, i > 0, i < kinds.lastIndex, { up -> act.rules(rules.copy(order = swap(rules.order, k, kinds[if (up) i - 1 else i + 1]))) }) }
-            s.devices.groupBy(s.kindOf).values.filter { it.size > 1 }.forEach { same -> Mid("Main ${Say.kind(s.kindOf(same[0])).lowercase()}", Type.label, Modifier.padding(top = 12.dp)); Words(same.map(s.nameOf), same.indexOf(rules.main), { act.rules(rules.copy(main = same[it])) }) }
+            kinds.forEachIndexed { i, k -> Order(Say.kind(k), s.devices.filter { s.kindOf(it) == k }.joinToString("  ") { s.nameOf(it) + if (rules.isMain(it)) " (main)" else "" }.ifEmpty { null }, i > 0, i < kinds.lastIndex, { up -> act.rules(rules.copy(order = swap(rules.order, k, kinds[if (up) i - 1 else i + 1]))) }) }
+            s.devices.groupBy(s.kindOf).values.filter { it.size > 1 }.forEach { same -> Mid("Main ${Say.kind(s.kindOf(same[0])).lowercase()}", Type.label, Modifier.padding(top = 12.dp)); Words(same.map(s.nameOf), same.indexOfFirst(rules::isMain), { act.rules(rules.leading(same[it], same)) }) }
             Switch(rules.workoutLeads, "Workout watch leads", { act.rules(rules.copy(workoutLeads = it)) }, tip = "During a workout, the watch it was started on comes first.")
             val many = remember(a) { a.resolved.filter { (k, d) -> k in a.selected && d.values.flatMap { r -> r.parts.map { it.device } + r.others.map { it.device } }.distinct().size > 1 || (!rules.isDefaultFor(k) && k in a.selected) }.keys.plus(rules.measures.keys.filter { !rules.isDefaultFor(it) && Resolver.settles(it) && it !in a.resolved }).sortedBy { a.labelOf(it) } }
             if (many.isNotEmpty()) { Part("By measure"); many.forEach { k -> Line(a.labelOf(k), { act.go(Place.Rule(k)) }, value = if (rules.isDefaultFor(k)) "Same order" else "Your own") } }
@@ -121,9 +121,9 @@ fun RulePage(s: Scene, act: Acts, key: String) {
                 Word("Up", { first = swap(first, d, first[i - 1]); touched = true }, enabled = i > 0, strong = false, about = s.nameOf(d)); Word("Down", { first = swap(first, d, first[i + 1]); touched = true }, enabled = i < first.lastIndex, strong = false, about = s.nameOf(d))
             }
         }
-        // The average of two counts means nothing, so it is offered only for levels.
-        val choices = Overlap.entries.filter { it != Overlap.AVERAGE || Signals.kindOf(key).rollup != DailyRollup.SUM }
-        Part("When two overlap"); Words(choices.map(Say::overlap), choices.indexOf(overlap), { overlap = choices[it]; touched = true })
+        // The average of two counts, or of two nights, means nothing, so it is offered only for levels.
+        val choices = if (Signals.kindOf(key).rollup != DailyRollup.SUM && Resolver.ruleOf(key).let { it == ai.ebbflow.rhythm.Rule.ONE_SENSOR || it == ai.ebbflow.rhythm.Rule.WHOLE_DAY }) listOf(Overlap.LEAD, Overlap.AVERAGE) else emptyList()
+        if (choices.isNotEmpty()) { Part("When two overlap"); Words(choices.map(Say::overlap), choices.indexOf(overlap).coerceAtLeast(0), { overlap = choices[it]; touched = true }) }
         seen?.firstOrNull { it.key == key }?.let { p -> Part("Last three months"); Line("${p.changed} of ${p.days} days change", null, hint = "Middle day ${Say.value(key, p.before)} > ${Say.value(key, p.after)}") }
     }
 }

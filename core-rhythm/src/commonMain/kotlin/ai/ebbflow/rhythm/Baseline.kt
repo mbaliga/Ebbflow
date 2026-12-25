@@ -163,7 +163,10 @@ class BaselineCalculator(
         val signals = selected.distinct().sorted().mapNotNull { key ->
             val days = table.comparable(key, until).filterKeys { it in from..until }
             if (days.isEmpty()) return@mapNotNull null
-            normalFor(key, days, Series.hourly(windowed[key].orEmpty(), key), table.unit(key))
+            // The hours of the days that count, moved as those days are when another device told them.
+            val raw = table.days(key); val sum = Signals.kindOf(key).rollup == DailyRollup.SUM
+            val rows = windowed[key].orEmpty().let { own -> if (table.shifts[key].isNullOrEmpty()) own else own.mapNotNull { o -> val d = Series.localDate(o); val w = days[d]; val r = raw[d]; if (w == null || r == null) null else if (w == r) o else o.copy(value = if (!sum) o.value + w - r else if (r > 0) o.value * w / r else o.value) } }
+            normalFor(key, days, Series.hourly(rows, key), table.unit(key))
                 .copy(source = table.shifts[key].orEmpty().lastOrNull { it.date <= until }?.to, sourceSince = table.shifts[key].orEmpty().lastOrNull { it.date <= until }?.day)
         }
         val window = BaselineFile.Window(from.toString(), until.toString(), windowDays)

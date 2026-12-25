@@ -164,6 +164,9 @@ class GraphBuilder(
         // One sensor, or one night, told in several numbers.
         if (a in BEATS && b in BEATS || pair == setOf("hr", "hr.resting") || pair == setOf("exercise.minutes", "energy.active")) return true
         if (a in NIGHT && b in NIGHT) return true
+        // Two things written down by hand share the days nobody wrote: what moves together there is remembering to.
+        val hand = { k: String -> (k.startsWith(Habits.PREFIX) || k in Signals.WRITTEN) && Signals.kindOf(k).absent == Absent.ZERO }
+        if (hand(a) && hand(b)) return true
         // Every count of using the phone rises with using the phone.
         val phone = { k: String ->
             k.startsWith("screen.") || k == "app.sessions" || k.startsWith(Signals.APP_KIND_PREFIX) || k.startsWith("phone.") || k.startsWith(Signals.APP_MINUTES_PREFIX) || k.startsWith("liftoff.")

@@ -335,6 +335,8 @@ class JourneyTest {
             part("sample-widget") { widget() }
         }
         part("evening") { scenario.onActivity { inst.callActivityOnNewIntent(it, android.content.Intent(ctx, MainActivity::class.java).putExtra(MainActivity.OPEN, MainActivity.EVENING)) }; waitText("Today?"); shot("evening"); checkTouch("evening"); tap("Done") }
+        // The evening is about the person's own day, so it left the samples. The rest looks at a full record again.
+        assertTrue("a reminder never leads into samples", !repo.sampleMode); runBlocking { repo.enterSample() }
 
         // 9. Restart while samples are shown, larger text, and light.
         scenario.close()
