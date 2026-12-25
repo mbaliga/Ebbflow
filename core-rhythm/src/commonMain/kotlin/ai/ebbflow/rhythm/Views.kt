@@ -242,7 +242,7 @@ class Views(private val a: Analysis) {
             upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() }, outside = headline(rows.filter { it.key !in Signals.SENSITIVE }, day, pick))
     }
 
-    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= Likeness.ENOUGH && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= rows.count { r -> r.value != null }.let { n -> if (n >= 20) ODD_OF_TWENTY else if (n >= 12) ODD_OF_MANY else ODD } }.sortedByDescending { abs(it.off) }
+    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= Likeness.ENOUGH && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= rows.count { r -> r.value != null }.let { n -> if (n >= 20) ODD_OF_TWENTY else if (n >= 12) ODD_OF_MANY else ODD }.let { o -> if (it.key == "sleep.minutes") minOf(o, ODD_OF_MANY - 0.5) else o } }.sortedByDescending { abs(it.off) }
         // Practice and its sessions are one thing: the second word is for something else.
         .let { l -> l.take(1) + l.drop(1).filterNot { l.isEmpty() || GraphBuilder().mechanicallyLinked(l[0].key, it.key) }.take(1) }
 
@@ -253,8 +253,8 @@ class Views(private val a: Analysis) {
             return if (n == 0) "Nothing recorded yet" else if (rows.all { it.value == null }) "No readings" else Say.count(n, "day") + " recorded"
         }
         val odd = odd(rows)
-        // Usual is a word for something that was looked at, and under eight days nothing can stand out.
-        if (odd.isEmpty() && told.count { it.strip.dots.size >= Likeness.ENOUGH } * 2 < told.size) return if (recorded.size < 14) Say.count(recorded.size, "day") + " recorded" else "Too few days like it"
+        // Usual is a word for something that was looked at: under eight days nothing can stand out, and a new watch has nothing to be held against.
+        if (odd.isEmpty() && rows.filter { it.value != null }.let { l -> l.count { it.strip.dots.size >= Likeness.ENOUGH && it.place != Place.UNKNOWN } * 2 < l.size }) return if (recorded.size < 14) Say.count(recorded.size, "day") + " recorded" else "Too few days like it"
         if (odd.isEmpty()) return if (day == now) "Usual so far" else "A usual ${likeness.one(day, like)}"
         val words = odd.map { if (it.key == "exercise.minutes" && it.value == 0.0) "No workout" else Say.unusual(it.key, it.label, high = it.off > 0) }
         return words.first() + words.drop(1).joinToString("") { ", " + Say.inline(it) }

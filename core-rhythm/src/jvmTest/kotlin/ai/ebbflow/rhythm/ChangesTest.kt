@@ -105,4 +105,11 @@ class ChangesTest {
         val cold = Mark("c", "ill", Fixtures.START.plusDays(126).toString(), Fixtures.START.plusDays(131).toString()); val job = Mark("j", "work", Fixtures.START.plusDays(88).toString())
         assertTrue(!cold.mayExplain(from) && job.mayExplain(from))
     }
+
+    @Test fun weeksWithoutAReadingEndAChange() {
+        val r = java.util.Random(3)
+        val t = DayTable(mapOf("steps" to ((0 until 100) + (165 until 172)).associate { d -> Fixtures.START.plusDays(d) to (8600 + 900 * r.nextGaussian()) * (if (d >= 85) 0.6 else 1.0) }))
+        val e = ChangeDetector().detect(t, listOf("steps")).first { it.direction == Direction.DOWN }
+        assertTrue(e.until, e.until <= Fixtures.START.plusDays(100).toString())
+    }
 }

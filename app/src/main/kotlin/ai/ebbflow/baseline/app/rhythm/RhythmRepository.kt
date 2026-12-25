@@ -228,7 +228,7 @@ class RhythmRepository private constructor(private val context: Context) {
             }
             withContext(Dispatchers.IO) { feeds.statuses() }.filter { it.granted && it.installedPackage != null }.forEach { st -> trying("${st.producer.name} feed", SourceIds.feed(st.installedPackage!!)) { syncFeed(it, st) } }
             trying("Settling", null) { prefs.edit().putLong(K_SYNC, now).apply(); it.settleChanged() }
-            if (owed.isNotEmpty()) { redraw(plan = false); body { syncMonth(owed, now) }; trying("Settling", null) { it.settleChanged() } }
+            if (owed.isNotEmpty()) { lock.withLock { withContext(Dispatchers.IO) { draw(plan = false, keep = false) } }; body { syncMonth(owed, now) }; trying("Settling", null) { it.settleChanged() } }
         } finally { _state.update { it.copy(syncing = false) } }
     }
 
@@ -335,16 +335,16 @@ class RhythmRepository private constructor(private val context: Context) {
 
     /**
      * Once, going back in time a month at a go, and picking up where it stopped. Amounts are kept in quarter hours. Two years take a
-     * while, so the lock is let go after every month: a tap on a habit never waits for it.
+     * while, so it is read without the lock and only written down with it: a tap on a habit never waits for it.
      */
     private suspend fun dig() {
         var some = false
         for (kind in HealthConnectSource.Kind.entries) while (true) {
-            val more = runCatching { lock.withLock { withContext(Dispatchers.IO) { back(kind) } } }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is HealthConnectSource.Away) cut = true; Log.w(TAG, "Health Connect ${kind.name} history skipped: ${it.message}"); false }
+            val more = runCatching { withContext(Dispatchers.IO) { back(kind) } }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is HealthConnectSource.Away) cut = true; Log.w(TAG, "Health Connect ${kind.name} history skipped: ${it.message}"); false }
             if (!more) break; some = true
         }
         for (kind in HealthConnectSource.Kind.entries) while (true) {
-            val more = runCatching { lock.withLock { withContext(Dispatchers.IO) { sweep(kind) } } }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is HealthConnectSource.Away) cut = true; Log.w(TAG, "Health Connect ${kind.name} sweep skipped: ${it.message}"); false }
+            val more = runCatching { withContext(Dispatchers.IO) { sweep(kind) } }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is HealthConnectSource.Away) cut = true; Log.w(TAG, "Health Connect ${kind.name} sweep skipped: ${it.message}"); false }
             if (!more) break; some = true
         }
         if (some) redraw()
@@ -374,11 +374,14 @@ class RhythmRepository private constructor(private val context: Context) {
         // A backup can hold days read one by one from before this phone: beside them quarter hours would count twice.
         val single = if (!kind.summed || until > first) emptySet() else l.store.ofSource(HealthConnectSource.SRC, from.toEpochDay(), until.toEpochDay()).filter { it.isActive && kind.owns(it.key) && !HealthConnectSource.quarter(it) }.mapTo(HashSet(), ::dayOfRow)
         val rows = readWide(kind, a, b, coarse = until <= first)
-        if (single.isEmpty()) l.follow(HealthConnectSource.SRC, a, b, rows, kind.owns)
-        else { val held = l.store.ofSource(HealthConnectSource.SRC, from.toEpochDay(), until.toEpochDay()).filter { it.isActive && dayOfRow(it) in single }; l.follow(HealthConnectSource.SRC, a, b, rows.filter { dayOfRow(it) !in single } + held, kind.owns) }
-        l.settleChanged()
-        realPrefs.edit().putLong(at, from.toEpochDay()).apply()
-        return true
+        return step(SourceIds.HEALTH) {
+            if (realPrefs.getLong(at, 0L) != until.toEpochDay() || kind.sensitive?.let { k -> l.mine.off(k) } == true) return@step false
+            if (single.isEmpty()) l.follow(HealthConnectSource.SRC, a, b, rows, kind.owns)
+            else { val held = l.store.ofSource(HealthConnectSource.SRC, from.toEpochDay(), until.toEpochDay()).filter { it.isActive && dayOfRow(it) in single }; l.follow(HealthConnectSource.SRC, a, b, rows.filter { dayOfRow(it) !in single } + held, kind.owns) }
+            l.settleChanged()
+            realPrefs.edit().putLong(at, from.toEpochDay()).apply()
+            true
+        }
     }
 
     /** One month further back. False when there is nothing left to read. */
@@ -391,9 +394,12 @@ class RhythmRepository private constructor(private val context: Context) {
         val from = maxOf(until.minusDays(30), oldest); val a = from.startMs(zone); val b = until.startMs(zone)
         // Quarter hours never go beside the readings of a day that was read one by one: the same steps would count twice.
         val here = if (!kind.summed) emptySet() else l.store.ofSource(HealthConnectSource.SRC, from.toEpochDay(), until.toEpochDay()).filter { kind.owns(it.key) }.mapTo(HashSet(), ::dayOfRow)
-        l.add(readWide(kind, a, b, coarse = true).filter { it.atMs in a until b && dayOfRow(it) !in here }); l.settleChanged()
-        realPrefs.edit().putLong(mark, from.toEpochDay()).apply()
-        return true
+        val rows = readWide(kind, a, b, coarse = true).filter { it.atMs in a until b && dayOfRow(it) !in here }
+        return step(SourceIds.HEALTH) {
+            // Stopped, emptied or switched off while it was read: then it was read for nothing.
+            if (dayOf(realPrefs.getLong(mark, month.toEpochDay())) != until || !realPrefs.contains(K_HC_DONE + kind.name) || kind.sensitive?.let { k -> l.mine.off(k) } == true) return@step false
+            l.add(rows); l.settleChanged(); realPrefs.edit().putLong(mark, from.toEpochDay()).apply(); true
+        }
     }
 
     /** Health Connect is not listened to from here on. What is deleted meanwhile is looked for afterwards ([sweep]). */
@@ -515,8 +521,8 @@ class RhythmRepository private constructor(private val context: Context) {
     // Drawing.
 
     /** [plan] is false when the reminders' own worker asks: planning them anew would call that worker off before it has shown anything. */
-    private suspend fun draw(plan: Boolean = true) {
-        val l = ledger; val a = l.analyse(); val habits = l.habits(a)
+    private suspend fun draw(plan: Boolean = true, keep: Boolean = true) {
+        val l = ledger; val a = l.analyse(keep); val habits = l.habits(a)
         a.linkViews
         val now = _state.value
         _state.value = RhythmState(a, habits, now.firstLook, SourceNames.of(context, l.store.bodySeen(0, Long.MAX_VALUE).map { it.ref }.distinct()),

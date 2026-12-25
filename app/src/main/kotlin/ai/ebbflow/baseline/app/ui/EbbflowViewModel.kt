@@ -194,7 +194,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         s.feeds.filter { f -> f.installedPackage != null || f.producer.packages.none { SourceIds.feed(it) in gone } }.forEach { f -> val pkg = f.installedPackage; val id = pkg?.let(SourceIds::feed); add(SourceRow(id ?: f.producer.name, f.producer.name, if (id == null || (f.old && id !in s.off)) SourceRow.State.MISSING else state(id, f.granted), id?.let(::n) ?: 0L, if (f.old) SourceRow.UPDATE else null.or(id.orEmpty()))) }
     }
 
-    private fun extras(s: RhythmState.Sources): List<SourceRow> = if (!s.healthOn) emptyList() else buildList {
+    private fun extras(s: RhythmState.Sources): List<SourceRow> = if (!s.healthOn && !(s.health.isNotEmpty() && SourceIds.HEALTH !in s.off)) emptyList() else buildList {
         fun add(id: String, label: String, on: Boolean, hint: String? = null) { if (!on) add(SourceRow(id, label, SourceRow.State.OFF, hint = hint)) }
         val rest = HealthConnectSource.NAMES.filter { it.first !in s.health }
         add(REST, rest.take(3).joinToString(", ") { it.second } + if (rest.size > 3) " and ${rest.size - 3} more" else "", rest.isEmpty(), "Not allowed yet")
