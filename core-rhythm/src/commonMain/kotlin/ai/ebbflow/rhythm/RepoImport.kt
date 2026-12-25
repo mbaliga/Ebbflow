@@ -112,7 +112,7 @@ class RepoImport(private val limits: Limits = Limits()) {
                             runCatching { BaselineFile.parse(small(zip, budget)) }.getOrNull()?.let { keep.baseline(it); baselines++ }
                         }
                         name == EbbflowState.PATH ->
-                            runCatching { json.decodeFromString(EbbflowState.serializer(), small(zip, budget)) }.getOrNull()?.let(keep::state)
+                            keep.state(small(zip, budget).let { text -> runCatching { json.decodeFromString(EbbflowState.serializer(), text) }.getOrNull() ?: throw NotARecord("The habits and choices in this export are damaged, so nothing was restored.") })
                         // metrics and everything under derived/ are worked out again from the readings
                         else -> {}
                     }

@@ -29,7 +29,7 @@ data class SelfTest(
     val start: String,
     /** A letter a day: `1` with the change, `0` without. Drawn once, and kept. */
     val plan: String,
-    /** What the person said they did, by day number. Missing: they did not say. */
+    /** Whether the person did the change that day, by day number, also on days planned without it. Missing: they did not say. */
     val did: Map<Int, Boolean> = emptyMap(),
     /** Minutes after midnight for the day's reminder. */
     val remind: Int? = null,
@@ -84,7 +84,7 @@ object SelfTests {
 
     /** Fewer usable days than this and the test cannot say anything. */
     fun result(test: SelfTest, table: DayTable, today: LocalDate): TestResult {
-        val kept = test.did.count { it.value }; val answered = test.did.size
+        val kept = test.did.count { (i, did) -> did == (test.plan.getOrNull(i) == '1') }; val answered = test.did.size
         if (test.stopped != null) return TestResult(test, Verdict.STOPPED, kept = kept, answered = answered)
         if (today <= test.last) return TestResult(test, Verdict.RUNNING, kept = kept, answered = answered)
         val days = table.comparable(test.result, test.last)

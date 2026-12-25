@@ -72,8 +72,11 @@ class Ledger(
         val stored = store.ofSource(src, localDay(from, z).toEpochDay() - 1, localDay(until, z).toEpochDay() + 1).filter { owns(it.key) && !m.off(it.key) && it.atMs in from until until }
         val plan = Reconcile.plan(stored, own)
         store.replace(plan.write)
-        store.withdraw(plan.withdraw, now(), Reconcile.BY_SOURCE)
-        val gone = plan.withdraw.toHashSet()
+        // What came out of a backup was never read from this phone's source, so its not being there says nothing.
+        val held = store.text(HELD + src)?.toLongOrNull() ?: Long.MIN_VALUE; val at = stored.associate { it.id to it.atMs }
+        val lost = plan.withdraw.filter { at.getValue(it) >= held }
+        store.withdraw(lost, now(), Reconcile.BY_SOURCE)
+        val gone = lost.toHashSet()
         (plan.write + stored.filter { it.id in gone }).forEach { dirty += Series.localDate(it) }
     }
 
@@ -178,12 +181,17 @@ class Ledger(
     fun log(h: Habit, day: LocalDate, value: Double = if (h.how == HabitHow.AMOUNT) h.step else 1.0): Observation {
         Habits.declare(mine)
         val o = Habits.reading(h, day, value, now(), zone())
+        // One a day, whatever hour the reminder has been moved to since.
+        if (Habits.single(h)) store.withdraw(logged(h, day).map { it.id }.filter { it != o.id }, now(), Reconcile.BY_PERSON)
         store.replace(listOf(o)); return o
     }
 
+    /** What the person wrote for [h] on [day]. Keep it before [log], for an undo with [unretract]. */
+    fun logged(h: Habit, day: LocalDate): List<Observation> = store.ofSource(Mine.ME, day.toEpochDay(), day.toEpochDay()).filter { it.key == h.key && it.isActive }
+
     /** Takes back everything the person wrote for [h] on [day]. The ids, for an undo with [unretract]. */
     fun unlog(h: Habit, day: LocalDate): List<Observation> {
-        val own = store.ofSource(Mine.ME, day.toEpochDay(), day.toEpochDay()).filter { it.key == h.key && it.isActive }
+        val own = logged(h, day)
         store.withdraw(own.map { it.id }, now(), Reconcile.BY_PERSON); return own
     }
     fun unretract(rows: List<Observation>) = store.replace(rows)
@@ -207,14 +215,14 @@ class Ledger(
 
     private fun table(totals: List<RecordStore.DayTotal>, sources: List<RecordStore.KeySource>): DayTable {
         val m = mine; Habits.declare(m)
-        // The person was there to write a habit down on every day since they began to keep it.
-        val covered = store.coverage().mapValues { (_, d) -> d.map(::dayOf) } +
-            (Mine.ME to (m.habits.minOfOrNull { it.since }?.let { (LocalDate.parse(it).toEpochDay() until today().toEpochDay()).map(::dayOf) } ?: emptyList()))
+        val covered = store.coverage().mapValues { (_, d) -> d.map(::dayOf) }
+        // The person was there to write a habit down on every day from the first they kept it to the last.
+        fun own(key: String) = m.habits.filter { it.key == key }.flatMap { h -> (LocalDate.parse(h.since).toEpochDay() until (h.ended?.let { LocalDate.parse(it).toEpochDay() } ?: today().toEpochDay())).map(::dayOf) }
         val srcs = sources.groupBy({ it.key }, { it.src })
         val plain = totals.filterNot { m.off(it.key) }.groupBy { it.key }.mapValues { (key, rows) ->
             val rollup = Signals.kindOf(key).rollup
             DayTable.withZeros(key, rows.associate { r -> dayOf(r.day) to when (rollup) { DailyRollup.SUM -> r.sum; DailyRollup.MEAN -> r.mean; DailyRollup.LAST -> r.last } },
-                srcs[key].orEmpty().flatMapTo(HashSet()) { covered[it].orEmpty() })
+                srcs[key].orEmpty().flatMapTo(HashSet()) { if (it == Mine.ME) own(key) else covered[it].orEmpty() })
         }
         val body = settled.values.flatMap { it.values }
         val today = today()
@@ -252,7 +260,8 @@ class Ledger(
         val snapshot = if (selected.isEmpty()) null else engine.analyse(table, recent, selected, today, z, at, previous)
         var baselines = history
         if (snapshot != null && snapshot.baseline.signals.isNotEmpty() && engine.needsNewBaseline(previous, snapshot.baseline.signals.map { it.key }, today)) {
-            store.keepBaseline(snapshot.baseline)
+            // A phone that is full must still open: the normal is worked out again next time.
+            runCatching { store.keepBaseline(snapshot.baseline) }
             baselines = listOf(snapshot.baseline) + history.filter { it.id != snapshot.baseline.id }
         }
         val byKey = recent.groupBy { it.key }; val hour = localTime(at.toEpochMilliseconds(), z).hour
@@ -289,10 +298,15 @@ class Ledger(
      * said about a signal that is off.
      */
     fun export(sink: RepoSink, off: Set<String> = emptySet(), locked: Boolean = false) {
-        val repo = RepoExport(appVersion, zone(), clock); val m = mine
+        val repo = RepoExport(appVersion, zone(), clock); val m = mine; val a = analyse()
+        // What only a stopped source told has readings here and none that count.
+        val alive = a.days.keys + store.plainSources().map { it.key } + m.habits.filter { it.how != HabitHow.AUTOMATIC }.map { it.key }
+        fun gone(key: String) = !locked && key !in alive
         fun goes(o: Observation) = if (m.off(o.key)) locked && o.src == Mine.ME else locked || o.isActive
         repo.writeManifest(sink)
-        repo.writeState(sink, EbbflowState(if (locked) store.labels() else store.labels().filterKeys { !m.off(it) }, if (locked) chosen else chosen?.filterNotTo(HashSet()) { m.off(it) }, off, store.coverage().mapValues { EbbflowState.ranges(it.value) }, rules, if (locked) m else m.forOthers()))
+        val on = store.counts().keys; val devices = if (locked) emptySet() else store.bodySeen(0, Long.MAX_VALUE).mapTo(HashSet()) { it.ref.deviceId }
+        repo.writeState(sink, if (locked) EbbflowState(store.labels(), chosen, off, store.coverage().mapValues { EbbflowState.ranges(it.value) }, rules, m)
+            else EbbflowState(store.labels().filterKeys { !m.off(it) && !gone(it) }, chosen?.filterNotTo(HashSet()) { m.off(it) || gone(it) }, emptySet(), store.coverage().filterKeys { it in on }.mapValues { EbbflowState.ranges(it.value) }, rules.only(devices, ::gone), m.forOthers(::gone)))
         store.span()?.let { span ->
             var month = YearMonth.from(dayOf(span.first)); val last = YearMonth.from(dayOf(span.last))
             while (month <= last) {
@@ -300,7 +314,7 @@ class Ledger(
                 month = month.plusMonths(1)
             }
         }
-        val a = analyse(); val hushed = Signals.SENSITIVE.filter(m::off)
+        val hushed = a.baselines.flatMapTo(HashSet()) { b -> b.signals.map { it.key } }.filter { m.off(it) || gone(it) }
         repo.writeMetrics(sink, a.days)
         repo.writeResolved(sink, settled.values.flatMap { it.values }, a.sources)
         repo.writeBaselines(sink, a.baselines.map { it.without(hushed) }.filter { it.signals.isNotEmpty() })
@@ -318,7 +332,11 @@ class Ledger(
         var state: EbbflowState? = null; val own = store.text(MINE) != null
         val out = HashMap<String, Int>(); val wait = ArrayList<Observation>()
         val summary = store.together {
+            val latest = HashMap<String, Long>()
             fun keep(rows: List<Observation>, m: Mine) {
+                // Taken back here because the source no longer had it, and still in the backup: the person asks for it again.
+                rows.filter { it.isActive && it.src !in stopped && it.src != Mine.ME }.groupBy { it.src }.forEach { (src, own) -> latest[src] = maxOf(latest[src] ?: 0L, own.maxOf { it.atMs })
+                    val back = store.withdrawnAmong(own.map { it.id }).toHashSet(); if (back.isNotEmpty()) { val d = own.map { Series.localDate(it).toEpochDay() }; store.replace(store.ofSource(src, d.min(), d.max()).filter { it.id in back && it.retractedBy == Reconcile.BY_SOURCE }.map { it.copy(retractedAtMs = null, retractedBy = null) }) } }
                 val (yes, no) = rows.partition { it.src == Mine.ME || !m.off(it.key) }
                 no.forEach { out[it.key] = (out[it.key] ?: 0) + 1 }
                 store.insert(yes.map { o -> when {
@@ -344,8 +362,10 @@ class Ledger(
                 took.coverage.forEach { (src, ranges) -> store.cover(src, EbbflowState.days(ranges)) }
                 if (chosen == null) chosen = took.selected
                 took.rules?.let { r -> write(RULES, SourceRules.serializer(), if (store.text(RULES) == null) r else rules.with(r)) }
-                took.mine?.let { mine = if (own) mine.with(it) else it }
+                // Which apps may read is asked on every phone anew.
+                took.mine?.let { mine = if (own) mine.with(it) else it.copy(readers = emptySet()) }
             }
+            latest.forEach { (src, at) -> if (at >= (store.text(HELD + src)?.toLongOrNull() ?: Long.MIN_VALUE)) store.putText(HELD + src, "${at + 1}") }
             s
         }
         settleAll()
@@ -356,6 +376,8 @@ class Ledger(
     private fun <T> write(name: String, of: kotlinx.serialization.KSerializer<T>, value: T) = store.putText(name, JSON.encodeToString(of, value))
 
     companion object {
+        /** Before this moment, per source, the record may hold more than the source does: it was restored. */
+        private const val HELD = "held:"
         /** Names of the ledger's texts in the store. */
         const val RULES = "rules"
         const val SELECTED = "selected"
@@ -405,7 +427,7 @@ class Analysis(
     val links: List<LinkFinding> by lazy {
         LinkStudy(days, mine, today.minusDays(1)).study(snapshot?.graph?.edges.orEmpty().filter { it.a !in twice && it.b !in twice }).sortedWith(compareByDescending<LinkFinding> { it.explainedBy == null }.thenByDescending { it.step }.thenByDescending { kotlin.math.abs(it.effect) })
     }
-    val tests: List<TestResult> by lazy { mine.tests.map { SelfTests.result(it, days, today) } }
+    val tests: List<TestResult> by lazy { mine.shownTests().map { SelfTests.result(it, days, today) } }
     val linkViews: List<LinkView> by lazy { links.map { LinkView.of(it, this, tests) } }
     val testViews: List<TestView> by lazy { tests.map { TestView.of(it, this) }.reversed() }
 

@@ -58,7 +58,7 @@ class RhythmEngine(
         val todays = selected.mapNotNull { key -> chosen.days(key)[today]?.let { key to it } }.toMap()
         return RhythmSnapshot(
             baseline = baseline,
-            changes = detector.detect(chosen, selected),
+            changes = detector.detect(chosen, selected, today.minusDays(1)),
             // The graph covers the signals the person chose, so a hundred apps never crowd out sleep and heart.
             graph = graphs.build(chosen, today.minusDays(graphDays - 1L), today.minusDays(1)),
             today = todays,
