@@ -122,7 +122,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveNormal(uri: Uri) = run {
         if (repo.sampleMode) { say("Samples are never saved"); return@run }
-        val text = repo.state.value.a?.snapshot?.baseline?.toJson() ?: return@run
+        val text = repo.state.value.a?.snapshot?.baseline?.copy(supersedes = null)?.toJson() ?: return@run
         val ok = runCatching { withContext(Dispatchers.IO) { fresh(uri).use { it.write(text.toByteArray()) } } }.isSuccess
         say(if (ok) "Saved" else "Couldn't write there")
     }

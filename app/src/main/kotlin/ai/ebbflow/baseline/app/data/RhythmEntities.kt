@@ -115,6 +115,9 @@ interface RhythmDao {
     @Query("UPDATE observations SET retractedAtMs = :atMs, retractedBy = 'person' WHERE src = :src AND retractedAtMs IS NULL")
     fun retractSource(src: String, atMs: Long): Int
 
+    @Query("SELECT DISTINCT src FROM observations WHERE retractedBy = 'person'")
+    fun withdrawnSources(): List<String>
+
     @Query("UPDATE observations SET retractedAtMs = NULL, retractedBy = NULL WHERE src = :src AND retractedBy = 'person'")
     fun resumeSource(src: String): Int
 

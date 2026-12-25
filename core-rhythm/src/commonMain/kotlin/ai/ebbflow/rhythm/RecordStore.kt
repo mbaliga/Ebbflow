@@ -21,6 +21,8 @@ interface RecordStore {
 
     /** Undoes [withdrawSource]: every reading of one source that the person withdrew stands again. How many there were. */
     fun resumeSource(src: String): Int
+    /** The sources with readings that the person withdrew. */
+    fun withdrawnSources(): List<String>
     /** Removes every reading of [keys] for good, and those signals from every kept Baseline. How many readings there were. */
     fun drop(keys: Collection<String>): Int
 
@@ -111,6 +113,7 @@ class MemoryStore : RecordStore {
     override fun withdraw(ids: List<String>, atMs: Long, by: String) = ids.forEach { id -> rows[id]?.let { rows[id] = it.copy(retractedAtMs = atMs, retractedBy = by) } }
     override fun withdrawSource(src: String, atMs: Long): Int = rows.values.filter { it.src == src && it.isActive }.also { l -> withdraw(l.map { it.id }, atMs, Reconcile.BY_PERSON) }.size
     override fun resumeSource(src: String): Int = rows.values.filter { it.src == src && it.retractedBy == Reconcile.BY_PERSON }.onEach { rows[it.id] = it.copy(retractedAtMs = null, retractedBy = null) }.size
+    override fun withdrawnSources() = rows.values.filter { it.retractedBy == Reconcile.BY_PERSON }.map { it.src }.distinct()
     override fun daysOf(keys: Collection<String>) = rows.values.filter { it.key in keys }.groupBy { it.key }.mapValues { (_, l) -> l.map(::day).distinct().size }
     override fun drop(keys: Collection<String>): Int {
         thinBaselines(keys)

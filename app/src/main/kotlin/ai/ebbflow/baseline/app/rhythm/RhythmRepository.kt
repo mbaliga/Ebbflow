@@ -545,7 +545,7 @@ class RhythmRepository private constructor(private val context: Context) {
         if (reader !in real.mine.readers) return@work null
         val a = _state.value.a?.takeIf { !sampleMode } ?: real.analyse()
         when (what) {
-            Shared.NORMAL -> a.snapshot?.baseline?.toJson()
+            Shared.NORMAL -> a.snapshot?.baseline?.copy(supersedes = null)?.toJson()
             Shared.LINKS -> JSON.encodeToString(kotlinx.serialization.builtins.ListSerializer(ai.ebbflow.rhythm.LinkView.serializer()), a.linkViews.filter { it.explainedBy == null && !it.aside && !it.a.startsWith("app.") && !it.b.startsWith("app.") })
             else -> null
         }
