@@ -198,13 +198,13 @@ data class HabitsView(
         fun week(a: Analysis, monday: LocalDate): List<HabitRow> = a.mine.habits.filter { it.active && !a.mine.off(it.key) }.map { row(it, a, monday) }
 
         fun row(h: Habit, a: Analysis, monday: LocalDate): HabitRow {
-            val days = a.days.days(h.key); val since = LocalDate.parse(h.since)
+            val days = a.days.days(h.key)
             val cells = (0..6).map { i ->
                 val d = monday.plusDays(i)
                 when {
                     d > a.today -> Cell.AHEAD
                     Habits.happened(h, a, d) == true -> Cell.DONE
-                    d == a.today || (d < since && h.how != HabitHow.AUTOMATIC) || Habits.happened(h, a, d) == null -> Cell.UNKNOWN
+                    d == a.today || (!h.keptOn(d) && h.how != HabitHow.AUTOMATIC) || Habits.happened(h, a, d) == null -> Cell.UNKNOWN
                     else -> Cell.MISSED
                 }
             }

@@ -60,10 +60,10 @@ fun SettingsPage(s: Scene, act: Acts) = Page("Settings", act::back) {
 }
 
 @Composable
-fun SourceLine(r: SourceRow, act: Acts) {
+fun SourceLine(r: SourceRow, act: Acts, tap: (() -> Unit)? = null) {
     val (word, go) = when (r.state) { SourceRow.State.ON -> null to null; SourceRow.State.OFF -> "Allow" to { act.allow(r.id) }; SourceRow.State.STOPPED -> "Read again" to { act.allow(r.id) }; SourceRow.State.MISSING -> null to null }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Line(r.label, null, Modifier.weight(1f), hint = if (r.state == SourceRow.State.STOPPED) "Reads the days between too" else r.hint ?: if (r.count > 0) Say.count(r.count.toInt(), "reading") else null)
+        Line(r.label, tap, Modifier.weight(1f), go = false, hint = r.hint ?: if (r.count > 0) Say.count(r.count.toInt(), "reading") else null)
         if (word != null && go != null) Word(word, go, about = r.label) else if (r.state == SourceRow.State.MISSING) Mid("Not on this phone", modifier = Modifier.padding(end = 10.dp))
     }
 }
@@ -75,7 +75,7 @@ fun SourcesPage(s: Scene, act: Acts) {
     LaunchedEffect(Unit) { act.refresh() }
     Page("Sources", act::back) {
         s.sources.forEach { r ->
-            if (r.state == SourceRow.State.ON) Line(r.label, { stopping = if (stopping == r.id) null else r.id }, hint = r.hint ?: Say.count(r.count.toInt(), "reading"), value = "On", go = false) else SourceLine(r, act)
+            if (r.state == SourceRow.State.ON) Line(r.label, { stopping = if (stopping == r.id) null else r.id }, hint = r.hint ?: Say.count(r.count.toInt(), "reading"), value = "On", go = false) else SourceLine(r, act, if (r.state != SourceRow.State.STOPPED && r.count > 0) ({ stopping = if (stopping == r.id) null else r.id }) else null)
             if (stopping == r.id) { T("Not read, and its ${Say.count(r.count.toInt(), "reading")} hidden, until you read it again.", Type.label); Row(Modifier.flush()) { Word("Stop", { stopping = null; act.stop(r.id) }); Word("Keep", { stopping = null }, strong = false) } }
         }
         Line("EEG headset", { act.go(Place.Recorder) })

@@ -11,14 +11,12 @@ import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.Nudge
 import ai.ebbflow.rhythm.Nudges
 import ai.ebbflow.rhythm.toEpochDay
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -41,7 +39,8 @@ object Reminders {
     private const val WORK = "nudge"
     private const val CHANNEL = "reminders"
 
-    fun allowed(context: Context): Boolean = android.os.Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    /** Android lets them show: the permission, the app's notifications and this kind of them. */
+    fun allowed(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).let { it.areNotificationsEnabled() && it.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE }
 
     private fun done(a: Analysis): (Habit, Long) -> Boolean = { x, day -> a.days.days(x.key)[dayOf(day)]?.let { it > 0 || x.how == HabitHow.SCALE } == true }
     private fun next(a: Analysis, now: Long) = Nudges.ahead(a.mine, now, TimeZone.currentSystemDefault(), done = done(a)).firstOrNull()?.atMs

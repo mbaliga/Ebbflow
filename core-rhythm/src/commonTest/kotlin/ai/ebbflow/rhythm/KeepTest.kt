@@ -56,6 +56,21 @@ class KeepTest {
         l.change { it.adding(water.copy(since = "2026-12-20")) }; assertEquals(1, l.mine.habits.size); assertTrue(l.mine.habits[0].active); assertEquals("2026-12-20", l.mine.habits[0].since); assertEquals(3, l.analyse().days.days("habit.read").count { it.value > 0 })
     }
 
+    @Test fun aRestoredHabitKeepsTheDaysItWasNotDone() {
+        val here = Habit("own-read", "habit.read", "Read", HabitHow.DONE, since = "2026-12-20"); val old = here.copy(id = "h-read", since = "2026-10-20", earlier = listOf("2026-08-01/2026-08-09"))
+        val both = Mine(habits = listOf(here)).with(Mine(habits = listOf(old))); val h = both.habits.single()
+        assertEquals("own-read", h.id); assertEquals("2026-12-20", h.since); assertEquals(listOf("2026-08-01/2026-08-09", "2026-10-20/2026-12-20"), h.earlier)
+        assertTrue(h.keptOn(LocalDate(2026, 11, 3))); assertFalse(h.keptOn(LocalDate(2026, 9, 3))); assertEquals(both, both.with(Mine(habits = listOf(old))), "twice changes nothing"); assertEquals(both, both.with(both))
+    }
+
+    @Test fun aDayWhoseLogBreaksOffTakesItsTotal() {
+        val l = ledger(); val d = today.minusDays(12)
+        fun use(day: LocalDate, hour: Int, min: Double, src: String) = Observation.of("phone.screen.minutes", day.atMs(hour, 0, zone), min, "min", if (src == "u.day") Resolution.DAY else Resolution.SESSION, src, zone.id)
+        l.add(listOf(use(d, 9, 40.0, "u"), use(d, 12, 180.0, "u.day"), use(d.minusDays(1), 9, 55.0, "u")))
+        l.preferTotal("u.day", "u", d); l.preferTotal("u.day", "u", d.minusDays(1)); l.preferHours("u.day", "u")
+        val days = l.table().days("phone.screen.minutes"); assertEquals(180.0, days[d]); assertEquals(55.0, days[d.minusDays(1)], "no total, so the hours stay")
+    }
+
     @Test fun aScaleHoldsOneAnswerADay() {
         val l = ledger(); l.change { it.copy(open = setOf("mood")) }; val h = Habit("m", "mood", "Mood", HabitHow.SCALE, since = "2026-12-01")
         l.log(h, today, 5.0); val was = l.logged(h, today); val o = l.log(h.copy(at = 21 * 60), today, 1.0); assertEquals(1.0, l.table().days("mood")[today])
@@ -166,7 +181,8 @@ class KeepTest {
 
     @Test fun aTestThatWasNotKeptToFindsNothing() {
         val plan = SelfTests.plan(28); val first = today.minusDays(40); val days = DayTable(mapOf("steps" to (0..40).associate { first.plusDays(it) to 5000.0 + (if (plan.getOrNull(it) == '1') 2000.0 else 0.0) + it % 3 * 40 }))
-        val t = SelfTest("t", "Evening walk", null, "steps", 0, first.toString(), plan); assertEquals(Verdict.LIKELY, SelfTests.result(t, days, today).verdict)
+        val t = SelfTest("t", "Evening walk", null, "steps", 0, first.toString(), plan); SelfTests.result(t, days, today).let { assertEquals(Verdict.TOO_FEW, it.verdict, "nobody said a word about it"); assertTrue(it.silent) }
+        assertTrue(SelfTests.result(t.copy(did = mapOf(0 to true)), days, today).silent)
         assertEquals(Verdict.TOO_FEW, SelfTests.result(t.copy(did = (0..27).associateWith { false }), days, today).verdict); assertEquals(Verdict.LIKELY, SelfTests.result(t.copy(did = (0..27).associateWith { plan[it] == '1' }), days, today).verdict)
     }
 

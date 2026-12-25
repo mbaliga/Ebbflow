@@ -129,7 +129,7 @@ fun HabitPage(s: Scene, act: Acts, id: String?) {
     val today = a.today.toString()
     fun save(m: ai.ebbflow.rhythm.Mine): ai.ebbflow.rhythm.Mine {
         val made = old?.copy(label = name.trim(), daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind || old.at != null) at else null)?.let { if (steps) it.copy(step = step.toDouble()) else it }
-            ?: Habits.keyFor(name, m.habits.map { it.key }.toSet()).let { k -> Habit("h-" + k.removePrefix(Habits.PREFIX), k, name.trim(), HabitHow.entries[how], if (how == 1) step.toDouble() else 1.0, daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind) at else null, since = today) }
+            ?: Habits.keyFor(name, m.habits.map { it.key }.toSet()).let { k -> Habit("own-" + k.removePrefix(Habits.PREFIX), k, name.trim(), HabitHow.entries[how], if (how == 1) step.toDouble() else 1.0, daysAWeek = goal.takeIf { it > 0 }, remind = remind, at = if (remind) at else null, since = today) }
         // One that was ended and is named again goes on as the one it was, with its past.
         val was = if (old == null) m.habits.firstOrNull { !it.active && it.label.equals(made.label, true) && it.how == made.how } else null
         if (was != null) return m.adding(was.copy(ended = null, since = today)).let { x -> x.copy(habits = x.habits.map { if (it.id == was.id) it.copy(daysAWeek = made.daysAWeek, remind = made.remind, at = made.at) else it }) }
@@ -170,7 +170,7 @@ fun Evening(s: Scene, act: Acts, day: Long?, onDone: () -> Unit) {
             }
         }
         val running = a.mine.shownTests().filter { t -> t.stopped == null && t.on(date) != null && (date.toEpochDay() - t.first.toEpochDay()).toInt() !in t.did }
-        running.forEach { t -> val n = (date.toEpochDay() - t.first.toEpochDay()).toInt(); Part(t.change); Words(listOf("Did", "Didn't"), -1, { i -> act.change(null) { m -> m.copy(tests = m.tests.map { if (it.id == t.id) it.copy(did = it.did + (n to (i == 0))) else it }) } }) }
+        running.forEach { t -> val n = (date.toEpochDay() - t.first.toEpochDay()).toInt(); Part(t.change); Words(listOf("Did", "Didn't"), -1, { i -> act.change(if (i == 0) "Did it" else "Didn't") { m -> m.copy(tests = m.tests.map { if (it.id == t.id) it.copy(did = it.did + (n to (i == 0))) else it }) } }) }
         if (rows.isEmpty() && running.isEmpty()) T("All done", Type.value, Modifier.padding(top = 24.dp))
     }
 }

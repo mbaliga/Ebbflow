@@ -76,7 +76,7 @@ fun TestPage(s: Scene, act: Acts, id: String) {
         T(if (t.effect != null) t.effect!! else t.word, Type.number.let { if (t.effect == null) Type.headline else it }, Modifier.padding(top = 14.dp))
         if (t.effect != null) { T(t.word, Type.body); val r = a.tests.first { it.test.id == id }; EffectPlot(r.effect!!, r.low!!, r.high!!, "Likely ${t.range}", Modifier.padding(top = 10.dp)); Mid("Likely ${t.range}") }
         // Without a word from the person it is not known that anything was changed at all.
-        val silent = t.did.isEmpty() && (t.verdict == Verdict.LIKELY || t.verdict == Verdict.NO_CLEAR); if (silent) t.kept?.let { T(it, Type.body, Modifier.padding(top = 6.dp)) }
+        val silent = a.tests.first { it.test.id == id }.silent; if (silent) t.kept?.let { T(it, Type.body, Modifier.padding(top = 6.dp)) }
         if (t.verdict == Verdict.RUNNING && t.today != null) {
             T(if (t.today!!) "Today: do it" else "Today: as usual", Type.value, Modifier.padding(top = 18.dp))
             Words(listOf("Did", "Didn't"), t.did[t.dayNumber]?.let { if (it) 0 else 1 } ?: -1, { i -> act.change(null, set { x -> x.copy(did = x.did + (t.dayNumber to (i == 0))) }) })

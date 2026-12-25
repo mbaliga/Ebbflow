@@ -85,9 +85,11 @@ class MainActivity : ComponentActivity() {
                 vm.sync()
             }
             fun ask(what: Set<String>) { askedAt = SystemClock.elapsedRealtime(); health.launch(what) }
-            val feed = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.sync() }
+            // Refused twice, Android asks no more: its own page for Ebbflow still can.
+            fun refused(what: String) { if (SystemClock.elapsedRealtime() - askedAt < 700) runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) } else vm.say(what) }
+            val feed = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (!yes) refused("Not allowed, so not read"); vm.sync() }
             val notes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (!yes) vm.say("Reminders are off in Android") }
-            val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> if (g.values.all { it }) recorder.start() }
+            val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> if (g.values.all { it }) recorder.start() else refused("Recording needs Bluetooth") }
             val usage = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.sync() }
             val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(vm::export) }
             val normal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::saveNormal) }
@@ -112,7 +114,7 @@ class MainActivity : ComponentActivity() {
                         id == EbbflowViewModel.MORE -> ask(vm.repo.healthSource.offered())
                         id == EbbflowViewModel.HISTORY -> ask(setOf(HealthConnectSource.HISTORY))
                         id == EbbflowViewModel.CLOSED -> ask(setOf(HealthConnectSource.IN_BACKGROUND))
-                        id.startsWith("feed:") -> feed.launch(vm.repo.feedSource.permissionFor(id.removePrefix("feed:")))
+                        id.startsWith("feed:") -> { askedAt = SystemClock.elapsedRealtime(); feed.launch(vm.repo.feedSource.permissionFor(id.removePrefix("feed:"))) }
                         else -> HealthConnectSource.SENSITIVE[id]?.takeIf { src.healthConnect == HealthConnectSource.Status.AVAILABLE }?.let { if (it !in src.health) ask(setOf(it)) else vm.sync() }
                     }
                 }
@@ -135,14 +137,14 @@ class MainActivity : ComponentActivity() {
                 override fun restoreUnlock(passphrase: String) = vm.restoreUnlock(passphrase)
                 override fun restoreGo() = vm.restoreGo()
                 override fun restoreCancel() = vm.restoreCancel()
-                override fun remind() { if (Build.VERSION.SDK_INT >= 33 && !vm.scene.value.reminders) { if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) else { asked = true; notes.launch(Manifest.permission.POST_NOTIFICATIONS) } } }
+                override fun remind() { if (!vm.scene.value.reminders) { if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED || (asked && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) else { asked = true; notes.launch(Manifest.permission.POST_NOTIFICATIONS) } } }
                 override fun deleteAll() = vm.deleteAll()
             } }
 
             EbbflowTheme { Ground {
                 Shell(s, act, room, { vm.room.value = it }, pages, evening, { vm.evening.value = false }, vm.eveningDay) {
                     val eeg by recorder.state.collectAsStateWithLifecycle()
-                    RecorderPage(eeg, { if (BluetoothPermissions.allGranted(this@MainActivity)) recorder.start() else bluetooth.launch(BluetoothPermissions.required()) }, recorder::stop) { vm.back(); vm.sync() }
+                    RecorderPage(eeg, { if (BluetoothPermissions.allGranted(this@MainActivity)) recorder.start() else { askedAt = SystemClock.elapsedRealtime(); bluetooth.launch(BluetoothPermissions.required()) } }, recorder::stop) { vm.back(); vm.sync() }
                 }
                 UndoBar(told?.text, told?.undo?.let { { vm.undo() } }, above = if (pages.isEmpty() && !evening) 64.dp else 84.dp) { vm.told.value = null }
             } }

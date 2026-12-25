@@ -343,6 +343,8 @@ class RhythmRepository private constructor(private val context: Context) {
         // Longer away than Android keeps its log: the days between come as daily sums.
         if (last in 1 until since) {
             usage.readDailyBefore(Instant.ofEpochMilli(maxOf(last, since - 30 * DAY_MS)), Instant.ofEpochMilli(since)).let { l.add(it.observations, it.labels) }
+            // The day it was last read was only read up to that hour.
+            l.preferTotal(UsageSource.SRC_DAILY, UsageSource.SRC, localDay(last, zone))
             l.preferHours(UsageSource.SRC_DAILY, UsageSource.SRC)
         }
         val recent = usage.read(Instant.ofEpochMilli(since), Instant.ofEpochMilli(hourNow))
@@ -476,7 +478,7 @@ class RhythmRepository private constructor(private val context: Context) {
     /** Always about the phone and the person's own record, also while samples show. */
     private suspend fun sources(): RhythmState.Sources {
         val counts = HashMap<String, Long>()
-        db.rhythmDao().counts().forEach { c -> SourceIds.idOf(c.src)?.let { counts[it] = (counts[it] ?: 0) + c.n } }
+        db.rhythmDao().counts().forEach { c -> if (c.src != ai.ebbflow.rhythm.Mine.ME) (SourceIds.idOf(c.src) ?: "src:${c.src}").let { counts[it] = (counts[it] ?: 0) + c.n } }
         return RhythmState.Sources(health.status(), runCatching { health.granted() }.getOrDefault(emptySet()), usage.allowed(),
             runCatching { feeds.statuses() }.getOrDefault(emptyList()), counts, off(), runCatching { health.extras() }.getOrDefault(emptySet()), quiet())
     }
@@ -503,7 +505,7 @@ class RhythmRepository private constructor(private val context: Context) {
 
     /** Removes what is kept of a sensitive signal that is off, for good. */
     suspend fun dropKept(key: String): Int = work { l ->
-        if (!sampleMode) HealthConnectSource.Kind.entries.filter { it.sensitive == key }.forEach { realPrefs.edit().remove(K_HC_DONE + it.name).remove(K_HC_BACK + it.name).remove(K_HC_FIRST + it.name).apply() }
+        if (!sampleMode) HealthConnectSource.Kind.entries.filter { it.sensitive == key }.forEach { realPrefs.edit().remove(K_HC_MARK + it.name).remove(K_HC_GONE + it.name).remove(K_HC_DONE + it.name).remove(K_HC_BACK + it.name).remove(K_HC_FIRST + it.name).apply() }
         l.dropKept(key)
     }
 
@@ -548,6 +550,8 @@ class RhythmRepository private constructor(private val context: Context) {
         made = null; AppDatabase.dropSample(context)
         db.clearAllTables(); real.forget()
         realPrefs.edit().clear().apply(); samplePrefs.edit().clear().apply()
+        // The new record is not the old one's: it must never make room for itself among the backups of what was here.
+        Backup.forgetPhone(context)
         context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
         _state.value = RhythmState(started = false)
     }
