@@ -98,7 +98,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun unlog(h: Habit, day: LocalDate) = run { val gone = repo.unlog(h, now(day)); if (gone.isEmpty()) say("Not written by you") else if (h.how != HabitHow.DONE) say("Cleared") { repo.putBack(gone) } }
     /** What the screen calls today is today, also when midnight passed while it was open. */
-    private fun now(day: LocalDate): LocalDate = if (day == repo.state.value.a?.today) repo.today() else day
+    private fun now(day: LocalDate): LocalDate = if (day == repo.state.value.a?.today && !(evening.value && eveningDay != null)) repo.today() else day
     fun hush(id: String) = run { repo.hush(id) }
     fun drop(key: String) = run { repo.dropKept(key); say("Deleted") }
     fun rules(by: (SourceRules) -> SourceRules) = run { val was = repo.changeRules(by); say("Settled again") { repo.changeRules { was } } }

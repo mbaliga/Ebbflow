@@ -48,15 +48,15 @@ fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, pages: List<P
     LaunchedEffect(pages) { val now = pages.map { "page:$it" }; (open - now.toSet()).forEach(keep::removeState); open = now }
     when {
         evening && s.a != null && (s.started || s.sample) -> Evening(s, act, eveningDay, onEvening)
-        page != null -> keep.SaveableStateProvider("page:$page") { when (page) {
+        page != null -> Column(Modifier.fillMaxSize()) { if (s.sample) Samples(act); Box(Modifier.weight(1f)) { keep.SaveableStateProvider("page:$page") { when (page) {
             is Place.Measure -> MeasurePage(s, act, page.key, page.day); is Place.Link -> LinkPage(s, act, page); is Place.Test -> TestPage(s, act, page.id); is Place.NewTest -> NewTestPage(s, act, page)
             is Place.EditHabit -> HabitPage(s, act, page.id); is Place.Days -> DaysPage(s, act, page); is Place.Thing -> ThingPage(s, act, page.id); is Place.Rule -> RulePage(s, act, page.key)
             Place.Settings -> SettingsPage(s, act); Place.Sources -> SourcesPage(s, act); Place.Signals -> SignalsPage(s, act); Place.Backup -> BackupPage(s, act); Place.Restore -> RestorePage(s, act)
             Place.Sensitive -> SensitivePage(s, act); Place.Sharing -> SharingPage(s, act); Place.Privacy -> PrivacyPage(act::back); Place.Delete -> DeletePage(s, act); Place.Recorder -> recorder()
-        } }
+        } } } }
         !s.started && !s.sample -> Welcome(act)
         else -> Column(Modifier.fillMaxSize()) {
-            if (s.sample) Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 12.dp), verticalAlignment = Alignment.CenterVertically) { Mid("Made-up samples", modifier = Modifier.weight(1f)); Word("Leave", { act.samples(false) }) }
+            if (s.sample) Samples(act)
             Box(Modifier.weight(1f)) { keep.SaveableStateProvider(room) { when (room) {
                 Room.TODAY -> TodayRoom(s, act, day) { day = it }; Room.TIME -> TimeRoom(s, act, day, { day = it }); Room.HABITS -> HabitsRoom(s, act); Room.GRAPH -> GraphRoom(s, act)
             } } }
@@ -82,3 +82,7 @@ private fun Menu(room: Room, onRoom: (Room) -> Unit) {
         }
     }
 }
+
+/** Over every room and page: none of this is the person's own. */
+@Composable
+private fun Samples(act: Acts) = Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 12.dp), verticalAlignment = Alignment.CenterVertically) { Mid("Made-up samples", modifier = Modifier.weight(1f)); Word("Leave", { act.samples(false) }) }

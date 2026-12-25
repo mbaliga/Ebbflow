@@ -49,13 +49,13 @@ fun SettingsPage(s: Scene, act: Acts) = Page("Settings", act::back) {
         if (m.checkin.on) NoReminders(s, act)
         // It asks about what is written down by hand. With nothing to ask it does not come.
         if (m.checkin.on && m.habits.none { it.active && it.how != ai.ebbflow.rhythm.HabitHow.AUTOMATIC && !m.off(it.key) } && m.shownTests().none { it.stopped == null && it.last >= a.today }) Line("Needs a habit to ask about", { act.go(Place.EditHabit(null)) }, value = "Add", go = false)
-        if (m.checkin.on) Stepper("At", Say.clock(m.checkin.at), { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at - 30).mod(1440))) } }, { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at + 30).mod(1440))) } })
+        if (m.checkin.on) Stepper("At", Say.clock(m.checkin.at), { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at - 30).coerceAtLeast(12 * 60))) } }, { act.change(null) { it.copy(checkin = it.checkin.copy(at = (it.checkin.at + 30).coerceAtMost(23 * 60 + 30))) } })
         var asked by rememberSaveable { mutableStateOf(false) }; var typed by rememberSaveable { mutableStateOf("") }
         Switch(m.latitude != null || asked, "Day length", { on -> asked = on && m.latitude == null; if (!on) act.change(null) { it.copy(latitude = null) } }, tip = "Daylight can be the reason two things move together. Only a whole degree of latitude is kept.")
         if (asked && m.latitude == null) { val v = typed.trim().replace('−', '-').toIntOrNull(); Row(verticalAlignment = Alignment.Bottom) { Field(typed, { typed = it.take(3) }, "Your latitude, south with a minus", Modifier.weight(1f), problem = if (typed.length > 1 && v !in -70..70) "-70 to 70" else null); Word("Save", { act.change(null) { it.copy(latitude = v) }; asked = false }, enabled = v != null && v in -70..70) } }
         m.latitude?.let { l -> Stepper("Latitude", if (l >= 0) "$l° N" else "${-l}° S", { act.change(null) { it.copy(latitude = (l - 1).coerceAtLeast(-70)) } }, { act.change(null) { it.copy(latitude = (l + 1).coerceAtMost(70)) } }) }
     }
-    Switch(s.sample, "Made-up samples", { act.samples(it) }, hint = if (s.sample) "Your own days wait until you leave" else null)
+    Switch(s.sample, "Made-up samples", { act.samples(it) }, hint = if (s.sample) "Your own days wait. Android keeps phone use for a week." else null)
     Line("Privacy", { act.go(Place.Privacy) })
     Line("Delete everything", { act.go(Place.Delete) })
     Mid("${s.version}   ${Say.HEALTH_LIMIT}", modifier = Modifier.padding(top = 26.dp))

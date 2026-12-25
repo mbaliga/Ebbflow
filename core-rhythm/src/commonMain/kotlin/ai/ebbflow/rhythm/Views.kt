@@ -135,7 +135,7 @@ data class TodayView(
 
 /** A stretch in which a signal moved and stayed. */
 @Serializable
-data class ChangeMark(val key: String, val label: String, val from: Long, val until: Long, val up: Boolean, val before: Double, val after: Double, val text: String, val dates: String, /** A mark that covers it. */ val reason: String? = null)
+data class ChangeMark(val key: String, val label: String, val from: Long, val until: Long, val up: Boolean, val before: Double, val after: Double, val text: String, val dates: String, /** A mark that covers it. */ val reason: String? = null, val mark: String? = null)
 
 @Serializable
 data class MarkSpan(val id: String, val kind: String, val label: String, val from: Long, val until: Long)
@@ -234,7 +234,7 @@ class Views(private val a: Analysis) {
             upToHour = a.hour.takeIf { day == now && a.soFar.isNotEmpty() }, outside = headline(rows.filter { it.key !in Signals.SENSITIVE }, day, pick))
     }
 
-    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= 5 && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= (if (rows.count { r -> r.value != null } >= 12) ODD_OF_MANY else ODD) }.sortedByDescending { abs(it.off) }
+    private fun odd(rows: List<MeasureRow>) = rows.filter { it.value != null && it.strip.dots.size >= 8 && it.place != Place.USUAL && it.place != Place.UNKNOWN && abs(it.off) >= rows.count { r -> r.value != null }.let { n -> if (n >= 20) ODD_OF_TWENTY else if (n >= 12) ODD_OF_MANY else ODD } }.sortedByDescending { abs(it.off) }
         // Practice and its sessions are one thing: the second word is for something else.
         .let { l -> l.take(1) + l.drop(1).filterNot { l.isEmpty() || GraphBuilder().mechanicallyLinked(l[0].key, it.key) }.take(1) }
 
@@ -278,7 +278,7 @@ class Views(private val a: Analysis) {
         fun v(x: Double) = Say.value(e.key, x, e.unit)
         return ChangeMark(e.key, a.labelOf(e.key), from.toEpochDay(), until.toEpochDay(), e.direction == Direction.UP, e.before, e.after,
             if (e.unit == ChangeDetector.DAYS_A_WEEK) "${Say.oneDecimal(e.before)} > ${v(e.after)}" else if (v(e.before) == v(e.after) && e.unit != "min" && e.unit != Say.CLOCK) "${Say.oneDecimal(e.before)} > ${Say.oneDecimal(e.after)} ${e.unit}" else "${v(e.before)} > ${v(e.after)}",
-            if (until >= now.minusDays(1)) "Since ${DayNames.date(from, now)}" else Say.days(from, until, now), reason?.let { a.mine.kind(it.kind).label })
+            if (until >= now.minusDays(1)) "Since ${DayNames.date(from, now)}" else Say.days(from, until, now), reason?.let { a.mine.kind(it.kind).label }, reason?.id)
     }
 
     fun marks(from: LocalDate, until: LocalDate): List<MarkSpan> = a.mine.marks.filter { it.first <= until && (it.last ?: now) >= from }
@@ -330,6 +330,7 @@ class Views(private val a: Analysis) {
         const val ODD = 1.6
         /** Of a dozen things two are always a little off. */
         const val ODD_OF_MANY = 2.0
+        const val ODD_OF_TWENTY = 2.5
 
         val MAIN = listOf("sleep.minutes", "sleep.midpoint", "hr.resting", "hrv.rmssd", "hrv.sdnn", "steps", "exercise.minutes", "phone.screen.minutes", "screen.minutes",
             "screen.late.minutes", "phone.unlocks", "phone.rest.minutes", "mindful.minutes", "bocal.practice.minutes", "runout.listening.minutes", "reading.minutes", "mood", "energy.felt", "stress.felt",
