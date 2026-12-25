@@ -108,7 +108,7 @@ private fun Joined(n: LifeNode, g: LifeGraph, f: Frame, s: Scene, act: Acts, now
     val near = remember(g, f, n) { Rivers.joins(g, f, n.id).filter { it.a == n.id || it.b == n.id } }
     fun link(e: LifeEdge) = if (e.relation == Relation.LINK && now) a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } else null
     near.forEach { j -> val e = j.of.first(); val o = g.node(j.other(n.id)) ?: return@forEach; val l = link(e)
-        if (l != null) LinkLine(l, act) else Line(o.label, null, hint = if (e.relation == Relation.LINK) "Moved together that month" else relation(e, n.id)) }
+        if (l != null) LinkLine(l, act) else Line(o.label, null, hint = if (e.relation == Relation.LINK) "Moved together in the three months to then" else relation(e, n.id)) }
     // Deep sleep says much the same as sleep: out of the way, and never out of reach.
     val rest = near.flatMap { it.of.drop(1) }.mapNotNull(::link)
     if (rest.isNotEmpty()) { if (parts) rest.forEach { LinkLine(it, act) }; Word(if (parts) "Fewer" else "${rest.size} more", { parts = !parts }, Modifier.flush(), strong = false) }
