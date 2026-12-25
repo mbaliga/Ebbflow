@@ -4,7 +4,6 @@ import ai.ebbflow.rhythm.Age
 import ai.ebbflow.rhythm.Analysis
 import ai.ebbflow.rhythm.DayKind
 import ai.ebbflow.rhythm.DayNames
-import ai.ebbflow.rhythm.dayOf
 import ai.ebbflow.rhythm.DeviceKind
 import ai.ebbflow.rhythm.EbbflowState
 import ai.ebbflow.rhythm.Habit
@@ -47,6 +46,7 @@ import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -73,6 +73,7 @@ class Core(
     private var sample: SqliteStore? = null
     private var ledger = Ledger(own, "ebbflow-touch $version", zone, clock)
     private var worked: Analysis? = null
+    private var backed: String? = null
     private val store get() = sample ?: own
 
     init {
@@ -89,6 +90,8 @@ class Core(
     private fun hour() = java.time.Instant.ofEpochMilli(now()).atZone(ZoneId.of(zone().id)).hour
     private fun now() = clock().toEpochMilliseconds()
     private fun changed(): JsonElement { worked = null; return DONE }
+    /** What takes the last change back, for the window's "Undo". One step, once. */
+    private var back: (() -> Unit)? = null
 
     fun ask(op: String, a: JsonObject): JsonElement = when (op) {
         "hello" -> hello(a)
@@ -106,16 +109,22 @@ class Core(
         "preview" -> view().preview(JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")))
         "rules" -> { ledger.rules = JSON.decodeFromJsonElement<SourceRules>(a.getValue("rules")); changed() }
         "select" -> { ledger.analyseFirst(); select(a.text("key"), a.flag("on")); changed() }
-        "remove" -> { ledger.withdraw(listOf(a.text("src"))); changed() }
+        "remove" -> { val src = a.text("src"); ledger.withdraw(listOf(src)); back = { store.putBack(src); ledger.settleAll() }; changed() }
         "putback" -> { store.putBack(a.text("src")); ledger.settleAll(); changed() }
-        "forget" -> { store.forget(a.text("src")); changed() }
+        "forget" -> { store.forget(a.text("src")); store.scrub(); changed() }
+        "undo" -> { (back ?: throw CannotRead("gone"))(); back = null; declareHabits(); changed() }
 
         "log" -> log(a)
         "unlog" -> { store.withdraw(listOf(a.text("id")), now(), Reconcile.BY_PERSON); changed() }
+        "clear" -> clear(a)
         "habit" -> habit(a)
+        "habit.on" -> view().habitOn(a.text("id"), a.day("day") ?: ledger.today()) ?: throw CannotRead("gone")
+        "habit.days" -> view().habitDays(a.text("id")) ?: throw CannotRead("gone")
+        "habit.again" -> mine { m -> m.copy(habits = m.habits.map { if (it.id == a.text("id")) it.copy(ended = null) else it }) }
         "habit.end" -> { mine { m -> m.copy(habits = m.habits.map { if (it.id == a.text("id")) it.copy(ended = ledger.today().toString()) else it }) } }
         "mark" -> mark(a)
-        "unmark" -> mine { m -> m.copy(marks = m.marks.filter { it.id != a.text("id") }) }
+        "mark.open" -> mine { m -> m.copy(marks = m.marks.map { if (it.id == a.text("id")) it.copy(until = null) else it }) }
+        "unmark" -> { val day = a.day("day") ?: ledger.today(); mine { m -> m.copy(marks = m.marks.flatMap { if (it.id == a.text("id")) without(it, day) else listOf(it) }.sortedBy(Mark::from)) } }
         "rename" -> mine { m -> a.maybe("name")?.trim()?.take(60).let { n -> m.copy(names = if (n.isNullOrEmpty()) m.names - a.text("key") else m.names + (a.text("key") to n)) } }
         "word" -> word(a)
         "hide" -> mine { m -> m.copy(hidden = if (a.flag("on")) m.hidden + a.text("key") else m.hidden - a.text("key")) }
@@ -130,13 +139,14 @@ class Core(
         "test.remove" -> { val id = a.text("id"); mine { m -> m.copy(tests = m.tests.filterNot { it.id == id }) } }
 
         "steps" -> steps(a)
-        "look" -> look(File(a.text("file")))
+        "look" -> File(a.text("file")).let { f -> try { look(f) } catch (e: Exception) { letGo(f); throw e } }
+        "letgo" -> { letGo(File(a.text("file"))); DONE }
         "bring" -> bring(File(a.text("file")), a.maybe("pass"))
         "backup" -> write(a.text("pass"))
         "export" -> write(null)
-        "backed" -> { own.putText(BACKED, now().toString()); DONE }
+        "backed" -> { if (a.flag("undo")) own.putText(BACKED, backed) else { backed = own.text(BACKED); own.putText(BACKED, now().toString()) }; DONE }
         "sample" -> { if (a.flag("on")) own.putText(SAMPLE, "1") else own.putText(SAMPLE, null); toSample(a.flag("on")); changed() }
-        "erase" -> { store.clear(); cache.listFiles()?.forEach { it.deleteRecursively() }; ledger = Ledger(store, "ebbflow-touch $version", zone, clock); changed() }
+        "erase" -> { store.clear(); back = null; listOf(cache, incoming).forEach { d -> d.listFiles()?.forEach { it.deleteRecursively() } }; ledger = Ledger(store, "ebbflow-touch $version", zone, clock); changed() }
         else -> throw CannotRead("unknown")
     }
 
@@ -190,17 +200,27 @@ class Core(
 
     private fun select(key: String, on: Boolean) {
         ledger.select(key, on)
+        if (on) ledger.change { it.copy(hidden = it.hidden - key) }
         if (key !in Signals.SENSITIVE) return
         if (on) { ledger.change { it.copy(open = it.open + key) }; return }
-        // Off is not kept either: what was there goes, and a habit kept in it ends.
-        store.together {
-            ledger.change { m -> m.copy(open = m.open - key, habits = m.habits.map { if (it.key == key && it.active) it.copy(ended = ledger.today().toString()) else it }) }
-            store.drop(key)
-        }
+        // Off is not kept either: what was there goes, with the habit it was kept in and the tests that watched it.
+        store.together { ledger.change { it.without(setOf(key)) }; store.drop(key) }
+        store.scrub(); back = null
     }
     private fun off(open: Set<String>) = Signals.SENSITIVE - open
 
-    private fun mine(change: (Mine) -> Mine): JsonElement { ledger.mine = change(ledger.mine); declareHabits(); return changed() }
+    private fun mine(change: (Mine) -> Mine): JsonElement {
+        val was = ledger.change(change); val made = ledger.mine; val of = ledger
+        back = { if (of !== ledger || ledger.mine != made) throw CannotRead("gone"); ledger.mine = was }
+        declareHabits(); return changed()
+    }
+
+    /** The mark without one of its days: shorter, in two, or gone. */
+    private fun without(m: Mark, day: LocalDate): List<Mark> {
+        if (!m.covers(day)) return listOf(m)
+        val last = m.last; val goesOn = if (last == null) day < ledger.today() else day < last
+        return listOfNotNull(m.takeIf { day > m.first }?.copy(until = day.minusDays(1).toString()), m.takeIf { goesOn }?.copy(id = UUID.randomUUID().toString().take(8), from = day.plusDays(1).toString()))
+    }
 
     /** The engine learns a person's own habits as signals: counted by the day, and nothing means it did not happen. */
     private fun declareHabits() = Habits.declare(ledger.mine)
@@ -224,14 +244,15 @@ class Core(
 
     private fun habit(a: JsonObject): JsonElement {
         val label = a.text("label").trim().take(40).ifEmpty { throw CannotRead("empty") }
-        val old = a.maybe("id")?.let { id -> ledger.mine.habits.firstOrNull { it.id == id } }
+        // One that was stopped goes on where it was, instead of a second one beside it.
+        val old = a.maybe("id")?.let { id -> ledger.mine.habits.firstOrNull { it.id == id } } ?: ledger.mine.habits.firstOrNull { !it.active && (it.key == a.maybe("key") || (a.maybe("key") == null && it.label.equals(label, ignoreCase = true))) }
         val how = a.maybe("how")?.let { HabitHow.valueOf(it.uppercase()) } ?: old?.how ?: HabitHow.DONE
         val key = old?.key ?: a.maybe("key") ?: Habits.keyFor(label, ledger.mine.habits.map { it.key }.toSet())
         val id = old?.id ?: ("h-" + key.removePrefix(Habits.PREFIX).filter { it.isLetterOrDigit() || it == '-' }).let { i -> if (ledger.mine.habits.none { it.id == i }) i else i + "-" + UUID.randomUUID().toString().take(4) }
         if (key in Signals.SENSITIVE && key !in ledger.mine.open) select(key, true)
         val h = Habit(id, key, label, how, step = a.number("step") ?: old?.step ?: 1.0, daysAWeek = a.number("daysAWeek")?.toInt()?.takeIf { it in 1..7 }, at = old?.at, within = old?.within ?: 60,
             since = old?.since ?: ledger.today().toString())
-        mine { m -> m.copy(habits = m.habits.filter { it.id != id }.let { l -> val at = m.habits.indexOfFirst { it.id == id }; if (at < 0) l + h else l.toMutableList().apply { add(at, h) } }) }
+        mine { m -> m.copy(names = m.names - key, habits = m.habits.filter { it.id != id }.let { l -> val at = m.habits.indexOfFirst { it.id == id }; if (at < 0) l + h else l.toMutableList().apply { add(at, h) } }) }
         if (ledger.chosen != null) ledger.select(key, true)
         return changed()
     }
@@ -245,11 +266,22 @@ class Core(
         // Two taps in one moment on a past day are two readings, so a counter moves the second.
         val before = store.ofSource(Mine.ME, day.toEpochDays().toLong(), day.toEpochDays().toLong()).filter { it.key == key && it.isActive }
         val o = Observation.of(key, at + if (today) 0 else before.size * 60_000L, value, Signals.kindOf(key).unit, Resolution.SAMPLE, Mine.ME, zone().id, algo = "me/1")
-        val replaces = a.flag("instead")
+        // A tick or a scale is one a day; amounts add up.
+        val replaces = a.flag("instead") || ledger.mine.habits.any { it.key == key && it.active && it.how != HabitHow.AMOUNT }
         if (replaces) store.withdraw(before.map { it.id }, now(), Reconcile.BY_PERSON)
         ledger.addNewest(listOf(if (before.any { it.id == o.id } || o.id in store.withdrawnAmong(listOf(o.id))) o.copy(id = UUID.randomUUID().toString().take(20)) else o))
         changed()
-        return buildJsonObject { put("id", store.ofSource(Mine.ME, day.toEpochDays().toLong(), day.toEpochDays().toLong()).last { it.key == key && it.isActive }.id) }
+        val id = store.ofSource(Mine.ME, day.toEpochDays().toLong(), day.toEpochDays().toLong()).last { it.key == key && it.isActive }.id
+        back = { store.withdraw(listOf(id), now(), Reconcile.BY_PERSON); if (replaces) store.replace(before) }
+        return buildJsonObject { put("id", id) }
+    }
+
+    /** Takes back all the person wrote for a habit on one day. */
+    private fun clear(a: JsonObject): JsonElement {
+        val day = (a.day("day") ?: ledger.today()).toEpochDays().toLong()
+        val rows = store.ofSource(Mine.ME, day, day).filter { it.key == a.text("key") && it.isActive }
+        store.withdraw(rows.map { it.id }, now(), Reconcile.BY_PERSON); back = { store.replace(rows) }
+        return changed()
     }
 
     private fun mark(a: JsonObject): JsonElement {
@@ -262,7 +294,8 @@ class Core(
         val from = a.day("from") ?: today; val until = a.day("until") ?: from
         if (until < from) throw CannotRead("order")
         val m = Mark(UUID.randomUUID().toString().take(8), a.text("kind"), from.toString(), if (a.flag("goesOn")) null else until.toString(), a.maybe("note")?.take(200))
-        return mine { it.copy(marks = (it.marks + m).sortedBy(Mark::from)) }
+        mine { it.copy(marks = (it.marks + m).sortedBy(Mark::from)) }
+        return buildJsonObject { put("id", m.id) }
     }
 
     private fun word(a: JsonObject): JsonElement {
@@ -273,13 +306,18 @@ class Core(
         }
     }
 
-    /** Steps between two looks at the phone's own counter. While the app was asleep that is one long stretch, and the engine says so. */
+    /** Steps between two looks at the phone's own counter. Over a midnight they are shared out by time: a reading belongs to one day. */
     private fun steps(a: JsonObject): JsonElement {
         val from = a.getValue("from").jsonPrimitive.longOrNull ?: throw CannotRead("unknown"); val until = a.getValue("until").jsonPrimitive.longOrNull ?: throw CannotRead("unknown")
         val n = a.number("n") ?: 0.0
         if (until <= from || until > now() + 60_000 || n < 0 || n > (until - from) / 1000.0 * 5) throw CannotRead("unlikely")
         val ledger = if (sample == null) ledger else Ledger(own, "ebbflow-touch $version", zone, clock)
-        ledger.add(listOf(Observation.of("steps", from, n, "count", Resolution.SAMPLE, STEPS_SRC, zone().id, untilMs = until, algo = "step-counter/1", app = "ubuntu-touch", deviceKind = DeviceKind.PHONE)))
+val z = zone(); var t = from
+        val rows = buildList { while (t < until) {
+            val end = minOf(until, dayAt(t, z).plusDays(1).atMs(0, 0, z))
+            add(Observation.of("steps", t, n * (end - t) / (until - from), "count", Resolution.SAMPLE, STEPS_SRC, z.id, untilMs = end, algo = "step-counter/1", app = "ubuntu-touch", deviceKind = DeviceKind.PHONE)); t = end
+        } }
+        ledger.add(rows)
         if (sample != null) { ledger.settleChanged(); return DONE }
         return changed()
     }
@@ -288,16 +326,26 @@ class Core(
 
     private fun look(file: File): JsonElement = buildJsonObject { put("kind", Files.recognise(file).name.lowercase()) }
 
+    /** Files other apps hand over are put here by the phone. They are not needed once they were read. */
+    private val incoming = File(cache.absoluteFile.parentFile, "HubIncoming")
+    private fun letGo(file: File) { val f = file.canonicalFile; val top = incoming.canonicalFile; if (f != top && f.startsWith(top)) { f.delete(); f.parentFile.takeIf { it != top }?.delete() } }
+
     private fun bring(file: File, pass: String?): JsonElement {
+        val said = try { read(file, pass) } catch (e: Exception) { if (codeOf(e) !in setOf("locked", "pass", "sample")) letGo(file); throw e }
+        letGo(file); return said
+    }
+
+    private fun read(file: File, pass: String?): JsonElement {
         if (sample != null) throw CannotRead("sample")
         val kind = Files.recognise(file)
         val before = own.counts().values.sum()
-        var skipped = 0; var left = emptySet<String>()
+        var skipped = 0; var left = emptySet<String>(); var span: LongRange? = null
+        fun restored(open: () -> InputStream) = restore(open).let { (l, sum) -> left = l; sum.firstMs?.let { f -> sum.lastMs?.let { span = f..it } } }
         when (kind) {
-            FileKind.EBBFLOW -> left = restore { file.inputStream().buffered() }
+            FileKind.EBBFLOW -> restored { file.inputStream().buffered() }
             FileKind.LOCKED -> {
                 val word = pass ?: throw CannotRead("locked")
-                left = restore { Age.decrypt(file.inputStream().buffered(), word.toCharArray()) }
+                restored { Age.decrypt(file.inputStream().buffered(), word.toCharArray()) }
             }
             else -> {
                 val read = Files.read(file, ZoneId.of(zone().id), cache, now())
@@ -305,16 +353,17 @@ class Core(
                 skipped = read.skipped
                 val names = read.readings.mapNotNull { o -> o.device?.let { SourceRef.of(o).deviceId to it } }.toMap()
                 // Bringing a file in again is a yes to what was taken out before.
-                own.putBack(read.readings.first().src)
+                val src = read.readings.first().src; val again = src in own.takenOut()
+                if (again) own.putBack(src)
                 own.together { ledger.addNewest(read.readings, names) }
-                ledger.settleChanged()
+                if (again) ledger.settleAll() else ledger.settleChanged()
+                span = read.readings.minOf { it.atMs }..read.readings.maxOf { it.atMs }
             }
         }
-        declareHabits(); changed()
-        val span = own.span()
+        declareHabits(); changed(); back = null
         return buildJsonObject {
             put("kind", kind.name.lowercase()); put("added", own.counts().values.sum() - before); put("skipped", skipped); put("left", JsonArray(left.map { JsonPrimitive(Signals.kindOf(it).label) }))
-            span?.let { put("from", DayNames.date(dayOf(it.first), ledger.today())); put("until", DayNames.date(dayOf(it.last), ledger.today())) }
+            span?.let { put("from", DayNames.date(dayAt(it.first, zone()), ledger.today())); put("until", DayNames.date(dayAt(it.last, zone()), ledger.today())) }
         }
     }
 
@@ -322,13 +371,13 @@ class Core(
      * Reads an export or an opened backup through once, and then keeps it. A sensitive signal that is off stays out: by the choices
      * made here, or by the file's own on a phone where nothing was chosen yet. Which ones were left out.
      */
-    private fun restore(open: () -> InputStream): Set<String> {
+    private fun restore(open: () -> InputStream): Pair<Set<String>, RepoImport.Summary> {
         var theirs = emptySet<String>()
         open().use { RepoImport().read(it.asByteSource(), object : RepoImport.Keeper { override fun state(state: EbbflowState) { theirs = state.mine?.open.orEmpty() } }) }
         val into = Without(own, off(if (own.text(Ledger.MINE) != null) ledger.mine.open else theirs))
-        open().use { Ledger(into, "ebbflow-touch $version", zone, clock).restore(it.asByteSource()) }
+        val sum = open().use { Ledger(into, "ebbflow-touch $version", zone, clock).restore(it.asByteSource()) }
         ledger = Ledger(own, "ebbflow-touch $version", zone, clock)
-        return into.left.keys
+        return into.left.keys to sum
     }
 
     /** The whole record as one file for the window to hand on: locked with [pass], or open. */
@@ -338,7 +387,7 @@ class Core(
         val folder = File(cache, "out").apply { deleteRecursively(); mkdirs() }
         val file = File(folder, "ebbflow-${ledger.today()}.repo.zip" + if (pass != null) ".age" else "")
         val out = file.outputStream().buffered().let { if (pass == null) it else Age.encrypt(it, pass.toCharArray()) }
-        ZipSink(out).use { Ledger(Without(own, off(ledger.mine.open)), "ebbflow-touch $version", zone, clock).export(it, off(ledger.mine.open)) }
+        ZipSink(out).use { Ledger(Without(own, off(ledger.mine.open)), "ebbflow-touch $version", zone, clock).export(it) }
         // A backup that was never opened is a hope. Open it the way a restore would.
         val sum = file.inputStream().buffered().let { if (pass == null) it else Age.decrypt(it, pass.toCharArray()) }.use { RepoImport().read(it) }
         return buildJsonObject { put("file", file.path); put("readings", sum.readings); put("bytes", file.length()) }
@@ -360,10 +409,12 @@ class Core(
             is Age.Damaged, is NotARecord -> "damaged"
             is NewerRecord -> "newer"
             is java.io.FileNotFoundException -> "gone"
-            is java.sql.SQLException -> if (e.errorCode == 13) "full" else "broken"
+            is java.sql.SQLException -> when (e.errorCode and 0xff) { 13 -> "full"; 11, 26 -> "damaged"; else -> "broken" }
             is java.io.IOException -> if (e.message?.contains("No space") == true) "full" else "damaged"
             else -> "broken"
         }
+
+        private fun dayAt(ms: Long, z: TimeZone): LocalDate = Instant.fromEpochMilliseconds(ms).toLocalDateTime(z).date
 
         internal fun JsonObject.maybe(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
         internal fun JsonObject.text(name: String): String = maybe(name) ?: throw CannotRead("unknown", name)

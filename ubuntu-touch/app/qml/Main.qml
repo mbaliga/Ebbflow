@@ -10,14 +10,15 @@ Window {
     property int stamp: 0        // goes up when the record changes
     property var hello: ({})
     property bool ready: false
+    property string stuck: ""    // why the record can't be opened
     property bool keys: false    // a keyboard is moving the focus
     property int tab: 0
     readonly property var tabs: [{ page: "Today", name: qsTr("Today") }, { page: "Time", name: qsTr("Time") }, { page: "Habits", name: qsTr("Habits") }, { page: "Graph", name: qsTr("Graph") }]
     property string day: ""      // the day being looked at, in every room; empty is today
 
     function ask(op, args, then) { Core.ask(op, args || {}, function(ok, no) { if (no) say(Ui.trouble(no)); else if (then) then(ok) }) }
-    function change(op, args, then) { ask(op, args, function(ok) { greet(function() { if (then) then(ok) }) }) }
-    function greet(then) { ask("hello", { zone: Phone.zone(), h24: Qt.locale().timeFormat(Locale.ShortFormat).toLowerCase().indexOf("ap") < 0 }, function(h) { hello = h; ready = true; stamp += 1; if (then) then() }) }
+    function change(op, args, then) { if (op !== "undo") toast.open = false; ask(op, args, function(ok) { greet(function() { if (then) then(ok) }) }) }
+    function greet(then) { Core.ask("hello", { zone: Phone.zone(), h24: Qt.locale().timeFormat(Locale.ShortFormat).toLowerCase().indexOf("ap") < 0 }, function(h, no) { if (no) { if (ready) say(Ui.trouble(no)); else stuck = no; return } stuck = ""; hello = h; ready = true; stamp += 1; if (then) then() }) }
     function push(page, props) { pages.append({ page: page, props: JSON.stringify(props || {}) }) }
     function pop() { if (sheet.open) sheet.open = false; else if (pages.count) pages.remove(pages.count - 1) }
     function home(i) { pages.clear(); if (tab !== i) { tab = i; if (sound.item) sound.item.play(i); if (tick.item) tick.item.play() } }
@@ -25,11 +26,25 @@ Window {
     function look(d) { day = d >= hello.today ? "" : d; stamp += 1 }
     function noises(on) { sound.source = on ? "lomiri/Sound.qml" : ""; tick.source = on ? "lomiri/Tick.qml" : "" }
     function say(text, label, then) { toast.text = text; toast.label = label || ""; toast.then = then || null; toast.open = true; away.restart() }
+    /// Changes something, goes back [pops] pages and offers to undo it. Here, and not on the page: the page may be gone by then.
+    function act(op, args, text, pops) { var n = pages.count; change(op, args, function() { if (pages.count === n) for (var i = 0; i < (pops || 0); ++i) pop(); offer(text) }) }
+    function offer(text) { say(text, qsTr("Undo"), function() { change("undo") }) }
+    function mark(kind, day, goesOn) { change("mark", { kind: kind.id, from: day }, function(m) { if (goesOn) say(kind.label, qsTr("Until I say"), function() { change("mark.open", { id: m.id }) }) }) }
+    /// A habit on a day that has passed: what is written down, and what can be.
+    function past(h, day) { ask("habit.on", { id: h.id, day: day }, function(x) {
+        var o = [], put = function(v) { change("log", { key: h.key, day: day, value: v }, function() { offer(x.label + "   " + x.date) }) }
+        if (x.how === "scale") x.scale.forEach(function(w, i) { o.push({ id: String(x.lowest + i), label: w, value: x.known && Math.round(x.value) === x.lowest + i ? qsTr("Now") : "" }) })
+        else if (x.key === "weight.kg") o.push({ id: "set", label: qsTr("Set"), value: x.text })
+        else if (x.how === "amount") o.push({ id: String(x.step), label: qsTr("Add %1").arg(x.stepText), value: x.value > 0 ? x.text : "" })
+        else if (!(x.value > 0)) o.push({ id: "1", label: qsTr("Done") })
+        if (x.last) o.push({ id: "clear", label: x.how === "done" ? qsTr("Not done") : qsTr("Clear") })
+        choose(x.label + "   " + x.date, o, function(id) { if (id === "clear") act("clear", { key: h.key, day: day }, x.label + "   " + x.date); else if (id === "set") push("Amount", { h: h, day: day }); else put(Number(id)) })
+    }) }
     function tell(title, text) { sheet.title = title; sheet.text = text; sheet.options = []; sheet.open = true }
     function choose(title, options, then) { sheet.title = title; sheet.text = ""; sheet.options = options; sheet.then = then; sheet.open = true }
     /// Hands a file to another app, through the phone's own chooser.
-    function send(path, sent) { hub.sent = sent || null; hub.path = path; hub.source = "lomiri/Send.qml"; if (hub.status === Loader.Error) { hub.source = ""; push("PathPage", { path: path }) } }
-    function pick(then) { hub.picked = then; hub.source = "lomiri/Pick.qml"; if (hub.status === Loader.Error) { hub.source = ""; push("PathPage", {}) } }
+    function send(path, backup) { hub.source = ""; hub.backup = backup === true; hub.path = path; hub.source = "lomiri/Send.qml"; if (hub.status === Loader.Error) { hub.source = ""; push("PathPage", { path: path }) } }
+    function pick(then) { hub.source = ""; hub.picked = then; hub.source = "lomiri/Pick.qml"; if (hub.status === Loader.Error) { hub.source = ""; push("PathPage", {}) } }
 
     Component.onCompleted: {
         Ui.unit = Phone.unit(); Ui.phoneDark = Phone.dark; Ui.look = Phone.get("look", "phone"); Ui.type = Number(Phone.get("type", 1)); greet()
@@ -37,10 +52,22 @@ Window {
         inbox.source = "lomiri/Inbox.qml"
         noises(String(Phone.get("sound", "true")) === "true")
     }
-    Connections { target: Phone; onChanged: { Ui.phoneDark = Phone.dark; if (Qt.application.state === Qt.ApplicationActive && ready) greet() } }
+    Connections { target: Phone; onChanged: { Ui.phoneDark = Phone.dark; if (Qt.application.state === Qt.ApplicationActive && (ready || stuck)) greet() } }
     Connections { target: Steps; onWalked: Core.ask("steps", { from: from, until: until, n: count }, function() { greet() }) }
     // A new hour or a new day while the window stays open.
     Timer { interval: 20000; repeat: true; running: ready && Qt.application.state === Qt.ApplicationActive; property string shown: now(); function now() { return Qt.formatDateTime(new Date(), "yyyy-MM-dd hh") } onTriggered: if (shown !== now()) { shown = now(); greet() } }
+    /// The file that is being read or written. It goes on whichever page is shown.
+    QtObject {
+        id: desk
+        property string given: ""; property string kind: ""; property string busy: ""; property var result: null
+        function shown() { return pages.count > 0 && pages.get(pages.count - 1).page === "Files" }
+        function take(file) { if (busy) return; given = file; kind = ""; result = null; if (file) window.ask("look", { file: file }, function(x) { kind = x.kind; if (kind !== "locked") bring("") }) }
+        function bring(pass) { busy = qsTr("Reading"); Core.ask("bring", { file: given, pass: pass || undefined }, function(ok, no) { busy = ""
+            if (no) { window.say(Ui.trouble(no)); if (no !== "pass") { given = ""; kind = "" } return }
+            result = ok; given = ""; kind = ""; window.greet(function() { if (!shown()) window.say(Ui.readings(ok.added)) }) }) }
+        function write(op, args) { if (busy) return; busy = op === "backup" ? qsTr("Locking") : qsTr("Writing"); Core.ask(op, args, function(ok, no) { busy = ""; if (no) return window.say(Ui.trouble(no)); window.send(ok.file, op === "backup") }) }
+        function drop() { if (busy) return; if (given) Core.ask("letgo", { file: given }, function() {}); given = ""; kind = ""; result = null }
+    }
     Loader { id: inbox }
     Loader { id: sound }
     Loader { id: tick }
@@ -90,6 +117,7 @@ Window {
                 }
             }
         }
+        Loader { anchors.fill: parent; active: window.stuck !== "" && !window.ready; source: "Stuck.qml"; visible: active }
         ListModel { id: pages }
         Repeater {
             id: stack
@@ -110,8 +138,13 @@ Window {
         }
         Loader {
             id: hub
-            anchors.fill: parent; property string path: ""; property var sent: null; property var picked: null
-            onLoaded: { if (item.hasOwnProperty("path")) item.path = path; item.done.connect(function(file) { source = ""; if (picked && file) picked(file); if (sent && file) sent(); picked = null; sent = null }) }
+            anchors.fill: parent; property string path: ""; property bool backup: false; property var picked: null
+            onLoaded: {
+                if (item.hasOwnProperty("path")) item.path = path
+                item.done.connect(function(file) { if (picked) { var then = picked; picked = null; source = ""; if (file) then(file) } else if (!file) source = ""; else if (backup) window.change("backed") })
+                // The other app has the file, or turned it down. Until then it is only on its way.
+                if (item.over) item.over.connect(function(kept) { source = ""; if (!kept) { if (backup) window.change("backed", { undo: true }); window.say(qsTr("Not saved")) } })
+            }
         }
         Rectangle {
             id: toast

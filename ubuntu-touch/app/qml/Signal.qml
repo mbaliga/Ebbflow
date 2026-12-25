@@ -14,7 +14,7 @@ Page {
     readonly property var bounds: { var hi = 0, lo = Infinity; if (s) s.days.forEach(function(l) { l.hours.forEach(function(h) { if (h !== null) { hi = Math.max(hi, h); lo = Math.min(lo, h) } }) }); return { top: hi, low: hi > 0 && lo / hi > .3 ? lo * .85 : 0 } }
 
     T { width: parent.width; visible: text !== ""; text: page.s && page.s.text ? page.s.text : ""; size: 44; bottomPadding: Ui.dp(6) }
-    T { width: parent.width; visible: page.s && page.s.hour ? true : false; text: page.s && page.s.hour ? qsTr("By %1:00").arg(page.s.hour) : ""; size: 13; soft: true }
+    T { width: parent.width; visible: page.s && page.s.by ? true : false; text: page.s && page.s.by ? qsTr("By %1").arg(page.s.by) : ""; size: 13; soft: true }
 
     Section { visible: page.s ? true : false; text: qsTr("Weekdays"); about: qsTr("Twelve weeks. A dot is a day, the box the middle half, the thick line the middle day.") }
     Fig { visible: page.s ? true : false; width: parent.width; height: Ui.dp(178); kind: "columns"; figure: page.s ? page.s.weekdays : []; extra: page.s ? ({ at: page.s.weekdayIndex, value: page.s.value }) : ({}); Accessible.name: qsTr("Weekdays") }

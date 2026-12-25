@@ -39,7 +39,7 @@ Page {
     Flow { visible: page.d && !page.blank; width: parent.width
         Repeater { model: page.d ? page.d.kinds : []
             Press { id: kind; readonly property var mark: page.d.marks.filter(function(m) { return m.label === modelData.label })[0] || null; width: kindText.implicitWidth + Ui.dp(22); name: modelData.label; checkable: true; on: mark !== null
-                onClicked: mark ? window.change("unmark", { id: mark.id }) : window.change("mark", { kind: modelData.id, from: page.d.day }, function() { if (page.d.isToday) window.say(modelData.label, qsTr("Until I say"), function() { window.ask("day", {}, function(x) { var m = x.marks.filter(function(m) { return m.label === modelData.label })[0]; if (m) window.ask("unmark", { id: m.id }, function() { window.change("mark", { kind: modelData.id, from: x.day, goesOn: true }) }) }) }) })
+                onClicked: mark ? window.act("unmark", { id: mark.id, day: page.d.day }, qsTr("%1 off").arg(modelData.label)) : window.mark(modelData, page.d.day, page.d.isToday)
                 T { id: kindText; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: kind.on ? Ui.ink : Ui.mid; font.weight: kind.on ? Font.Medium : Font.Normal }
                 Rectangle { visible: kind.on; anchors { left: kindText.left; right: kindText.right; top: kindText.bottom; topMargin: Ui.dp(2) } height: Ui.dp(2); color: Ui.glow } } }
         Word { text: "+"; name: qsTr("Own kind"); size: 20; width: Ui.dp(36); onClicked: window.push("Kind", { day: page.d.day }) } }

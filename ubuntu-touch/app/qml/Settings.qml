@@ -4,7 +4,7 @@ import "."
 Page {
     id: page
     title: qsTr("Settings")
-    Row2 { text: qsTr("Files"); value: window.hello.backedDays === undefined ? qsTr("No backup") : window.hello.backedDays < 1 ? qsTr("Backed up today") : qsTr("Backup %1 d ago").arg(window.hello.backedDays); onClicked: window.push("Files", {}) }
+    Row2 { text: qsTr("Files"); value: window.hello.backedDays === undefined ? qsTr("No backup") : window.hello.backedDays < 1 ? qsTr("Backup sent today") : qsTr("Backup sent %1 d ago").arg(window.hello.backedDays); onClicked: window.push("Files", {}) }
     Row2 { text: qsTr("Devices"); onClicked: window.push("Sources", {}) }
     Row2 { text: qsTr("Signals"); onClicked: window.push("Signals", {}) }
     Section { text: qsTr("Look") }

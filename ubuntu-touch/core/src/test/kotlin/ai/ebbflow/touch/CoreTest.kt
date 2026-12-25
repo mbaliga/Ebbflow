@@ -195,8 +195,8 @@ class CoreTest {
         c.ask("erase"); assertTrue(c.ask("hello")["empty"].jsonPrimitive.boolean)
     }
 
-    /** All that is written of the readings and what comes from them; not the list of choices. */
-    private fun zipped(f: File) = java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().filterNot { it.isDirectory || it.name.endsWith("state.json") }.joinToString("\n") { e -> z.getInputStream(e).readBytes().let { b -> if (e.name.endsWith(".gz")) java.util.zip.GZIPInputStream(b.inputStream()).readBytes() else b }.toString(Charsets.UTF_8) } }
+    /** All that an export says. */
+    private fun zipped(f: File) = java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().filterNot { it.isDirectory }.joinToString("\n") { e -> z.getInputStream(e).readBytes().let { b -> if (e.name.endsWith(".gz")) java.util.zip.GZIPInputStream(b.inputStream()).readBytes() else b }.toString(Charsets.UTF_8) } }
     private fun Core.sensitive(key: String) = ask("signals").list("sensitive").first { it["key"].text == key }
 
     @Test fun `off is not kept, not shown and not written out`() = core().use { c ->
@@ -241,6 +241,57 @@ class CoreTest {
         now = Instant.parse("2026-12-23T18:31:00Z") // one minute past, in the same open window
         c.ask("log", """{"key":"habit.tea"}"""); assertEquals("2026-12-24", c.ask("hello")["today"].text); assertEquals("2026-12-24", c.ask("day")["day"].text)
         assertEquals(1.0, c.ask("day").list("habits").single()["value"].jsonPrimitive.double, 0.0); assertEquals(0.0, c.ask("day", """{"day":"2026-12-23"}""").list("habits").single()["value"].jsonPrimitive.double, 0.0)
+    }
+
+    private fun Core.stepsOn(day: String) = ask("day", """{"day":"$day"}""").list("signals").firstOrNull { it["key"].text == "steps" }?.get("value")?.jsonPrimitive?.double ?: 0.0
+
+    @Test fun `steps since the last look are shared out over the days they span`() = core().use { c ->
+        // Looked at on Monday at 18:00 and again on Wednesday at 18:00, in Kolkata.
+        now = Instant.parse("2026-12-23T12:30:00Z"); val from = Instant.parse("2026-12-21T12:30:00Z").toEpochMilliseconds()
+        c.ask("steps", """{"from":$from,"until":${now.toEpochMilliseconds()},"n":4800}""")
+        assertEquals(600.0, c.stepsOn("2026-12-21"), 1.0); assertEquals(2400.0, c.stepsOn("2026-12-22"), 1.0); assertEquals(1800.0, c.stepsOn("2026-12-23"), 1.0)
+    }
+
+    @Test fun `a past day of a habit can be set, seen and taken back`() = core().use { c ->
+        c.ask("habit", """{"label":"Tea"}"""); val id = c.ask("habits").list("habits").single()["id"].text
+        fun on(day: String) = c.ask("habit.on", """{"id":"$id","day":"$day"}""")["value"].jsonPrimitive.double
+        c.ask("log", """{"key":"habit.tea","day":"2026-12-20"}"""); c.ask("log", """{"key":"habit.tea","day":"2026-12-20"}"""); assertEquals("a tick is one a day", 1.0, on("2026-12-20"), 0.0)
+        val h = c.ask("habits").list("habits").single(); assertEquals("a day before it began shows too", "1.0", h.list("grid")[h["todayAt"].jsonPrimitive.int - 3].text)
+        c.ask("clear", """{"key":"habit.tea","day":"2026-12-20"}"""); assertEquals(0.0, on("2026-12-20"), 0.0); c.ask("undo"); assertEquals(1.0, on("2026-12-20"), 0.0)
+        assertEquals(28, c.ask("habit.days", """{"id":"$id"}""").list("days").size); refuses("gone") { c.ask("undo") }
+    }
+
+    @Test fun `ending a trip keeps the days before`() = core().use { c ->
+        fun marked() = (1..23).filter { d -> c.ask("day", """{"day":"2026-12-%02d"}""".format(d)).list("marks").isNotEmpty() }
+        val id = c.ask("mark", """{"kind":"travel","from":"2026-12-10","goesOn":true}""")["id"].text; assertEquals((10..23).toList(), marked())
+        c.ask("unmark", """{"id":"$id","day":"2026-12-23"}"""); assertEquals((10..22).toList(), marked())
+        c.ask("undo"); assertEquals((10..23).toList(), marked()); c.ask("unmark", """{"id":"$id","day":"2026-12-15"}"""); assertEquals((10..14).toList() + (16..23), marked())
+    }
+
+    @Test fun `what is stopped can be started again, and its history with it`() = core().use { c ->
+        c.ask("habit", """{"label":"Tea"}"""); c.ask("log", """{"key":"habit.tea","day":"2026-12-22"}"""); val id = c.ask("habits").list("habits").single()["id"].text
+        c.ask("habit.end", """{"id":"$id"}"""); assertEquals(listOf("Tea"), c.ask("habits").list("ended").map { it["label"].text }); c.ask("undo"); assertEquals(1, c.ask("habits").list("habits").size)
+        c.ask("habit.end", """{"id":"$id"}"""); c.ask("habit.again", """{"id":"$id"}"""); assertEquals(1, c.ask("habits").list("habits").size)
+        c.ask("habit.end", """{"id":"$id"}"""); c.ask("habit", """{"label":"tea"}"""); assertEquals("the same one, not a second", id, c.ask("habits").list("habits").single()["id"].text)
+        c.ask("hide", """{"key":"habit.tea","on":true}"""); c.ask("select", """{"key":"habit.tea","on":true}"""); assertFalse(c.ask("thing", """{"key":"habit.tea"}""")["hidden"].jsonPrimitive.boolean)
+    }
+
+    @Test fun `a file handed over is let go once it was read, and nothing deleted is left in the record`() {
+        val home = folder.newFolder(); val hub = File(home, "HubIncoming/7").apply { mkdirs() }; val file = table().copyTo(File(hub, "table.csv"))
+        core(home).use { c ->
+            c.ask("bring", """{"file":"$file"}"""); assertFalse(hub.exists())
+            val outside = table(); c.ask("bring", """{"file":"$outside"}"""); assertTrue("only what the phone put there", outside.exists())
+            c.ask("habit", """{"label":"Mood","key":"mood","how":"scale"}"""); c.ask("log", """{"key":"mood","value":4}"""); c.ask("select", """{"key":"mood","on":false}""")
+        }
+        val raw = home.listFiles()!!.filter { it.name.startsWith("record.db") }.joinToString("") { it.readText(Charsets.ISO_8859_1) }
+        assertTrue("steps" in raw); assertFalse("habit or reading of what was turned off", "Mood" in raw || "mood" in raw)
+    }
+
+    @Test fun `a record that cannot be opened says why, and can still be handed on`() {
+        val home = folder.newFolder(); File(home, "record.db").writeText("not a database at all, but long enough to be looked at ".repeat(40))
+        val e = try { core(home); null } catch (e: Exception) { e }!!; assertEquals("damaged", Core.codeOf(e))
+        assertEquals("damaged", Json.parseToJsonElement(closed(home, """{"id":1,"op":"hello"}""", e))["no"].text); assertTrue(File(Json.parseToJsonElement(closed(home, """{"id":2,"op":"raw"}""", e))["ok"]["file"].text).exists())
+        closed(home, """{"id":3,"op":"afresh"}""", e); core(home).use { assertTrue(it.ask("hello")["empty"].jsonPrimitive.boolean) }
     }
 
     @Test fun `every answer is one line, whatever is asked`() = core().use { c ->

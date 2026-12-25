@@ -12,6 +12,8 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 export EBBFLOW_LOOK=$home/script.json EBBFLOW_PICTURES=$(readlink -f "$pictures")
 export GRID_UNIT_PX=${GRID_UNIT_PX:-16} LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb TZ=${TZ:-Asia/Kolkata}
 python3 "$here/tools/table.py" >"$home/table.csv"
+# BROKEN=1 starts with a record that is no record.
+[ -z "${BROKEN:-}" ] || { mkdir -p "$home/data/ebbflow.asoc/ebbflow"; seq 3000 >"$home/data/ebbflow.asoc/ebbflow/record.db"; }
 sed "s|@HOME@|$home|g" "$script" >"$home/script.json"
 timeout 100 xvfb-run -a -s "-screen 0 1800x2000x24" "$window" >"$home/said" 2>&1 || { cat "$home/said"; exit 1; }
 # Off a phone there is no Content Hub and no sound service. Any other word from the window is a mistake in it.

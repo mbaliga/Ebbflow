@@ -48,6 +48,7 @@ def ask(op, **args):
 assert "ok" in ask("hello")
 assert "no" in ask("look", file=str(secret)), "a file nobody handed over could be read"
 assert "ok" in ask("bring", file=str(handed / "table.csv"))
+assert not (handed / "table.csv").exists(), "a file that was read was not let go"
 for op in ("day", "weeks", "year", "graph", "sources", "habits"): assert "ok" in ask(op), op
 assert "ok" in ask("habit", label="Evening walk", how="done", step=1)
 assert "ok" in ask("export")  # each new file replaces the one before it

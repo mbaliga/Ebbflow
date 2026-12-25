@@ -12,7 +12,7 @@ Page {
     Repeater { model: page.d ? page.d.sensitive : []; Toggle { text: modelData.label; under: modelData.held ? Ui.readings(modelData.held) : ""; on: modelData.on; onClicked: page.sensitive(modelData) } }
     // Turning one off deletes what it holds, so that is asked first.
     function sensitive(m) {
-        if (!m.on || !m.held) return window.change("select", { key: m.key, on: !m.on })
-        window.choose(m.label, [{ id: "off", label: qsTr("Turn off and delete"), value: Ui.count(m.held) }, { id: "", label: qsTr("Leave on") }], function(id) { if (id) window.change("select", { key: m.key, on: false }) })
+        if (!m.on || !(m.held || m.used)) return window.change("select", { key: m.key, on: !m.on })
+        window.choose(m.label, [{ id: "off", label: qsTr("Turn off and delete"), value: m.held ? Ui.readings(m.held) : "" }, { id: "", label: qsTr("Leave on") }], function(id) { if (id) window.change("select", { key: m.key, on: false }) })
     }
 }

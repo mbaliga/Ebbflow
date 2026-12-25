@@ -23,5 +23,7 @@ Page {
     Item { width: 1; height: Ui.dp(22) }
     Row { spacing: Ui.dp(28)
         Word { strong: true; text: qsTr("Keep"); enabled: name.text.trim() !== ""; onClicked: { var a = { label: name.text, how: page.how, step: page.step }; if (page.week) a.daysAWeek = page.week; if (page.h) a.id = page.h.id; else if (page.known) a.key = page.known; window.change("habit", a, window.pop) } }
-        Word { visible: page.h !== null; quiet: true; text: qsTr("Stop"); onClicked: window.change("habit.end", { id: page.h.id }, window.pop) } }
+        Word { visible: page.h !== null; quiet: true; text: qsTr("Stop"); onClicked: window.act("habit.end", { id: page.h.id }, qsTr("%1 stopped").arg(page.h.label), 1) } }
+    Item { width: 1; height: Ui.dp(14) }
+    Row2 { visible: page.h !== null && page.how !== "automatic"; text: qsTr("Past days"); value: ">"; onClicked: window.push("Past", { h: page.h }) }
 }

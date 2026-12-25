@@ -5,7 +5,7 @@ Page {
     id: page
     property var d: null
     title: qsTr("Devices")
-    function reload() { window.ask("sources", {}, function(x) { if (!page) return; d = x; bar.draft = null }) }
+    function reload() { window.ask("sources", {}, function(x) { if (!page) return; if (!d || JSON.stringify(d.rules) !== JSON.stringify(x.rules)) bar.draft = null; d = x }) }
     readonly property var rules: bar.draft || (d ? d.rules : null)
     readonly property var kinds: d && rules ? rules.order.filter(function(k) { return d.devices.some(function(v) { return v.kind === k }) }) : []
     function edit(f) { var r = JSON.parse(JSON.stringify(rules)); f(r); bar.draft = JSON.stringify(r) === JSON.stringify(d.rules) ? null : r }
@@ -31,7 +31,7 @@ Page {
     Repeater { model: page.d ? page.d.shared : []; Row2 { text: modelData.label; value: { var m = page.rules && page.rules.measures[modelData.key]; return m && (m.first.length || m.overlap !== "lead" || m.left_out.length) ? qsTr("Own rule") : "" } onClicked: window.push("Measure", { key: modelData.key }) } }
 
     Section { visible: page.d && page.d.files.length > 0; text: qsTr("Brought in") }
-    Repeater { model: page.d ? page.d.files : []; Row2 { text: Ui.source(modelData.src); value: Ui.count(modelData.n); onClicked: window.choose(Ui.source(modelData.src), [{ id: "remove", label: qsTr("Take out") }, { id: "", label: qsTr("Keep") }], function(id) { var src = modelData.src; if (id) window.change("remove", { src: src }, function() { window.say(qsTr("%1 taken out").arg(Ui.source(src)), qsTr("Undo"), function() { window.change("putback", { src: src }) }) }) }) } }
+    Repeater { model: page.d ? page.d.files : []; Row2 { text: Ui.source(modelData.src); value: Ui.count(modelData.n); onClicked: window.choose(Ui.source(modelData.src), [{ id: "remove", label: qsTr("Take out") }, { id: "", label: qsTr("Keep") }], function(id) { if (id) window.act("remove", { src: modelData.src }, qsTr("%1 taken out").arg(Ui.source(modelData.src))) }) } }
 
     Section { visible: page.d && page.d.out.length > 0; text: qsTr("Taken out"); about: qsTr("Not counted. Still on this phone, and in backups.") }
     Repeater { model: page.d ? page.d.out : []; Row2 { text: Ui.source(modelData.src); value: Ui.count(modelData.n); onClicked: window.choose(Ui.source(modelData.src), [{ id: "putback", label: qsTr("Put back") }, { id: "forget", label: qsTr("Delete for good") }], function(id) { window.change(id, { src: modelData.src }) }) } }

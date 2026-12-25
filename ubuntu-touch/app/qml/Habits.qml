@@ -7,7 +7,7 @@ Page {
     property var d: null
     title: qsTr("Habits")
     function reload() { window.ask("habits", {}, function(x) { if (!page) return; d = x }) }
-    function log(h, args) { args.key = h.key; window.change("log", args, function(r) { if (h.how !== "done" || args.day) window.say(args.day ? Qt.formatDate(new Date(args.day + "T12:00:00"), "ddd d MMM") : h.label, qsTr("Undo"), function() { window.change("unlog", { id: r.id }) }) }) }
+    function log(h, args) { args.key = h.key; if (h.how === "done") window.change("log", args); else window.act("log", args, h.label) }
     actions: [ Press { width: Ui.dp(44); name: qsTr("Add a habit"); onClicked: window.push("HabitEdit", {}); T { anchors.centerIn: parent; text: "+"; size: 28; color: Ui.accent } } ]
     T { visible: page.d && page.d.habits.length === 0; width: parent.width; topPadding: Ui.dp(40); size: 24; text: "–" }
     Word { visible: page.d && page.d.habits.length === 0; text: qsTr("Add a habit"); size: 20; onClicked: window.push("HabitEdit", {}) }
@@ -25,17 +25,16 @@ Page {
                 Row { id: control; anchors { right: parent.right; verticalCenter: parent.verticalCenter } spacing: Ui.dp(2)
                     T { visible: habit.h.how === "amount" || (habit.h.how === "scale" && habit.h.known && Ui.type < 1.5); anchors.verticalCenter: parent.verticalCenter; rightPadding: Ui.dp(8); text: habit.h.text; soft: true }
                     Press { visible: habit.h.how !== "scale" && habit.h.how !== "automatic"; width: Ui.dp(50); height: Ui.dp(50); checkable: habit.h.how === "done"; on: habit.h.value > 0; name: habit.h.how === "amount" ? qsTr("%1, add %2").arg(habit.h.label).arg(habit.h.stepText) : habit.h.label
-                        onClicked: habit.h.how === "done" && habit.h.last ? window.change("unlog", { id: habit.h.last }) : habit.h.key === "weight.kg" ? window.push("Amount", { h: habit.h }) : page.log(habit.h, { value: habit.h.step })
+                        onClicked: habit.h.how === "done" && habit.h.last ? window.change("clear", { key: habit.h.key }) : habit.h.key === "weight.kg" ? window.push("Amount", { h: habit.h }) : page.log(habit.h, { value: habit.h.step })
                         Fig { anchors.centerIn: parent; width: Ui.dp(42); height: width; kind: "cell"; extra: index; figure: habit.h.how === "done" ? (habit.h.value > 0 ? 1 : 0) : 0 }
                         T { visible: habit.h.how === "amount"; anchors.centerIn: parent; text: "+"; size: 20; color: Ui.accent; lineHeight: 1 } }
                     Repeater { model: habit.h.how === "scale" ? habit.h.scale : []; Press { width: Ui.dp(34); height: Ui.dp(50); readonly property int v: index + habit.h.lowest; checkable: true; on: habit.h.known && Math.round(habit.h.value) === v; name: habit.h.label + ", " + modelData; onClicked: page.log(habit.h, { value: v, instead: true })
                         Fig { anchors.centerIn: parent; width: Ui.dp(12 + index * 3.5); height: width; kind: "cell"; extra: index; figure: habit.h.known && parent.v <= Math.round(habit.h.value) ? 1 : 0 } } } }
             }
             Fig { id: figure; anchors.top: top.bottom; width: Math.min(parent.width, Ui.dp(420)); height: width / 12 * 7 * .62; kind: "grid"; figure: habit.h.grid; extra: habit.h.todayAt; Accessible.name: qsTr("12 weeks of %1").arg(habit.h.label)
-                MouseArea { anchors.fill: parent; enabled: habit.h.how !== "scale" && habit.h.how !== "automatic"
+                MouseArea { anchors.fill: parent; enabled: habit.h.how !== "automatic"
                     onClicked: { var i = Math.floor(mouse.x / (width / 12)) * 7 + Math.floor(mouse.y / (height / 7)); if (i >= habit.h.todayAt) return; var t = new Date(window.hello.today + "T12:00:00"); t.setDate(t.getDate() - (habit.h.todayAt - i))
-                        if (habit.h.how === "done" && habit.h.grid[i] > 0) return
-                        page.log(habit.h, { value: habit.h.step, day: Qt.formatDate(t, "yyyy-MM-dd") }) } } }
+                        window.past(habit.h, Qt.formatDate(t, "yyyy-MM-dd")) } } }
         }
     }
     Section { visible: page.d ? true : false; text: qsTr("Tests"); about: qsTr("One change, on days picked at random. The only way here to call something a likely cause.") }
@@ -45,5 +44,7 @@ Page {
     Repeater { model: page.d ? page.d.found.slice(0, 3) : []
         Column { width: parent.width
             Row2 { enabled: false; opacity: 1; text: modelData.label; under: modelData.days + ", " + qsTr("%1 of %2").arg(modelData.seen).arg(modelData.of) }
-            Row { spacing: Ui.dp(26); Word { text: qsTr("Keep"); onClicked: window.change("found", { id: modelData.id, keep: true }) } Word { quiet: true; text: qsTr("Not a habit"); onClicked: window.change("found", { id: modelData.id }) } } } }
+            Row { spacing: Ui.dp(26); Word { text: qsTr("Keep"); onClicked: window.change("found", { id: modelData.id, keep: true }) } Word { quiet: true; text: qsTr("Not a habit"); onClicked: window.act("found", { id: modelData.id }, qsTr("Not a habit")) } } } }
+    Section { visible: page.d && page.d.ended.length > 0; text: qsTr("Stopped") }
+    Repeater { model: page.d ? page.d.ended : []; Row2 { text: modelData.label; value: qsTr("Start again"); onClicked: window.act("habit.again", { id: modelData.id }, modelData.label) } }
 }

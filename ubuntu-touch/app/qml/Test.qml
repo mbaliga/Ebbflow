@@ -23,5 +23,5 @@ Page {
     Fig { visible: page.t && page.t.with !== undefined; width: parent.width; height: Ui.dp(210); kind: "columns"; extra: ({}); figure: page.t && page.t["with"] ? [{ label: qsTr("Without"), days: page.t.without.days, box: page.t.without.box }, { label: qsTr("With"), days: page.t["with"].days, box: page.t["with"].box }] : []; Accessible.name: qsTr("Days without and with the change") }
     T { width: parent.width; visible: text !== ""; size: 14; soft: true; topPadding: Ui.dp(8); text: page.t && page.t.kept ? page.t.kept : "" }
     Item { width: 1; height: Ui.dp(14) }
-    Word { quiet: true; text: page.going ? qsTr("Stop the test") : qsTr("Remove"); onClicked: page.going ? window.change("test.stop", { id: page.id }) : window.change("test.remove", { id: page.id }, window.pop) }
+    Word { quiet: true; text: page.going ? qsTr("Stop the test") : qsTr("Remove"); onClicked: page.going ? window.act("test.stop", { id: page.id }, qsTr("Stopped")) : window.act("test.remove", { id: page.id }, qsTr("Removed"), 1) }
 }

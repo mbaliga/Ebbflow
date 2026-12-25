@@ -5,11 +5,18 @@ import Lomiri.Content 1.3
 Item {
     id: send
     property string path: ""
-    signal done(string file)
+    property var transfer: null
+    signal done(string file)   // on its way, or nothing was picked
+    signal over(bool kept)     // the other app took it, or did not
     Component { id: item; ContentItem {} }
     ContentPeerPicker {
+        id: picker
         anchors.fill: parent; showTitle: true; contentType: ContentType.All; handler: ContentHandler.Destination
-        onPeerSelected: { var t = peer.request(); if (t) { t.items = [item.createObject(send, { url: "file://" + send.path })]; t.state = ContentTransfer.Charged } send.done(t ? send.path : "") }
+        onPeerSelected: { var t = peer.request(); if (!t) return send.done(""); send.transfer = t; t.items = [item.createObject(send, { url: "file://" + send.path })]; t.state = ContentTransfer.Charged; picker.visible = false; send.done(send.path) }
         onCancelPressed: send.done("")
+    }
+    Connections {
+        target: send.transfer
+        onStateChanged: { var s = send.transfer.state; if (s === ContentTransfer.Aborted) send.over(false); else if (s === ContentTransfer.Collected || s === ContentTransfer.Finalized) send.over(true) }
     }
 }

@@ -28,14 +28,28 @@ fun main(args: Array<String>) {
     System.setOut(System.err)
     val home = File(args.getOrElse(0) { "." }).apply { mkdirs() }
     val cache = File(args.getOrElse(1) { "$home/tmp" }).apply { mkdirs() }
-    Core(home, cache).use { core ->
+    // Opened at the first question, and tried again at the next when it could not be: a full phone can be emptied.
+    var core: Core? = null
+    try {
         val asked = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
         while (true) {
             val line = asked.readLine() ?: break
             if (line.isBlank()) continue
-            out.println(answer(core, line)); out.flush()
+            out.println(try { answer(core ?: Core(home, cache).also { core = it }, line) } catch (e: Exception) { closed(home, line, e) }); out.flush()
         }
+    } finally { core?.close() }
+}
+
+/** The answer while the record can't be opened: why, or where its file is, for a person who wants to save it. */
+internal fun closed(home: File, line: String, e: Exception): String {
+    val q = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull(); val file = File(home, "record.db")
+    // Asked for by the person, for a damaged record only: the next question finds a new one.
+    if (q?.get("op")?.jsonPrimitive?.contentOrNull == "afresh" && Core.codeOf(e) == "damaged") {
+        listOf("", "-wal", "-shm").forEach { File(home, "record.db$it").delete() }
+        return buildJsonObject { put("id", q["id"] ?: JsonPrimitive(0)); put("ok", JsonObject(emptyMap())) }.toString()
     }
+    if (Core.codeOf(e) == "broken") System.err.println("ebbflow: ${e.stackTraceToString().take(2000)}")
+    return buildJsonObject { put("id", q?.get("id") ?: JsonPrimitive(0)); if (q?.get("op")?.jsonPrimitive?.contentOrNull == "raw" && file.exists()) put("ok", buildJsonObject { put("file", file.path) }) else put("no", Core.codeOf(e)) }.toString()
 }
 
 internal fun answer(core: Core, line: String): String {

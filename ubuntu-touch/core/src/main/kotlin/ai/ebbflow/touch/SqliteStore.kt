@@ -25,8 +25,10 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     private val db: Connection = DriverManager.getConnection("jdbc:sqlite:$file")
     private var depth = 0
 
-    init {
-        run("PRAGMA journal_mode = WAL"); run("PRAGMA synchronous = NORMAL"); run("PRAGMA busy_timeout = 5000")
+    init { try { open() } catch (e: Throwable) { runCatching { db.close() }; throw e } }
+
+    private fun open() {
+        run("PRAGMA journal_mode = WAL"); run("PRAGMA synchronous = NORMAL"); run("PRAGMA busy_timeout = 5000"); run("PRAGMA secure_delete = ON")
         val version = one("PRAGMA user_version") { getInt(1) } ?: 0
         if (version > VERSION) { db.close(); throw NewerRecord() }
         together {
@@ -108,6 +110,9 @@ class SqliteStore(file: File) : RecordStore, AutoCloseable {
     /** The file is rewritten too, so nothing of the record is left in its free pages. */
     override fun clear() { together { TABLES.forEach { run("DELETE FROM $it") } }; run("VACUUM"); run("PRAGMA wal_checkpoint(TRUNCATE)") }
     override fun close() = db.close()
+
+    /** After something was deleted for good: nothing of it is left in the log beside the file. What is deleted is written over with zeros. */
+    fun scrub() = run("PRAGMA wal_checkpoint(TRUNCATE)")
 
     /** Every device that recorded something, as its own name has it. */
     fun devices(): List<SourceRef> = all("SELECT DISTINCT src, app, device, kind FROM obs WHERE body = 1 AND $LIVE") {
