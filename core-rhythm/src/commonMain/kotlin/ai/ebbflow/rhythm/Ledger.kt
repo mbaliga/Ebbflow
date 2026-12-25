@@ -231,17 +231,20 @@ class Ledger(
             val before = was.habits.firstOrNull { it.id == h.id }
             when {
                 !h.active || h.key !in Signals.SENSITIVE || was.off(h.key) == now.off(h.key) -> h
-                now.off(h.key) -> if (h.rested != null) h else h.copy(earlier = h.stretches(t))
+                now.off(h.key) -> if (h.rested != null) h else h.closed(t)
                 before == null || !before.active || before.since != h.since || h.since >= t -> h
                 else -> {
-                    // Switched off by an earlier build, which did not write down when: known up to the last thing that was written, or worked out.
-                    val until = before.rested ?: (store.plainDays().filter { it.key == h.key }.map { dayOf(it.day).toString() } + store.baselines().filter { it.signal(h.key) != null }.map { it.window.until }).maxOrNull() ?: h.since
+                    val until = before.rested ?: lastKnown(h.key) ?: h.since
                     val all = Habit.tidy(before.earlier + h.earlier + "${h.since}/$until")
-                    if (until == t) h.copy(earlier = all - "${h.since}/$t") else h.copy(since = t, earlier = all)
+                    val cut = before.cut + h.cut + if (before.rested == null) setOf(until) else emptySet()
+                    if (until == t) h.copy(earlier = all - "${h.since}/$t", cut = cut) else h.copy(since = t, earlier = all, cut = cut)
                 }
             }
         })
     }
+
+    /** The last day anything of [key] was written down, or worked out. */
+    private fun lastKnown(key: String): String? = (store.plainDays().filter { it.key == key }.map { dayOf(it.day).toString() } + store.baselines().filter { it.signal(key) != null }.map { it.window.until }).maxOrNull()
 
     /** Once: builds before this one kept normals of a sensitive signal and another together, under the other's name. */
     private fun apart() {
@@ -249,6 +252,9 @@ class Ledger(
         val files = store.baselines(); val held = mine.into(Signals.SENSITIVE)
         // When something was hidden was not written down either: now, then. What was deleted has left a normal with an id of more than it holds.
         if (files.isNotEmpty()) hid += (store.daysOf(Signals.SENSITIVE.filter(mine::off)).keys + store.withdrawnSources().filter { it != Mine.ME } + if (files.any { !it.whole }) listOf(EVER) else emptyList()).associateWith { hidNow() }
+        // Nor when a signal went off: its habits were kept up to the last thing that is known.
+        val m = mine; fun open(h: Habit) = h.active && m.off(h.key) && h.how != HabitHow.AUTOMATIC && h.rested == null
+        if (m.habits.any(::open)) mine = m.copy(habits = m.habits.map { h -> if (open(h)) h.closed(lastKnown(h.key) ?: h.since, cut = true) else h })
         if (held.isNotEmpty()) store.thinBaselines(held)
         store.putText(APART, "1")
     }
@@ -295,7 +301,7 @@ class Ledger(
         val srcs = sources.groupBy({ it.key }, { it.src })
         // The person was there to write a habit down on the days between two they wrote anything at all, or changed a habit. Much longer
         // without a word than is usual for them, and nobody was there: someone who stops writing has not stopped drinking.
-        val there = (totals.filter { !m.off(it.key) && srcs[it.key]?.all { s -> s == Mine.ME } == true }.map { it.day } + m.habits.filterNot { m.off(it.key) }.flatMap { listOfNotNull(it.since, it.ended) + it.earlier.flatMap { e -> e.split('/') } }.map { LocalDate.parse(it).toEpochDay() }).distinct().sorted()
+        val there = (totals.filter { !m.off(it.key) && srcs[it.key]?.all { s -> s == Mine.ME } == true }.map { it.day } + m.habits.filterNot { m.off(it.key) }.flatMap { h -> (listOfNotNull(h.since, h.ended) + h.earlier.flatMap { e -> e.split('/') }).filter { it !in h.cut } }.map { LocalDate.parse(it).toEpochDay() }).distinct().sorted()
         // For someone who writes on most days, a day without a word is a day they forgot. Someone who writes on Sundays was there all week.
         val silence = there.zipWithNext { a, b -> (b - a).toDouble() }.takeLast(60).let { g -> if (g.isEmpty()) MIN_SILENCE else if (Stats.median(g) <= 1) 1L else (Stats.quantile(g, 0.9) + 1).toLong().coerceIn(MIN_SILENCE, MAX_SILENCE) }
         fun was(day: LocalDate): Boolean { val d = day.toEpochDay(); val at = there.binarySearch(d); if (at >= 0) return true; val next = -at - 1; return next in 1 until there.size && there[next] - there[next - 1] <= silence }
@@ -470,6 +476,8 @@ class Ledger(
         var state: EbbflowState? = null; val own = store.text(MINE) != null
         val had = keys().toHashSet(); val yes = chosen; val no = unchosen ?: yes?.let { y -> had.filterTo(HashSet()) { byItself(it) && it !in y } }
         val here = store.counts().keys; val halted = HashSet<String>(); val out = HashMap<String, Int>(); val wait = ArrayList<Observation>(); val normals = ArrayList<BaselineFile>(); val shy = HashSet<String>(); val last = HashMap<String, LocalDate>(); apart()
+        // The days the person wrote something here, and there.
+        val ownDays = store.ofSource(Mine.ME, Long.MIN_VALUE, Long.MAX_VALUE).mapTo(HashSet()) { Series.localDate(it) }; val theirs = HashSet<LocalDate>(); val here0 = if (own) mine else null
         val summary = store.together {
             owed()
             val latest = HashMap<String, Long>()
@@ -491,7 +499,7 @@ class Ledger(
             }
             val s = RepoImport().read(file, object : RepoImport.Keeper {
                 override fun readings(rows: List<Observation>) {
-                    rows.forEach { if (it.key in Signals.SENSITIVE) { shy += it.key; val d = Series.localDate(it); if (last[it.key].let { l -> l == null || l < d }) last[it.key] = d }; if (it.retractedBy == Reconcile.BY_PERSON && it.src != Mine.ME) shy += it.src }
+                    rows.forEach { if (it.src == Mine.ME && here0?.off(it.key) != true) theirs += Series.localDate(it); if (it.key in Signals.SENSITIVE) { shy += it.key; val d = Series.localDate(it); if (last[it.key].let { l -> l == null || l < d }) last[it.key] = d }; if (it.retractedBy == Reconcile.BY_PERSON && it.src != Mine.ME) shy += it.src }
                     val m = if (own) mine else state?.mine
                     // Whether a sensitive signal is on may only be told later in the file.
                     if (m != null) keep(rows, m) else { val (later, now) = rows.partition { it.key in Signals.SENSITIVE }; wait += later; keep(now, Mine()) }
@@ -519,9 +527,12 @@ class Ledger(
                 took.rules?.let { r -> write(RULES, SourceRules.serializer(), if (store.text(RULES) == null) r else rules.with(r)) }
                 // Which apps may read is asked on every phone anew.
                 took.mine?.let { 
-                    val today = today(); val made = (s.madeMs ?: s.lastMs)?.let { ms -> minOf(localDay(ms, zone()), today) } ?: today
+                    val today = today(); val made = (s.made?.let(LocalDate::parse) ?: s.lastMs?.let { ms -> localDay(ms, zone()) } ?: today).let { d -> minOf(maxOf(d, theirs.maxOrNull() ?: d), today) }
                     val known = { key: String -> listOfNotNull(last[key], normals.filter { f -> f.signal(key) != null }.maxOfOrNull { f -> f.window.until }?.let(LocalDate::parse)).maxOrNull()?.let { d -> minOf(d, today) } }
-                    mine = if (own) mine.with(it, today, made, known) else it.moved(today, made, known) }
+                    // Two phones side by side: the days only one was used, the other asked nothing.
+                    val theirDays = theirs + it.asked(); val hereDays = ownDays + here0?.asked().orEmpty()
+                    val then = it.unasked(theirDays, hereDays, made); if (own) mine = mine.unasked(hereDays, theirDays, today)
+                    mine = if (own) mine.with(then, today, made, known) else then.moved(today, made, known) }
             }
             // What is read here, or on here, hides nothing.
             val still = store.withdrawnSources().toHashSet() + Signals.SENSITIVE.filter(mine::off) + EVER; if (hid.keys.any { it !in still }) hid = hid.filterKeys { it in still }

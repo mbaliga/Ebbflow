@@ -99,6 +99,36 @@ class HiddenTest {
         e.l.change { it.copy(open = emptySet()) }; e.l.change { it.copy(open = on) }; e.live(0, ::water); assertEquals(all, zeros(e))
     }
 
+    @Test fun aPhoneThatLayIdleWasNotAsked() {
+        val key = "caffeine.mg"; fun water(d: Int) = listOf(of("water.ml", d, 8, 250.0))
+        fun zeros(p: Phone) = p.l.analyse().days.days(key).filterValues { it == 0.0 }.keys.map { (today.toEpochDay() - it.toEpochDay()).toInt() }
+        fun coffee(from: Int) = Habit("c", key, "Coffee", HabitHow.AMOUNT, since = "${today.minusDays(from)}")
+        // Its nightly backup went on while another phone was used.
+        val old = Phone(40); old.l.change { it.adding(coffee(40)) }; old.live(10) { d -> water(d) + if (d % 3 == 0) listOf(of(key, d, 9, 80.0)) else emptyList() }; val told = zeros(old); assertTrue(told.size > 15); old.day = 0
+        val new = Phone(10); new.l.change { it.adding(Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "${today.minusDays(10)}")) }; new.live(0, ::water); new.l.restore(BytesIn(zip(old.l, true)))
+        assertEquals(told.filter { it > 10 }.toSet(), zeros(new).filter { it != 10 }.toSet())
+        // And the old one in use again.
+        old.l.restore(BytesIn(zip(new.l, true))); assertEquals(told.filter { it > 10 }.toSet(), zeros(old).filter { it != 10 }.toSet())
+    }
+
+    @Test fun oneTapOnAnIdlePhoneSaysNothingOfTheDaysBefore() {
+        val key = "caffeine.mg"; fun water(d: Int) = listOf(of("water.ml", d, 8, 250.0))
+        fun zeros(p: Phone) = p.l.analyse().days.days(key).filterValues { it == 0.0 }.keys.map { (today.toEpochDay() - it.toEpochDay()).toInt() }.toSet()
+        for (ended in listOf(false, true)) for (back in listOf(false, true)) {
+            val old = Phone(40); old.l.change { it.adding(Habit("c", key, "Coffee", HabitHow.AMOUNT, since = "${today.minusDays(40)}")) }; old.live(30) { d -> water(d) + if (d % 3 == 0) listOf(of(key, d, 9, 80.0)) else emptyList() }; val told = zeros(old) - 30
+            val new = Phone(30); new.l.change { it.adding(Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "${today.minusDays(30)}")) }; new.live(0, ::water)
+            old.day = 0; old.l.add(water(0)); if (ended) old.l.change { m -> m.copy(habits = m.habits.map { it.copy(ended = "$today") }) }
+            val at = if (back) old.apply { l.restore(BytesIn(zip(new.l, true))) } else new.apply { l.restore(BytesIn(zip(old.l, true))) }
+            assertEquals(told, zeros(at) - 30, "$ended $back")
+        }
+    }
+
+    @Test fun aPhonesOwnBackupChangesNothing() {
+        val p = Phone(40); p.l.change { it.adding(Habit("c", "caffeine.mg", "Coffee", HabitHow.AMOUNT, since = "${today.minusDays(40)}")).adding(Habit("w", "water.ml", "Water", HabitHow.AMOUNT, since = "${today.minusDays(40)}")) }
+        val first = zip(p.l, true); p.live(10) { d -> if (d % 4 == 0) listOf(of("water.ml", d, 8, 250.0), of("caffeine.mg", d, 9, 80.0)) else emptyList() }; val mid = zip(p.l, true); p.live(0) { d -> if (d % 5 == 0) listOf(of("water.ml", d, 8, 250.0)) else emptyList() }
+        val was = p.l.mine; val days = p.l.analyse().days.days("caffeine.mg"); for (f in listOf(first, mid, zip(p.l, true), zip(p.l, false))) { p.l.restore(BytesIn(f)); assertEquals(was, p.l.mine); assertEquals(days, p.l.analyse().days.days("caffeine.mg")) }
+    }
+
     @Test fun aFullPhoneStillOpens() {
         val p = Phone(40).live(0, ::plain); p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null); val steps = p.l.analyse().days.days("steps")
         p.l.store.putText("settled.algo", null); p.l.store.putText("normals.apart", null)
