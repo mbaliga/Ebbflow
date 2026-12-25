@@ -111,7 +111,7 @@ actor Engine {
         if let text = record.note(name: name), let mark = Data(base64Encoded: text) {
             let s = try await reader.since(t, mark)
             let changed = min(s.from ?? Date.now, s.all ? Date.now.addingTimeInterval(-30 * Self.day) : Date.now)
-            try await read(t, from: max(near, min(changed, Date.now.addingTimeInterval(-2 * Self.day))), until: .now, record)
+            try await read(t, from: max(near, min(changed, Date.now.addingTimeInterval(-2 * Self.day))), until: .now, record, gone: s.all)
             if changed < near { try keep(record, "hk.back.\(t.id)", String(start(near, t).ms)) }
             try keep(record, name, s.mark.base64EncodedString())
         } else {
@@ -152,7 +152,9 @@ actor Engine {
         return t.shape == .sleep ? Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: midnight.addingTimeInterval(-Self.day / 2)) ?? midnight : midnight
     }
 
-    @discardableResult private func read(_ t: HealthTypes, from: Date, until: Date, _ record: Desk) async throws -> Int {
+    /// Health answers with nothing both when there is nothing and when it may not say. So nothing takes readings away only when Health says that some are [gone];
+    /// otherwise a restored backup would lose what this iPhone's Health does not have.
+    @discardableResult private func read(_ t: HealthTypes, from: Date, until: Date, _ record: Desk, gone: Bool = false) async throws -> Int {
         // A watch writes heart rate every few seconds in a workout, so those come ten days at a time.
         let step = t.shape == .heart || t.shape == .amount ? 10.0 : 61.0, old = Date.now.addingTimeInterval(-100 * Self.day)
         var a = start(from, t), n = 0
@@ -167,7 +169,7 @@ actor Engine {
             }
             // Stopped, or switched off, while Health was answering.
             guard reading == turn else { throw CancellationError() }
-            record.follow(batch: batch, from: a.ms, until: b.ms, owns: t.key)
+            if batch.size > 0 || gone { record.follow(batch: batch, from: a.ms, until: b.ms, owns: t.key) }
             n += Int(batch.size); a = b
         }
         return n
@@ -209,7 +211,7 @@ actor Engine {
         })
     }
 
-    func deleteEverything() { made = nil; record?.deleteEverything() }
+    func deleteEverything() { turn += 1; made = nil; record?.deleteEverything() }
 }
 
 extension Date {

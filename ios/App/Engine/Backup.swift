@@ -42,7 +42,7 @@ enum Backup {
             let made = FileManager.default.temporaryDirectory.appendingPathComponent("backup.age")
             defer { try? FileManager.default.removeItem(at: made) }
             try write(made, pass)
-            let stamp = Date.now.formatted(.iso8601.year().month().day()) + "-\(Int(Date.now.timeIntervalSince1970) % 100_000)"
+            let stamp = Date.now.formatted(.iso8601.year().month().day()) + "-\(Int(Date.now.timeIntervalSince1970))"
             let there = folder.appendingPathComponent("ebbflow-\(stamp).zip.age")
             try FileManager.default.copyItem(at: made, to: there)
             do { try check(there, pass) } catch { try? FileManager.default.removeItem(at: there); throw error }

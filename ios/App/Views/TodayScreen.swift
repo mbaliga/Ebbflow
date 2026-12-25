@@ -10,7 +10,7 @@ struct TodayScreen: View {
         let like = self.like
         ScrollView {
             if model.ready && model.empty && !model.sample && !model.syncing {
-                Empty(symbol: "circle.dotted.circle", button: model.healthAsked ? "Open Health" : "Connect Health", note: model.healthAsked ? "Nothing yet. Let your watch app write to Health." : nil) { Task { if model.healthAsked { await UIApplication.shared.open(URL(string: "x-apple-health://")!) } else { await model.connectHealth() } } }
+                Empty(symbol: "circle.dotted.circle", button: model.healthAsked ? "Open Health" : "Connect Health", note: model.healthAsked ? "Nothing yet. In Health: Profile, Apps, Ebbflow." : nil) { Task { if model.healthAsked { await UIApplication.shared.open(URL(string: "x-apple-health://")!) } else { await model.connectHealth() } } }
             } else {
                 Asking(like, { $0.today(day: 0, like: Int32(like)) }) { (t: TodayView) in
                     VStack(alignment: .leading, spacing: 30) {
@@ -75,7 +75,7 @@ struct MeasureLine: View {
 struct KindMenu: View {
     @Environment(AppModel.self) private var model
     let day: Int64, on: [KindOfDay]
-    static let all: [(id: String, name: String, symbol: String)] = [("training", "Training", "figure.run"), ("travel", "Travel", "airplane"), ("ill", "Ill", "bandage"), ("off", "Day off", "leaf"), ("exam", "Exam", "pencil"), ("job", "New job", "briefcase"), ("other", "Other", "ellipsis")]
+    static let all: [(id: String, name: String, symbol: String)] = [("training", "Training", "figure.run"), ("travel", "Travel", "airplane"), ("ill", "Illness", "bandage"), ("off", "Day off", "leaf"), ("exam", "Exam", "pencil"), ("job", "New job", "briefcase"), ("other", "Other", "ellipsis")]
 
     var body: some View {
         let first = Self.all.first { k in on.contains { $0.id == k.id } }

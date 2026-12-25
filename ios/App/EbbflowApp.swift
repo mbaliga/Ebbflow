@@ -15,6 +15,7 @@ struct EbbflowApp: App {
                 #endif
                 .task { await model.open() }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in Task { await model.comeBack() } }
+                .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in Task { await model.comeBack() } }
         }
         .onChange(of: phase) { _, p in
             if p == .active { Task { await model.comeBack() } }

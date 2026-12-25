@@ -51,7 +51,7 @@ final class AppModel {
 
     func listen() { if healthAsked { Task { await engine.listen { await AppModel.shared.sync() } } } }
 
-    /// One sync at a time; asking while one runs waits for that one. [again] looks once more after it, for a kind it did not know of.
+    /// One sync at a time; asking while one runs waits for that one. [again] looks once more after it, for what it was too early to see.
     func sync(again: Bool = false) async {
         guard started else { return }
         if !ready { ready = await engine.open() }
@@ -62,17 +62,18 @@ final class AppModel {
         let job = Task {
             await engine.sync(health: health) { await AppModel.shared.show() }
             await engine.backUp(always: false)
+            // Before anyone who waited goes on, so the next look can start.
+            running = nil; syncing = false
         }
         running = job; syncing = true
         await job.value
-        running = nil; syncing = false
         lastSync = .now; UserDefaults.standard.set(lastSync, forKey: "synced")
         if healthAsked { healthSince = await engine.firstAllowed() }
         await show()
     }
 
     /// Back in the app, or a new day: today is today at once, then what is new comes in.
-    func comeBack() async { if ready { await show() }; await sync() }
+    func comeBack() async { if ready { await show() }; await sync(again: true) }
 
     private func show() async {
         sample = await engine.sample; empty = await engine.empty; backup = Backup.state
@@ -92,7 +93,7 @@ final class AppModel {
         healthAsked = true; UserDefaults.standard.set(true, forKey: "health")
         begin(); listen()
         await engine.leaveSample()
-        await sync()
+        await sync(again: true)
     }
 
     func enterSample() async { making = true; await engine.enterSample(); making = false; begin(); await show() }
@@ -127,7 +128,7 @@ final class AppModel {
     }
 
     func withdrawHealth() async { healthAsked = false; UserDefaults.standard.set(false, forKey: "health"); await engine.forgetHealth(); await show() }
-    func readAgain() async { await engine.readAgain(); await sync() }
+    func readAgain() async { await engine.readAgain(); await sync(again: true) }
 
     // MARK: Export, restore, backup, delete
 

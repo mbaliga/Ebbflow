@@ -15,7 +15,8 @@ class Batch {
     internal val names = HashMap<String, String>()
     internal val spans = ArrayList<Span>()
     private var night: SleepSession? = null
-    val size: Int get() = rows.size
+    /** Also closes the night that is still being filled. */
+    val size: Int get() { end(); return rows.size }
 
     /** [until] is 0 for a moment. [device] is empty when Health does not say. [span]: `sample`, `session` or `day`. */
     fun reading(key: String, at: Long, until: Long, value: Double, unit: String, span: String, app: String, appName: String, device: String, kind: String, zone: String, algo: String) {
