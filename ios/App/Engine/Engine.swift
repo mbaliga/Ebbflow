@@ -240,7 +240,8 @@ actor Engine {
     func drop(_ key: String) -> Bool { let kept = tell { $0.dropKept(key: key) }; if made == nil { HealthTypes.all.filter { $0.key == key }.forEach(unmark) }; return kept }
     /// What is read from Health, in words.
     var reads: [String] { allowed.map(\.name) }
-    static var sensitive: Set<String> { Set(Desk.companion.sensitive) }
+    /// What stays out of sight outside the app.
+    var inside: Set<String> { Set(desk?.inside ?? []) }
 
     // MARK: Taking it along, and taking it away
 

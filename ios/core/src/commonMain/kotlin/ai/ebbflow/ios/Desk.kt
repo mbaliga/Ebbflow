@@ -152,6 +152,8 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
     /** Links the person put away, or gave a reason for: each can come back. */
     fun aside(): String = json(kotlinx.serialization.builtins.ListSerializer(LinkView.serializer()), a().linkViews.filter { it.aside || it.reason != null })
     fun mainKeys(): String = json(kotlinx.serialization.builtins.ListSerializer(Name.serializer()), a().views.main().map { Name(it, a().labelOf(it)) })
+    /** Signals that stay out of sight outside the app: the sensitive ones, and what they were joined into. */
+    val inside: List<String> get() = (Signals.SENSITIVE + ledger.mine.mixed).toList()
     /** The sensitive signals the person turned on. */
     fun opened(): List<String> = ledger.mine.open.toList()
     val empty: Boolean get() = store.span() == null
@@ -370,7 +372,8 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
 
     /** All of it, or nothing. */
     fun restore(path: String, pass: String?): String = json(Restored.serializer(), try {
-        val s = whole { open(path, pass) { ledger.restore(it, stopped) }.also { stopped(stopped + it.stopped) } }; back = null; touched()
+        // A source that was stopped where the file was made stays so, unless it is being read here.
+        val s = whole { val read = store.counts().keys; open(path, pass) { ledger.restore(it, stopped) }.also { r -> stopped(stopped + r.stopped + r.off.filter { (it.startsWith("import:") || it.startsWith("app:")) && it !in read }) } }; back = null; touched()
         Restored(true, s.leftOut.keys.map { a().labelOf(it) }.sorted(), s.stopped.map(::sourceName).sorted())
     } catch (e: Exception) { Restored(false) })
 
@@ -411,9 +414,6 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
 
         /** Made-up days to look around in. Kept in memory only. */
         fun sample(): Desk = of(SqlStore(sqlAt(":memory:")), true).also { it.fill() }
-
-        /** Signals that stay out of sight outside the app. */
-        val sensitive: List<String> get() = Signals.SENSITIVE.toList()
 
         /** The clock's style, once at the start. */
         fun clock24(on: Boolean) { Say.h24 = on }

@@ -87,12 +87,9 @@ class SqlStore(private val db: Sql) : RecordStore {
     override fun daysOf(keys: Collection<String>) = keys.distinct().chunked(500).flatMap { some ->
         db.all("SELECT key, COUNT(DISTINCT day) FROM observations WHERE key IN (${marks(some.size)}) GROUP BY key", some) { it.text(0)!! to it.long(1)!!.toInt() }
     }.toMap()
-    override fun thinBaselines(keys: Collection<String>) = together {
-        db.all("SELECT id, json FROM baselines") { it.text(0)!! to it.text(1)!! }.forEach { (id, json) ->
-            val was = runCatching { BaselineFile.parse(json) }.getOrNull() ?: return@forEach; val less = was.without(keys)
-            if (less !== was) db.run("UPDATE baselines SET json = ? WHERE id = ?", listOf(listOf(less.toJson(), id)))
-        }
-    }
+    override fun thinBaselines(keys: Collection<String>) = together { super.thinBaselines(keys) }
+    override fun dropBaselines(ids: Collection<String>) = db.run("DELETE FROM baselines WHERE id = ?", ids.map { listOf(it) })
+    override fun withdrawnSources() = db.all("SELECT DISTINCT src FROM observations WHERE retracted_by = ?", listOf(Reconcile.BY_PERSON)) { it.text(0)!! }
     private fun nodes(where: String, args: List<Any?>) = db.all("SELECT DISTINCT app, device, kind FROM observations$where", args) { r ->
         r.text(0)?.let { app -> listOf(SourceGraph.appNode(app), SourceRef(app, r.text(1), r.text(2)?.let { k -> DeviceKind.entries.firstOrNull { it.name == k } } ?: DeviceKind.UNKNOWN).deviceId) }.orEmpty()
     }.flatten()

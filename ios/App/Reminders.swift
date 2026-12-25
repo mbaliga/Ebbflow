@@ -12,6 +12,10 @@ enum Reminders {
     static func plan(_ list: [Reminder]) async -> Bool {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
+        // One that is showing goes with its habit or test: switched off, ended or gone.
+        func whose(_ id: String) -> String { id.split(separator: ":", omittingEmptySubsequences: false).dropLast().joined(separator: ":") }
+        let here = Set(list.map { whose($0.id) }), gone = await center.deliveredNotifications().map(\.request.identifier).filter { !here.contains(whose($0)) }
+        if !gone.isEmpty { center.removeDeliveredNotifications(withIdentifiers: gone) }
         guard await center.notificationSettings().authorizationStatus == .authorized else { return list.isEmpty }
         for r in list.prefix(60) {
             let c = UNMutableNotificationContent(); c.title = r.text; c.sound = .default

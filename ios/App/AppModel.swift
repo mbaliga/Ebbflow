@@ -227,12 +227,12 @@ extension Glance {
     static func make(_ engine: Engine) async -> Glance? {
         guard let t: TodayView = await engine.ask({ $0.today(day: 0, like: -1) }), let h: HabitsView = await engine.ask({ $0.habits(back: 0) }) else { return nil }
         // Others can read along on a home screen.
-        let sensitive = Engine.sensitive
-        let rows = t.rows.filter { $0.value != nil && !sensitive.contains($0.key) }.prefix(6).map { r in
+        let inside = await engine.inside
+        let rows = t.rows.filter { $0.value != nil && !inside.contains($0.key) }.prefix(6).map { r in
             Row(key: r.key, label: r.label, value: r.text, reading: r.tag ?? "", days: r.strip.dots.map { Double(r.strip.x($0.v)) }, today: r.strip.at.map { Double(r.strip.x($0)) },
                 box: r.strip.box.map { b in [b.low, b.q1, b.mid, b.q3, b.high].map { Double(r.strip.x($0)) } })
         }
-        let quick = h.rows.filter { ($0.how == .amount || $0.how == .done) && !$0.typed && !sensitive.contains($0.key) }.map { Quick(key: $0.key, label: $0.label, symbol: symbol($0.key), step: $0.how == .amount ? $0.step : 1, text: $0.today == nil ? "" : $0.how == .done ? "Done" : $0.text, done: ($0.today ?? 0) > 0) }
+        let quick = h.rows.filter { ($0.how == .amount || $0.how == .done) && !$0.typed && !inside.contains($0.key) }.map { Quick(key: $0.key, label: $0.label, symbol: symbol($0.key), step: $0.how == .amount ? $0.step : 1, text: $0.today == nil ? "" : $0.how == .done ? "Done" : $0.text, done: ($0.today ?? 0) > 0) }
         return Glance(day: t.day.date, headline: t.outside, rows: Array(rows), quick: quick)
     }
 
