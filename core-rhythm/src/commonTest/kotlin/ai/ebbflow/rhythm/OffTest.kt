@@ -132,6 +132,23 @@ class OffTest {
         l.resume(listOf(hc)); assertEquals(8027.0, l.store.baselines().last().signal("water.ml")!!.center, "hidden, not lost")
     }
 
+    @Test fun aNormalFromBeforeSomethingWasHiddenStaysHere() {
+        // Two months of normals, one a week or so, each made on its day.
+        var day = 60; val clock = { Instant.fromEpochMilliseconds(today.minusDays(day).atMs(19, 0, zone)) }; val l = Ledger(MemoryStore(), "t", { zone }, clock)
+        l.change { it.copy(open = setOf("mood")) }
+        fun live(until: Int) { while (day > until) { day--; l.add(listOfNotNull(steps(day), felt("mood", day, 15, 1.0 + day % 3), felt("mindful.minutes", day, 7, 10.0).takeIf { day !in 22..39 }, Observation.of("practice.minutes", today.minusDays(day).atMs(8, 0, zone), 777.0, "min", Resolution.SESSION, "app:b", zone.id).takeIf { day >= 16 })); l.settleChanged(); l.analyse() } }
+        fun out(): List<BaselineFile> { val f = Files(); l.export(f); return f.normals() }
+        live(40); val before = out(); assertTrue(before.size >= 3 && before.any { it.signal("mood") != null })
+        // Joined for a while and split again, then the other's source is stopped: nothing of it is left under this one's name.
+        l.change { it.copy(merged = mapOf("practice.minutes" to "mindful.minutes")) }; live(22); l.change { it.copy(merged = emptyMap()) }; live(16); assertTrue(out().any { it.signal("mindful.minutes")!!.center > 100 })
+        l.withdraw(listOf("app:b")); assertEquals(1, out().size); live(5); assertTrue(out().size >= 2 && out().all { it.signal("mindful.minutes")!!.center == 10.0 && it.signal("practice.minutes") == null })
+        l.resume(listOf("app:b")); assertTrue(out().size > 6, "read again: they are all back")
+        // Off: no id is left that was made with it, and none that names one.
+        val ids = l.store.baselines().filter { it.signal("mood") != null }.map { it.id }; l.change { it.copy(open = emptySet()) }; val f = Files(); l.export(f); assertTrue(ids.none { it in f.text() }); assertEquals(1, f.normals().size)
+        val back = ledger(); back.restore(BytesIn(zip(l, locked = true))); val g = Files(); back.export(g); assertTrue(g.normals().size <= 1); assertTrue(back.store.baselines().size > 6)
+        l.dropKept("mood"); assertTrue(l.store.baselines().none { n -> n.id in ids || n.supersedes in ids || n.signal("mood") != null }); assertTrue(l.store.baselines().size > 6); assertEquals(1, out().size)
+    }
+
     @Test fun whatIsOffSaysNothingAboutOtherDays() {
         val rare = Habit("r", "habit.r", "Reading", HabitHow.DONE, since = "2026-09-20")
         fun days(withMood: Boolean): Set<LocalDate> { val l = ledger(); l.change { it.copy(open = setOf("mood"), habits = listOf(rare, mood.copy(since = "2026-09-20")), latitude = 17) }
