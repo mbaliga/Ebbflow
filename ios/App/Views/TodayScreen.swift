@@ -100,7 +100,7 @@ struct MeasureScreen: View {
     @State private var links: [LinkView] = []
 
     var body: some View {
-        let key = self.key, day = self.day
+        let key = self.key, day = self.day; let _ = links
         ScrollView {
             Asking(key, { $0.measure(key: key, day: day, like: -1) }) { (m: MeasureView) in
                 VStack(alignment: .leading, spacing: 34) {

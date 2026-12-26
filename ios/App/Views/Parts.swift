@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// Asks the engine for a picture, keeps the last one while a new one is made, and asks again whenever the record changed.
+/// What a screen asks for beside it has to be read in the screen's own body too: read only in here, SwiftUI doesn't notice when it arrives first.
 struct Asking<T: Decodable & Sendable, Key: Hashable, Content: View>: View {
     @Environment(AppModel.self) private var model
     let key: Key

@@ -15,7 +15,7 @@ struct GraphScreen: View {
     @State private var name = ""
 
     var body: some View {
-        let sources = self.sources
+        let sources = self.sources; let _ = (links, aside, joins)
         ScrollView {
             Asking(sources, { sources ? $0.sourceGraph() : $0.graph() }) { (g: LifeGraph) in
                 if g.nodes.count < 2 { Empty(symbol: "circle.hexagongrid", button: "See a sample") { Task { await model.enterSample() } } } else { graph(g) }
@@ -39,7 +39,8 @@ struct GraphScreen: View {
         let at = month < 0 ? g.frames.count - 1 : min(Int(month.rounded()), g.frames.count - 1), frame = g.frames[at]
         let hits = search.isEmpty ? nil : Set(g.nodes.filter { $0.label.localizedCaseInsensitiveContains(search) }.map(\.id))
         return VStack(alignment: .leading, spacing: 16) {
-            TissueView(graph: g, frame: frame, focus: $focus, hits: hits)
+            // On an iPad it leaves room for what is under it.
+            TissueView(graph: g, frame: frame, focus: $focus, hits: hits).frame(maxWidth: 680).frame(maxWidth: .infinity)
             if g.frames.count > 1 {
                 VStack(spacing: 0) {
                     Slider(value: Binding(get: { Double(at) }, set: { month = $0 }), in: 0...Double(g.frames.count - 1), step: 1) { Text("Month") }.tint(Look.violet).accessibilityValue(frame.label)

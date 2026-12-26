@@ -10,7 +10,7 @@ struct HabitsScreen: View {
     @State private var back = 0
 
     var body: some View {
-        let back = self.back
+        let back = self.back; let _ = (adding, editing)
         ScrollView {
             Asking(back, { $0.habits(back: Int32(back)) }) { (h: HabitsView) in
                 VStack(alignment: .leading, spacing: 34) {
