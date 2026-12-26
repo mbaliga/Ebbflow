@@ -16,7 +16,12 @@ final class JourneyTests: XCTestCase {
     }
     private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
     /// An iPad has the rooms at the top, and not in a tab bar.
-    private func room(_ t: String) { let bar = app.tabBars.buttons[t]; (bar.exists ? bar : app.buttons.matching(NSPredicate(format: "label == %@", t)).firstMatch).tap() }
+    private func room(_ t: String) {
+        let bar = app.tabBars.buttons[t], top = app.buttons.matching(NSPredicate(format: "label == %@", t)).firstMatch
+        // The rooms come once the record is open, and a slow simulator takes its time for that.
+        for _ in 0..<180 where !bar.exists && !top.exists { Thread.sleep(forTimeInterval: 0.5) }
+        (bar.exists ? bar : top).tap()
+    }
     /// Presses something, scrolling down to it when it is further on.
     private func tap(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         _ = e.waitForExistence(timeout: 20)
