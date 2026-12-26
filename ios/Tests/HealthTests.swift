@@ -63,7 +63,8 @@ final class HealthTests: XCTestCase {
         let s: LifeGraph? = await e.ask { $0.sourceGraph() }; XCTAssertNotNil(s)
         let l: [LinkView]? = await e.ask { $0.links() }; let first = try XCTUnwrap(l?.first)
         let p: LinkPicture? = await e.ask { $0.link(x: first.a, y: first.b, lag: Int32(first.lag)) }; XCTAssertGreaterThan(p?.dots.count ?? 0, 27)
-        let d: DayPicture? = await e.ask { $0.day(day: 0, key: "steps") }; XCTAssertEqual(d?.devices.count, 2)
+        // Yesterday, because soon after midnight today has no steps yet.
+        let day = Date.now.epochDay - 1, d: DayPicture? = await e.ask { $0.day(day: day, key: "steps") }; XCTAssertEqual(d?.devices.count, 2)
         let set: SettingsPicture? = await e.ask { $0.settings() }; XCTAssertEqual(set?.devices.count, 3)
         let r: RulePicture? = await e.ask { $0.rule(key: "steps") }; XCTAssertEqual(r?.devices.count, 2)
         let plan: TestPlan? = await e.ask { $0.plan() }; XCTAssertEqual(plan?.lengths, [28, 42, 56])

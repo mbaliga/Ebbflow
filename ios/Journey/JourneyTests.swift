@@ -61,9 +61,10 @@ final class JourneyTests: XCTestCase {
     /// Readings of a watch, a ring and a phone, read from the simulator's own Health.
     func testHealth() {
         app.launchEnvironment["EBBFLOW_JOURNEY"] = "health"; app.launch()
-        for _ in 0..<2 {
+        // A slow simulator takes its time before it asks.
+        for wait in [180.0, 40] {
             let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Turn On All' OR label == 'Turn All Categories On'")).firstMatch
-            guard all.waitForExistence(timeout: 25) else { break }
+            guard all.waitForExistence(timeout: wait) else { break }
             shot("health-sheet"); all.tap(); app.buttons["Allow"].firstMatch.tap()
         }
         // An iPad says that iCloud is off.
