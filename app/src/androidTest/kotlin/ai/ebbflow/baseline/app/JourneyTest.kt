@@ -161,7 +161,7 @@ class JourneyTest {
         part("$prefix-weeks") { room("Time"); tap("Weeks"); shot("$prefix-weeks"); tap("Year"); shot("$prefix-year"); tap("Day") }
         part("$prefix-habit") { room("Habits"); tap("Reading"); shot("$prefix-habit"); back(); icon("Add a habit"); shot("$prefix-new-habit"); back() }
         part("$prefix-test") { room("Habits"); tap("No phone after", substring = true); shot("$prefix-test"); back(); scrollTo("Tests"); tap("New"); shot("$prefix-new-test"); back() }
-        part("$prefix-link") { room("Graph"); Thread.sleep(1500); scrollTo("Links"); compose.onAllNodesWithText("Late phone use > Sleep").onFirst().performScrollTo().performClick(); compose.waitForIdle(); shot("$prefix-link"); checkTouch("link"); scrollTo("You know better"); shot("$prefix-link-lower"); back() }
+        part("$prefix-link") { room("Graph"); Thread.sleep(1500); scrollTo("Links"); compose.onAllNodes(hasText(" > ", substring = true) and hasClickAction()).onFirst().performScrollTo().performClick(); compose.waitForIdle(); shot("$prefix-link"); checkTouch("link"); scrollTo("You know better"); shot("$prefix-link-lower"); back() }
         part("$prefix-graph-tap") {
             fun river(id: String) = compose.onAllNodesWithContentDescription(id, substring = true).fetchSemanticsNodes().isNotEmpty()
             room("Graph"); compose.onAllNodesWithText("Life").onFirst().performScrollTo(); Thread.sleep(800)
