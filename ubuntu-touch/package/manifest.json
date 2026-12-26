@@ -1,0 +1,16 @@
+{
+    "name": "ebbflow.asoc",
+    "title": "Ebbflow",
+    "version": "@VERSION@",
+    "description": "Find your rhythm: your days, sleep, steps and habits, kept and compared on your phone.",
+    "maintainer": "A System of Cells <mbaliga@users.noreply.github.com>",
+    "framework": "@CLICK_FRAMEWORK@",
+    "architecture": "@CLICK_ARCH@",
+    "hooks": {
+        "ebbflow": {
+            "apparmor": "ebbflow.apparmor",
+            "desktop": "ebbflow.desktop",
+            "content-hub": "ebbflow-content.json"
+        }
+    }
+}

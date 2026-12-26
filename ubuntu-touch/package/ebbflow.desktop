@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ebbflow
+Comment=Your days, sleep, steps and habits, kept and compared on your phone
+Exec=ebbflow
+Icon=ebbflow.png
+Terminal=false
+Categories=Utility;
+Keywords=habits;health;sleep;steps;heart;rhythm;
+X-Lomiri-Touch=true
+X-Ubuntu-Touch=true
+X-Lomiri-Splash-Color=#0E0F12
+X-Lomiri-Splash-Show-Header=false
