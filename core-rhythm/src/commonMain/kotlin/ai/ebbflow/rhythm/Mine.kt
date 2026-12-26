@@ -100,10 +100,11 @@ data class Mine(
     /** The days the person changed a habit. */
     internal fun asked(): Set<LocalDate> = habits.flatMapTo(HashSet()) { it.dates }.mapTo(HashSet(), LocalDate::parse)
 
-    /** Without the days up to [end] on which the person wrote nothing here, between two of [own], and did elsewhere, on [other]. */
+    /** Without the days up to [end] on which the person was not here, longer between two of [own] than is usual, and was elsewhere, on [other]. */
     internal fun unasked(own: Set<LocalDate>, other: Set<LocalDate>, end: LocalDate): Mine {
         if (own.isEmpty() || other.all { it in own }) return this
-        val gaps = (own.filter { it < end }.sorted() + end).zipWithNext().filter { (a, b) -> other.any { it > a && it < b } }.map { (a, b) -> a.plusDays(1).toString() to b.toString() }
+        val days = own.filter { it < end }.sorted() + end; val nums = days.map { it.toEpochDay() }
+        val gaps = (1 until days.size).filter { i -> !there(nums, i) && other.any { it > days[i - 1] && it < days[i] } }.map { days[it - 1] to days[it] }.map { (a, b) -> a.plusDays(1).toString() to b.toString() }
         return if (gaps.isEmpty()) this else copy(habits = habits.map { if (it.how == HabitHow.AUTOMATIC) it else it.without(gaps, "$end", it.active && off(it.key)) })
     }
 
@@ -129,7 +130,15 @@ data class Mine(
     fun kind(id: String): DayKind = (kinds + DayKind.BUILT_IN).firstOrNull { it.id == id } ?: DayKind(id, id, apart = false)
     fun allKinds(): List<DayKind> = DayKind.BUILT_IN + kinds.filter { k -> DayKind.BUILT_IN.none { it.id == k.id } }
 
-    companion object { const val ME = "me" }
+    companion object {
+        const val ME = "me"
+        private const val MIN_SILENCE = 4L
+        private const val MAX_SILENCE = 8L
+        /** Whether the person was there between two of [days], in order: the one at [at] and the one before it. By what was usual up to then: a habit of writing that begins later says nothing about it. */
+        internal fun there(days: List<Long>, at: Int): Boolean { val g = days[at] - days[at - 1]; return g <= 1 || g <= MAX_SILENCE && g <= silence(days.subList(maxOf(0, at - 60), at + 1)) }
+        /** For someone who writes on most days, a day without a word is a day they forgot. Someone who writes on Sundays was there all week. [days] in order. */
+        private fun silence(days: List<Long>): Long = days.zipWithNext { a, b -> (b - a).toDouble() }.let { g -> if (g.isEmpty()) MIN_SILENCE else if (Stats.median(g) <= 1) 1L else (Stats.quantile(g, 0.9) + 1).toLong().coerceIn(MIN_SILENCE, MAX_SILENCE) }
+    }
 }
 
 /** A stretch of days the person named: a trip, a cold, exams, a new job. */
