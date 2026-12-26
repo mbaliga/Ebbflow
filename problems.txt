@@ -1,0 +1,2 @@
+phone: iPhone 17, 65
+pad: iPad Pro 13-inch (M5), 0

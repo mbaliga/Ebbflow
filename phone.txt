@@ -1,0 +1,26 @@
+Writing result bundle at path:
+	/Users/runner/work/Ebbflow/Ebbflow/ios/pictures/phone.xcresult
+
+--- xcodebuild: WARNING: Using the first of multiple matching destinations:
+{ platform:iOS Simulator, arch:arm64, id:2842ADE0-EA39-4B18-B79F-3874B9EB5ECE, OS:26.5, name:iPhone 17 }
+{ platform:iOS Simulator, arch:x86_64, id:2842ADE0-EA39-4B18-B79F-3874B9EB5ECE, OS:26.5, name:iPhone 17 }
+/Users/runner/work/Ebbflow/Ebbflow/ios/Tests/HealthTests.swift:78:40: warning: converting non-Sendable function value to '@Sendable (Book) -> String?' (aka '@Sendable (Desk) -> Optional<String>') may introduce data races
+        for (name, read) in [("today", { $0.today(day: 0, like: -1) }), ("today again", { $0.today(day: 0, like: -1) }), ("day", { $0.day(day: 0, key: "steps") }), ("weeks", { $0.weeks() }), ("year", { $0.year(key: "steps", weekday: 0) }),
+                                       ^
+note: Using codesigning identity override: -
+2026-12-26 02:46:38.675 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-26 02:46:38.677 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-26 02:56:06.124 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-26 02:56:06.130 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-26 02:57:17.573 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-26 02:57:17.574 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-26 02:58:26.873 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-26 02:58:26.874 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-26 02:58:59.619 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-26 02:58:59.620 xcodebuild[7345:25081] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-26 03:11:01.267 xcodebuild[7345:25081] [MT] IDETestOperationsObserverDebug: 1632.594 elapsed -- Testing started completed.
+2026-12-26 03:11:01.268 xcodebuild[7345:25081] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-26 03:11:01.268 xcodebuild[7345:25081] [MT] IDETestOperationsObserverDebug: 1632.594 sec, +1632.594 sec -- end
+** TEST FAILED **
+
+Testing started

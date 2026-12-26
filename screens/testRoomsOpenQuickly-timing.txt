@@ -1,0 +1,10 @@
+sample 2.035993834 seconds, made in 403 ms, kept in 607, settled in 986
+today 0.405571917 seconds
+today again 0.030097583 seconds
+day 0.012420208 seconds
+weeks 0.002159417 seconds
+year 0.000926792 seconds
+habits 0.004876584 seconds
+graph 0.09330575 seconds
+links 0.000457166 seconds
+settings 0.002862167 seconds

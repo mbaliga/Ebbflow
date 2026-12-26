@@ -1,0 +1,5 @@
+Query chain:
+ →Find: Target Application 'xyz.mdhv.ebbflow'
+  ↪︎Find: Descendants matching type Any
+    ↪︎Find: Elements matching predicate 'label == "Turn On All" OR label == "Turn All Categories On"'
+      ↪︎Find: First Match

@@ -1,0 +1,66 @@
+Application, 0x1142ad040, pid: 11919, label: 'Ebbflow' <App element pid: 11919>
+  Window (Main), 0x1142ac8c0, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4322838528.4>
+    Other, 0x1142ac140, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4405396992.5>
+      Other, 0x1142ac000, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4406118912.6>
+        Other, 0x1142afd40, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4322837504.7>
+          Other, 0x1142ac500, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4323817024.8>
+            Other, 0x1142ac280, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404397824.36>
+              Other, 0x1142ac780, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4427210240.37>
+                Other, 0x1142acf00, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404411264.39>
+                  Other, 0x1142ad400, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4322848768.42>
+                    Other, 0x1142ad680, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404482432.45>
+                      Other, 0x1142ad2c0, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404481984.48>
+                        Other, 0x1142ad180, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404416896.54>
+                          NavigationBar, 0x1142ad540, {{0.0, 62.0}, {402.0, 106.0}}, identifier: 'Today' <AX element pid: 11919, elementOrHash.elementID: 4407561984.62>
+                            Button, 0x1142ad7c0, {{346.0, 66.0}, {36.0, 36.0}}, label: 'Settings' <AX element pid: 11919, elementOrHash.elementID: 4717792384.72>
+                            StaticText, 0x1142ad900, {{16.0, 119.7}, {95.3, 40.7}}, label: 'Today' <AX element pid: 11919, elementOrHash.elementID: 4322726272.73>
+                          Other, 0x1142adcc0, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404417344.63>
+                            Other, 0x1142acc80, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404425408.74>
+                              Other, 0x1142acb40, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4322727168.78>
+                                Other, 0x1142adf40, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404485568.81>
+                                  ScrollView, 0x1142ade00, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4322891776.83>
+                                    Other, 0x1142aca00, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404416448.84>
+                                      Other, 0x1142ae1c0, {{0.0, 0.0}, {402.0, 170.8}} <AX element pid: 11919, elementOrHash.elementID: 4404456384.88>
+                                      Other, 0x1142ae080, {{0.0, 726.2}, {402.0, 147.8}} <AX element pid: 11919, elementOrHash.elementID: 4404459072.89>
+                                    Other, 0x1142adb80, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404416000.85>
+                                    Other, 0x1142ada40, {{0.0, 168.0}, {402.0, 409.3}} <AX element pid: 11919, elementOrHash.elementID: 4427218432.86>
+                                      StaticText, 0x1142ae6c0, {{28.8, 382.7}, {344.3, 20.3}}, label: 'Nothing yet. In Health: Profile, Apps, Ebbflow.' <AX element pid: 11919, elementOrHash.elementID: 4404492288.104>
+                                      Button, 0x1142ae440, {{133.3, 429.0}, {135.7, 50.3}}, label: 'Open Health' <AX element pid: 11919, elementOrHash.elementID: 4404493632.105>
+                                      Button, 0x1142ae300, {{135.0, 529.3}, {132.3, 20.3}}, label: 'Restore a backup' <AX element pid: 11919, elementOrHash.elementID: 4404486464.106>
+                                    Other, 0x1142ac640, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 1 page', value: 0% <AX element pid: 11919, elementOrHash.elementID: 4717847040.87>
+                                      Other, 0x1142ac3c0, {{396.0, 332.7}, {3.0, 455.3}} <AX element pid: 11919, elementOrHash.elementID: 4323755776.93>
+                                    Other, 0x1142ae580, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 1 page', value: 0% <AX element pid: 11919, elementOrHash.elementID: 4717847040.87>
+                                      Other, 0x114281a40, {{396.0, 332.7}, {3.0, 455.3}} <AX element pid: 11919, elementOrHash.elementID: 4323755776.93>
+                          Other, 0x114280640, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404718080.64>
+                            Other, 0x114280500, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4717839872.75>
+              Other, 0x114281900, {{0.0, 791.0}, {402.0, 83.0}} <AX element pid: 11919, elementOrHash.elementID: 4404398272.38>
+                Other, 0x114282080, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 11919, elementOrHash.elementID: 4404405440.40>
+                  TabBar, 0x114281b80, {{0.0, 791.0}, {402.0, 83.0}}, label: 'Tab Bar' <AX element pid: 11919, elementOrHash.elementID: 4406125952.43>
+                    Other, 0x114281cc0, {{21.0, 791.0}, {360.0, 62.0}} <AX element pid: 11919, elementOrHash.elementID: 4404398720.46>
+                      Other, 0x1142817c0, {{21.0, 791.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4404408576.49>
+                      Other, 0x114281f40, {{21.0, 791.0}, {360.0, 62.0}} <AX element pid: 11919, elementOrHash.elementID: 4404399168.50>
+                        Button, 0x1142826c0, {{25.0, 795.0}, {98.0, 54.0}}, identifier: 'circle.dotted.circle', label: 'Today', Selected <AX element pid: 11919, elementOrHash.elementID: 4322435840.55>
+                          Image, 0x114281e00, {{60.0, 801.3}, {27.3, 27.3}}, identifier: 'circle.dotted.circle.fill', label: 'circle.dotted.circle.fill' <AX element pid: 11919, elementOrHash.elementID: 4427210752.65>
+                        Button, 0x114282300, {{109.7, 795.0}, {98.0, 54.0}}, identifier: 'calendar.day.timeline.left', label: 'Time' <AX element pid: 11919, elementOrHash.elementID: 4322438400.56>
+                          Image, 0x1142821c0, {{141.7, 802.3}, {34.3, 25.3}}, identifier: 'calendar.day.timeline.left', label: 'calendar.day.timeline.left' <AX element pid: 11919, elementOrHash.elementID: 4427212288.66>
+                        Button, 0x114282580, {{194.3, 795.0}, {98.0, 54.0}}, identifier: 'repeat', label: 'Habits' <AX element pid: 11919, elementOrHash.elementID: 4322440960.57>
+                          Image, 0x114282d00, {{228.3, 802.7}, {30.3, 24.7}}, identifier: 'repeat', label: 'repeat 1' <AX element pid: 11919, elementOrHash.elementID: 4427213312.67>
+                        Button, 0x114282800, {{279.0, 795.0}, {98.0, 54.0}}, identifier: 'circle.hexagongrid', label: 'Graph' <AX element pid: 11919, elementOrHash.elementID: 4716578048.58>
+                          Image, 0x114282940, {{314.0, 801.3}, {28.7, 27.0}}, identifier: 'circle.hexagongrid.fill', label: 'circle.hexagongrid.fill' <AX element pid: 11919, elementOrHash.elementID: 4427214336.68>
+                      Other, 0x114282440, {{25.0, 795.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4406127232.51>
+                        Other, 0x114282bc0, {{25.0, 795.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4404400960.59>
+                          Other, 0x114283340, {{25.0, 795.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4404399616.69>
+                          Other, 0x114282e40, {{25.0, 795.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4404401408.70>
+                            Other, 0x114282f80, {{25.0, 795.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4404402752.76>
+                              Other, 0x114282a80, {{25.0, 795.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4404403200.79>
+                                Other, 0x114283200, {{25.0, 795.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4404404096.82>
+                              Other, 0x114283980, {{25.0, 795.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4404401856.80>
+                            Other, 0x114283480, {{25.0, 795.0}, {98.0, 54.0}} <AX element pid: 11919, elementOrHash.elementID: 4404402304.77>
+                Other, 0x1142835c0, {{0.0, 791.0}, {402.0, 83.0}} <AX element pid: 11919, elementOrHash.elementID: 4427207168.41>
+                  Other, 0x1142830c0, {{0.0, 791.0}, {402.0, 83.0}} <AX element pid: 11919, elementOrHash.elementID: 4322728064.44>
+                    Other, 0x114283840, {{0.0, 791.0}, {402.0, 83.0}} <AX element pid: 11919, elementOrHash.elementID: 4404409472.47>
+                      Other, 0x114283d40, {{0.0, 791.0}, {402.0, 83.0}} <AX element pid: 11919, elementOrHash.elementID: 4404410816.52>
+                        Other, 0x114283ac0, {{0.0, 791.0}, {402.0, 83.0}} <AX element pid: 11919, elementOrHash.elementID: 4427216384.60>
+                          Other, 0x114283c00, {{0.0, 791.0}, {402.0, 83.0}} <AX element pid: 11919, elementOrHash.elementID: 4404411712.71>
+                      Other, 0x114283700, {{0.0, 791.0}, {402.0, 83.0}} <AX element pid: 11919, elementOrHash.elementID: 4427216896.53>
+                        Other, 0x114283e80, {{0.0, 791.0}, {402.0, 83.0}} <AX element pid: 11919, elementOrHash.elementID: 4323904576.61>
