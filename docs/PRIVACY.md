@@ -1,63 +1,65 @@
 # Ebbflow privacy policy
 
-Draft for the Play listing, 21 December 2026. It must say the same as the in-app page
-(`PrivacyActivity`), which Health Connect shows when someone asks why Ebbflow wants access.
+Draft for the Play listing, 25 December 2026. The in-app page (Settings > Privacy, and the page Health
+Connect opens) says the same in fewer words.
 
-## What Ebbflow is
+## Stays on your phone
 
-Ebbflow keeps a record of your own signals over time (steps, heart rate, heart rate variability, sleep,
-exercise, phone use, the state of the phone and, if you have one, an EEG headset) so you can see your rhythm, your normal, and
-when it changes.
+Ebbflow keeps a record of your days and works everything out on the phone. It has no internet permission,
+so it cannot send anything. There is no account, no advertising and no analytics. Nobody, the developer
+included, receives any of it. The record is left out of cloud backup and phone-to-phone transfer.
 
 ## What it reads
 
-- **Health Connect**, only the types you allow: steps, distance, active calories, exercise sessions,
-  heart rate, resting heart rate, heart rate variability and sleep sessions, each with the device and
-  the app it came from. If you allow it separately, Ebbflow also reads these while it is closed, or up
-  to two years back. Ebbflow never writes to Health Connect.
-- **Usage Access**, if you turn it on: which app was in the foreground and for how long, when
-  the screen was on, unlocks, and when dark theme was on.
-- **The phone itself**: its sound mode and whether Do Not Disturb is on, noted as they change once Usage
-  Access is on or you start it from the Sources screen, until you stop it.
-- **An MW75 Neuro headset**, if you connect one: signal quality per minute.
-- **Liftoff, Runout and Bocal**, if they are on your phone and you allow each one: hourly totals of
-  how you used them (apps opened, searches run and returns home in Liftoff; minutes listened and
-  sessions in Runout; minutes practised and sessions in Bocal). Never app names, songs, searches,
-  instruments or recordings. Ebbflow never writes to those apps.
+Only what you allow, and nothing before you press Start. Each source can be stopped by itself. Allowing phone use
+also starts phone state, which can be stopped alone.
 
-## Where it goes
+- **Health Connect:** steps, distance, floors, active energy, workouts, heart rate, resting heart rate,
+  heart rate variability, breathing rate, blood oxygen, skin temperature, sleep, water, caffeine (the only
+  thing kept from food records) and mindfulness, with the device and app each came from. **Weight and
+  periods** are off until you turn each on. While one is off, Ebbflow doesn't ask Health Connect for it, even if
+  Android would allow it. If you allow it separately, Ebbflow also reads while it is
+  closed, or up to two years back. It never writes to Health Connect.
+- **Phone use** (Usage Access): which app was open and for how long, when the screen was on, unlocks, and
+  when dark theme was on.
+- **Phone state:** sound mode, Do Not Disturb and the dark theme, noted as they change.
+- **An MW75 Neuro headset:** how good the signal was, a few times a second, and never the signal itself. Nothing about
+  your thoughts or mood.
+- **Liftoff, Runout and Bocal,** if you allow each: hourly totals of your own use. Never names, songs,
+  searches or recordings.
+- **What you write down:** habits, days you name, tests, and if you turn them on, mood, stress, alcohol and
+  smoking. For the length of the day, one whole degree of latitude that you set yourself.
 
-Nowhere. Ebbflow has no internet permission, so it cannot send anything anywhere. Your record is
-stored only on your phone and is excluded from cloud backup and device-to-device transfer. No one,
-including the developer, receives any of it. Ebbflow has no ads, no analytics and no accounts.
+It never reads what is on your screen, your messages, your calls, your location or the microphone.
 
 ## What it works out
 
-Your normal for each signal you choose (the Baseline file), the stretches of days when a signal
-changed, and which signals tend to move together. All of it is worked out on your phone. A link
-between two signals means they moved together, never that one caused the other. Ebbflow does not
-diagnose anything and is not a medical device.
+Your normal, when it changes, which things move together, and the result of a test you run on yourself.
+A link is not a cause. Ebbflow does not diagnose, treat or advise, and is not a medical device.
 
-## Taking it with you
+## How it leaves the phone
 
-"Export my record" writes everything as a zip to a place you choose. If you set up a backup, a copy
-locked with your passphrase is written each day into the folder you picked. Those are the only two
-ways your data leaves Ebbflow, and only you can start them. If the folder you pick is synced by another
-app, the locked file goes where that app sends it.
+Only by you: an export you save (what is on, not locked), a backup locked with your passphrase in a folder you pick, or your normal
+and links (never the readings) read by another app on this phone that you switch on under Sharing. If your
+backup folder is synced by another app, the locked file goes where that app sends it.
 
-## Sample data
+## Taking it back
 
-"Explore with sample data" shows a made-up record. It is kept in a separate file, marked as sample
-on every screen, never exported, and deleted when you leave it. Your own record is not changed while
-it is shown.
+Stop a source under Settings > Sources, or switch off something under Settings > Sensitive, and nothing more is
+read. What is already here is hidden: it leaves your rhythm, normal, graph and every export, and comes back if you
+switch it on again, with the days between read as well. A normal kept from before you hid something was worked out with it, so an open export leaves it out. What Ebbflow notes by itself (sound mode, Do Not Disturb,
+theme) has no days between: nothing was noted. Of phone use, Android itself keeps about ten days. A source that is no longer on this phone can be stopped too. A locked backup keeps a stopped source's readings, and what you wrote down yourself for
+something that is off; never what a source said about it. Settings > Sensitive can delete what it kept, for good. A reading that you clear yourself, or that
+is deleted in Health Connect, counts nowhere any more, except in an average that was put on record before. For readings older than a month Ebbflow can only see a deletion
+if you allowed it to read that far back, and it looks once a week. If Health Connect
+clears out everything before a date, your past stays here, and so does what came out of a backup. What no longer counts stays in the phone's database, and in a
+locked backup, marked as taken back. Settings > Delete everything wipes the phone's copy at once. So does
+uninstalling. Access can also be removed in Health Connect, in Usage Access and in each app's permissions.
 
-## Stopping
+## Made-up samples
 
-On the Sources screen, "Withdraw its readings" removes everything one source recorded from your
-rhythm, normal, changes and graph, and stops Ebbflow reading that source. The export keeps them,
-marked as withdrawn. You can also remove Ebbflow's access in Health Connect, in Usage Access
-settings or in each app's permissions at any time. Uninstalling Ebbflow deletes its record from
-your phone.
+Samples are kept in a file of their own, marked while they show, never on the widget, never exported, and deleted
+when you leave.
 
 ## Health Connect
 

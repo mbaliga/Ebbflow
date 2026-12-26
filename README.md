@@ -32,7 +32,7 @@ With Android SDK 35 configured in `local.properties`:
 ./gradlew :app:assembleDebug
 ```
 
-The app is offline-first. Raw EEG storage is disabled unless the user explicitly enables it.
+The app is offline-first. Raw EEG is never stored, only what each minute comes to.
 Advanced Baseline features must be optional and must preserve source, model version, uncertainty,
 and evidence grade.
 

@@ -2,6 +2,12 @@
 <resources>
     <string name="app_name">Ebbflow</string>
     <string name="tagline">Find your rhythm</string>
-    <string name="streaming_channel_name">EEG streaming</string>
-    <string name="streaming_notification_title">Ebbflow is recording EEG</string>
+    <string name="reminders">Reminders</string>
+    <string name="done">Done</string>
+    <string name="not_saved">Not saved. Is this phone full?</string>
+    <string name="log">Log</string>
+    <string name="widget_about">Today, and your habits to tap</string>
+    <string name="reads_normal">Read your normal in Ebbflow</string>
+    <string name="streaming_channel_name">EEG recording</string>
+    <string name="streaming_notification_title">Recording EEG</string>
 </resources>

@@ -18,3 +18,6 @@ jobs:
           cache: gradle
       - name: Run core tests
         run: ./gradlew :core-eeg-community:test :core-rhythm:test --no-daemon --console=plain
+      # The same tests without Java, as on iPhone: nothing Java-only may slip into the shared engine.
+      - name: Run the shared engine's tests as native code
+        run: ./gradlew :core-rhythm:compileCommonMainKotlinMetadata :core-rhythm:linuxX64Test --no-daemon --console=plain

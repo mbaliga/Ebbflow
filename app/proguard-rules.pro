@@ -1,3 +1,9 @@
-# Default project ProGuard rules. R8 is disabled for the debug build and minify
-# is off for release in this bring-up, so this file is currently a no-op
-# placeholder; add keep rules here if/when minification is enabled.
+# The record's shapes are read and written by name (kotlinx.serialization); its own rules ship with it and keep
+# the serializers. Room, WorkManager, Compose and Health Connect ship theirs too.
+
+# WorkManager starts these by class name, and a waiting reminder or backup has to survive an update.
+-keep class ai.ebbflow.baseline.app.** extends androidx.work.ListenableWorker { <init>(...); }
+
+# Kept so a crash report a person sends can be read.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

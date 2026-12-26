@@ -9,8 +9,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [SignalQualitySample::class, ObservationRow::class, BaselineRow::class, LabelRow::class,
-        ResolvedRow::class, CoverageRow::class, LookRow::class],
-    version = 4,
+        ResolvedRow::class, CoverageRow::class, LookRow::class, TextRow::class],
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,7 +27,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 NAME,
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+            ).addMigrations(*MIGRATIONS).build().also { instance = it }
         }
 
         /**
@@ -36,7 +36,8 @@ abstract class AppDatabase : RoomDatabase() {
          */
         fun sample(context: Context): AppDatabase = sample ?: synchronized(this) {
             sample ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, SAMPLE_NAME)
-                .build().also { sample = it }
+                // Made up: after an update it is made again, never moved over.
+                .fallbackToDestructiveMigration().build().also { sample = it }
         }
 
         /** Closes and deletes the sample file. The person's record is not touched. */
@@ -116,6 +117,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `looks` (`atMs` INTEGER NOT NULL, `sound` TEXT NOT NULL, `dnd` INTEGER NOT NULL, `dark` INTEGER, `seen` INTEGER NOT NULL, PRIMARY KEY(`atMs`))")
             }
         }
+
+        /** A place for rules, choices and what the person makes, inside the record so a backup is one file. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("CREATE TABLE IF NOT EXISTS `texts` (`name` TEXT NOT NULL, `text` TEXT NOT NULL, PRIMARY KEY(`name`))")
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
         /** The local day of every reading, one statement per zone and per stretch between clock changes. */
         private fun fillDays(db: SupportSQLiteDatabase) {

@@ -23,13 +23,13 @@ class FeedSource(private val context: Context) {
     /** An app Ebbflow knows how to read. [prefix] is the only key prefix accepted from it. */
     data class Producer(val name: String, val packages: List<String>, val prefix: String, val what: String)
 
-    data class Status(val producer: Producer, val installedPackage: String?, val granted: Boolean)
+    data class Status(val producer: Producer, val installedPackage: String?, val granted: Boolean, /** Installed, but from before it had a feed. */ val old: Boolean = false)
 
     data class Read(val observations: List<Observation>, val kinds: List<SignalKind>, val labels: Map<String, String>)
 
     fun statuses(): List<Status> = PRODUCERS.map { p ->
         val pkg = p.packages.firstOrNull { installed(it) }
-        Status(p, pkg, pkg != null && granted(pkg))
+        Status(p, pkg, pkg != null && granted(pkg), old = pkg != null && context.packageManager.resolveContentProvider(pkg + AUTHORITY_SUFFIX, 0) == null)
     }
 
     fun permissionFor(pkg: String) = pkg + PERMISSION_SUFFIX

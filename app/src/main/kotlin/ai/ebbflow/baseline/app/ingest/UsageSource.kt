@@ -14,6 +14,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.os.Process
 import android.provider.Settings
@@ -44,7 +45,7 @@ class UsageSource(private val context: Context) {
         /** False when Android would not answer (the phone is still locked after a restart): try again, do not call it a day without use. */
         val read: Boolean = true,
         /** True when Android's log knew the theme, so looks are not needed for it. */
-        val themeKnown: Boolean = false,
+        val themeFrom: Long? = null,
     )
 
     fun read(since: Instant, now: Instant = Instant.now()): Result {
@@ -79,6 +80,9 @@ class UsageSource(private val context: Context) {
             labels[signal] = labelFor(pkg)
             out += obs(signal, hour, hour + HOUR_MS, min, "min", Resolution.SAMPLE, zone)
         }
+        minutes.entries.groupBy { (k, _) -> kindOf(k.first) to k.second }.forEach { (k, own) ->
+            k.first?.let { out += obs(Signals.APP_KIND_PREFIX + it, k.second, k.second + HOUR_MS, own.sumOf { e -> e.value }, "min", Resolution.SAMPLE, zone) }
+        }
         minutes.entries.groupBy({ it.key.second }, { it.value }).forEach { (hour, mins) ->
             out += obs(Signals.SCREEN_MINUTES.key, hour, hour + HOUR_MS, mins.sum(), "min", Resolution.SAMPLE, zone)
         }
@@ -86,7 +90,7 @@ class UsageSource(private val context: Context) {
             out += obs(Signals.APP_SESSIONS.key, hour, hour + HOUR_MS, n.toDouble(), "count", Resolution.SAMPLE, zone)
         }
         out += PhoneStates.screen(screen, from, to, zone.id) + PhoneStates.theme(screen, from, to, zone.id)
-        return Result(out, labels, themeKnown = screen.any { it.type == ScreenEvent.Type.THEME && it.atMs < to })
+        return Result(out, labels, themeFrom = screen.filter { it.type == ScreenEvent.Type.THEME && it.atMs < to }.minOfOrNull { it.atMs })
     }
 
     /**
@@ -110,6 +114,7 @@ class UsageSource(private val context: Context) {
                     labels[signal] = labelFor(pkg)
                     out += obs(signal, at, null, min, "min", Resolution.DAY, zone, src = SRC_DAILY)
                 }
+                perApp.entries.groupBy { kindOf(it.key) }.forEach { (kind, own) -> if (kind != null) out += obs(Signals.APP_KIND_PREFIX + kind, at, null, own.sumOf { it.value }, "min", Resolution.DAY, zone, src = SRC_DAILY) }
                 out += obs(Signals.SCREEN_MINUTES.key, at, null, perApp.values.sum(), "min", Resolution.DAY, zone, src = SRC_DAILY)
             }
         return Result(out, labels)
@@ -130,7 +135,8 @@ class UsageSource(private val context: Context) {
             events.getNextEvent(e)
             when (e.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.FRONT)
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.BACK)
+                // Not ACTIVITY_STOPPED: it comes a moment after the app's next screen has opened, and would end that one.
+                UsageEvents.Event.ACTIVITY_PAUSED -> apps += UsageEvent(e.packageName, e.timeStamp, UsageEvent.Type.BACK)
                 UsageEvents.Event.SCREEN_INTERACTIVE -> screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.ON)
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE -> { screen += ScreenEvent(e.timeStamp, ScreenEvent.Type.OFF); apps += UsageEvent(null, e.timeStamp, UsageEvent.Type.DARK) }
                 UsageEvents.Event.KEYGUARD_SHOWN -> apps += UsageEvent(null, e.timeStamp, UsageEvent.Type.DARK)
@@ -144,6 +150,22 @@ class UsageSource(private val context: Context) {
             }
         }
     }
+
+    private val kinds = HashMap<String, String>()
+    /** What kind of app it is, as its maker declared it to Android. Null when they did not say. */
+    private fun kindOf(pkg: String): String? = kinds.getOrPut(pkg) {
+        when (runCatching { context.packageManager.getApplicationInfo(pkg, 0).category }.getOrDefault(ApplicationInfo.CATEGORY_UNDEFINED)) {
+            ApplicationInfo.CATEGORY_SOCIAL -> "social"
+            ApplicationInfo.CATEGORY_VIDEO -> "video"
+            ApplicationInfo.CATEGORY_AUDIO -> "audio"
+            ApplicationInfo.CATEGORY_GAME -> "game"
+            ApplicationInfo.CATEGORY_NEWS -> "news"
+            ApplicationInfo.CATEGORY_IMAGE -> "photo"
+            ApplicationInfo.CATEGORY_MAPS -> "map"
+            ApplicationInfo.CATEGORY_PRODUCTIVITY -> "work"
+            else -> ""
+        }
+    }.ifEmpty { null }
 
     private fun labelFor(pkg: String): String = runCatching {
         val pm = context.packageManager

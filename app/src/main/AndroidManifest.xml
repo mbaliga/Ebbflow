@@ -17,6 +17,17 @@
     <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_FLOORS_CLIMBED" />
+    <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.READ_SKIN_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.READ_HYDRATION" />
+    <!-- Only the caffeine is read from food records. -->
+    <uses-permission android:name="android.permission.health.READ_NUTRITION" />
+    <uses-permission android:name="android.permission.health.READ_MINDFULNESS" />
+    <!-- Sensitive: asked for one by one, only after the person turns that signal on. -->
+    <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_MENSTRUATION" />
     <!-- Asked for on their own, from the Sources screen: reading while Ebbflow is closed, and more than a month back. -->
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
@@ -41,6 +52,9 @@
     <uses-permission android:name="com.runout.app.permission.READ_RHYTHM_FEED" />
     <uses-permission android:name="com.asoc.bocal.permission.READ_RHYTHM_FEED" />
     <uses-permission android:name="com.asoc.bocal.beta.permission.READ_RHYTHM_FEED" />
+
+    <!-- For the apps the person switches on under Sharing. Holding it is not enough: Ebbflow checks its own list too. -->
+    <permission android:name="xyz.mdhv.ebbflow.permission.READ_NORMAL" android:label="@string/reads_normal" android:protectionLevel="normal" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
@@ -74,12 +88,13 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:supportsRtl="true"
+        android:supportsRtl="false"
         android:theme="@style/Theme.Ebbflow">
 
         <activity
             android:name=".ui.MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -111,6 +126,34 @@
             android:name=".service.Mw75StreamingService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- One tap from a reminder or the widget. -->
+        <receiver android:name=".rhythm.Logger" android:exported="false" />
+
+        <receiver android:name=".rhythm.LogWidget" android:exported="true" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_log" />
+        </receiver>
+
+        <service
+            android:name=".rhythm.LogTile"
+            android:exported="true"
+            android:icon="@drawable/ic_cell"
+            android:label="@string/log"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- The normal and the links, read only, for apps the person switched on. -->
+        <provider
+            android:name=".rhythm.Shared"
+            android:authorities="xyz.mdhv.ebbflow.shared"
+            android:exported="true"
+            android:readPermission="xyz.mdhv.ebbflow.permission.READ_NORMAL" />
 
     </application>
 </manifest>
