@@ -1,0 +1,58 @@
+name: iPhone to TestFlight
+
+# Signs Ebbflow for iPhone and sends it to TestFlight, for a developer without a Mac.
+# It never runs by itself: the owner starts it by hand, with the owner's own App Store Connect key in the
+# repository's secrets. Without them it stops at the first step. ios/TESTFLIGHT.md has the steps before it.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.4.1.app/Contents/Developer
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - name: Secrets
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for n in TEAM KEY_ID ISSUER KEY; do [ -n "${!n}" ] || { echo "::error::A secret is missing. See ios/TESTFLIGHT.md."; exit 1; }; done
+          umask 077; printf '%s' "$KEY" > "$RUNNER_TEMP/key.p8"
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: brew install --quiet xcodegen
+      - run: ios/scripts/build.sh
+      - name: Sign and send
+        working-directory: ios
+        run: |
+          key=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodebuild archive -project Ebbflow.xcodeproj -scheme Ebbflow -configuration Release -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/Ebbflow.xcarchive" DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" "${key[@]}" -quiet
+          cat > "$RUNNER_TEMP/export.plist" <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>teamID</key><string>$TEAM</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          P
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Ebbflow.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/out" "${key[@]}"
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"

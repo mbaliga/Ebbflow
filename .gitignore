@@ -37,3 +37,11 @@ captures/
 # OS junk
 .DS_Store
 Thumbs.db
+
+# iPhone: made by scripts/build.sh from ios/project.yml
+ios/Ebbflow.xcodeproj/
+ios/**/Info.plist
+ios/**/*.entitlements
+ios/DerivedData/
+ios/Device/
+ios/pictures/
