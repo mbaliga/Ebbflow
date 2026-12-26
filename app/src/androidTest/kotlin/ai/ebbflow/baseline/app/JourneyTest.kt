@@ -166,8 +166,11 @@ class JourneyTest {
             room("Graph"); compose.onAllNodesWithText("Life").onFirst().performScrollTo(); Thread.sleep(800)
             compose.onAllNodesWithContentDescription("Late phone use, before Sleep", substring = true).onFirst().performTouchInput { click(androidx.compose.ui.geometry.Offset(width / 2f, 60f)) }; Thread.sleep(900)
             check(river("Sleep, after Late phone use")) { "a tap on a stream goes there" }; shot("$prefix-graph-stream")
-            compose.onAllNodesWithContentDescription("Late phone use, ", substring = true).onFirst().performTouchInput { swipeRight() }; Thread.sleep(900)
-            check(river("Late phone use, before Sleep")) { "a swipe goes back to Sleep" }; shot("$prefix-graph-tapped"); scrollTo("Other links"); shot("$prefix-graph-other-links")
+            // What lies beside it depends on the day's samples: one swipe leaves it, and the other way brings it back.
+            val main = androidx.compose.ui.test.SemanticsMatcher("the thing in the middle") { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { emptyList() }.any { Regex(", [0-9]+ (before|after|beside)").containsMatchIn(it) } }
+            fun swipe(way: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) { compose.onAllNodes(main).onFirst().performTouchInput(way); Thread.sleep(900) }
+            swipe { swipeRight() }; check(!river("Sleep, after Late phone use")) { "a swipe goes to the thing before it" }; shot("$prefix-graph-swiped")
+            swipe { swipeLeft() }; check(river("Sleep, after Late phone use")) { "a swipe the other way comes back" }; shot("$prefix-graph-tapped"); scrollTo("Other links"); shot("$prefix-graph-other-links")
             compose.onAllNodesWithText("Life").onFirst().performScrollTo(); compose.onAllNodesWithContentDescription("Sleep, ", substring = true).onFirst().performClick(); Thread.sleep(600)
         }
         part("$prefix-sources-map") { room("Graph"); compose.onAllNodesWithText("Life").onFirst().performScrollTo(); tap("Sources"); Thread.sleep(800); shot("$prefix-graph-sources"); tap("Life") }
