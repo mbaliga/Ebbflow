@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -25,6 +26,9 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
@@ -148,7 +152,7 @@ class JourneyTest {
         }
     }
 
-    private fun everyRoom(prefix: String) = rooms.forEach { r -> part("$prefix-$r") { room(r); Thread.sleep(600); shot("$prefix-${r.lowercase()}"); checkTouch("$prefix-$r") } }
+    private fun everyRoom(prefix: String) = rooms.forEach { r -> part("$prefix-$r") { room(r); if (r == "Graph" && prefix != "empty") { val t = System.currentTimeMillis(); runCatching { compose.waitUntil(10_000) { there("Links") || there("No links yet") || there("Other links") } }; note("$prefix graph drawn after ${System.currentTimeMillis() - t} ms") }; Thread.sleep(600); shot("$prefix-${r.lowercase()}"); checkTouch("$prefix-$r") } }
 
     /** Every page that can be reached, from a full record. */
     private fun everyPage(prefix: String) {
@@ -158,6 +162,18 @@ class JourneyTest {
         part("$prefix-habit") { room("Habits"); tap("Reading"); shot("$prefix-habit"); back(); icon("Add a habit"); shot("$prefix-new-habit"); back() }
         part("$prefix-test") { room("Habits"); tap("No phone after", substring = true); shot("$prefix-test"); back(); scrollTo("Tests"); tap("New"); shot("$prefix-new-test"); back() }
         part("$prefix-link") { room("Graph"); Thread.sleep(1500); scrollTo("Links"); compose.onAllNodes(hasText(" > ", substring = true) and hasClickAction()).onFirst().performScrollTo().performClick(); compose.waitForIdle(); shot("$prefix-link"); checkTouch("link"); scrollTo("You know better"); shot("$prefix-link-lower"); back() }
+        part("$prefix-graph-tap") {
+            fun river(id: String) = compose.onAllNodesWithContentDescription(id, substring = true).fetchSemanticsNodes().isNotEmpty()
+            room("Graph"); compose.onAllNodesWithText("Life").onFirst().performScrollTo(); Thread.sleep(800)
+            compose.onAllNodesWithContentDescription("Late phone use, before Sleep", substring = true).onFirst().performTouchInput { click(androidx.compose.ui.geometry.Offset(width / 2f, 60f)) }; Thread.sleep(900)
+            check(river("Sleep, after Late phone use")) { "a tap on a stream goes there" }; shot("$prefix-graph-stream")
+            // What lies beside it depends on the day's samples: one swipe leaves it, and the other way brings it back.
+            val main = androidx.compose.ui.test.SemanticsMatcher("the thing in the middle") { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { emptyList() }.any { Regex(", [0-9]+ (before|after|beside)").containsMatchIn(it) } }
+            fun swipe(way: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) { compose.onAllNodes(main).onFirst().performTouchInput(way); Thread.sleep(900) }
+            swipe { swipeRight() }; check(!river("Sleep, after Late phone use")) { "a swipe goes to the thing before it" }; shot("$prefix-graph-swiped")
+            swipe { swipeLeft() }; check(river("Sleep, after Late phone use")) { "a swipe the other way comes back" }; shot("$prefix-graph-tapped"); scrollTo("Other links"); shot("$prefix-graph-other-links")
+            compose.onAllNodesWithText("Life").onFirst().performScrollTo(); compose.onAllNodesWithContentDescription("Sleep, ", substring = true).onFirst().performClick(); Thread.sleep(600)
+        }
         part("$prefix-sources-map") { room("Graph"); compose.onAllNodesWithText("Life").onFirst().performScrollTo(); tap("Sources"); Thread.sleep(800); shot("$prefix-graph-sources"); tap("Life") }
         part("$prefix-days") { room("Time"); tap("Day"); icon("Day before"); Thread.sleep(800); shot("$prefix-day-before"); tap(java.time.LocalDate.now().minusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))); shot("$prefix-name-days"); back(); icon("Day after") }
         room("Today")

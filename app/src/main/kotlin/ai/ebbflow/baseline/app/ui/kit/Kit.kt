@@ -1,5 +1,9 @@
 package ai.ebbflow.baseline.app.ui.kit
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -141,6 +145,18 @@ fun Words(options: List<String>, chosen: Int, onChoose: (Int) -> Unit, modifier:
                 if (on) { Canvas(Modifier.size(9.dp)) { cell(center, size.minDimension / 2, if (c.dark) Radium else c.textHigh) }; Spacer(Modifier.width(7.dp)) }
                 T(o, Type.label.copy(fontWeight = if (on) FontWeight.Medium else FontWeight.Normal), color = if (on) c.textHigh else c.textMid)
             }
+        }
+    }
+}
+
+/** Many names in one row that runs on past the edge. The chosen one is brought into sight. */
+@Composable
+fun Strip(options: List<String>, chosen: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val c = hyle(); val tick = LocalTick.current; val still = LocalStill.current; val at = rememberLazyListState()
+    LaunchedEffect(chosen, options.size) { if (chosen >= 0) { val to = (chosen - 1).coerceAtLeast(0); if (still) at.scrollToItem(to) else at.animateScrollToItem(to) } }
+    LazyRow(modifier.fillMaxWidth(), at, contentPadding = PaddingValues(horizontal = EDGE - 10.dp)) {
+        items(options.size) { i -> val on = i == chosen
+            Row(Modifier.clip(soft).clickable(role = Role.Tab) { if (!on) { tick(i); onChoose(i) } }.semantics { selected = on }.heightIn(min = 48.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) { T(options[i], Type.label.copy(fontWeight = if (on) FontWeight.Medium else FontWeight.Normal), color = if (on) c.textHigh else c.textMid, lines = 1) }
         }
     }
 }
