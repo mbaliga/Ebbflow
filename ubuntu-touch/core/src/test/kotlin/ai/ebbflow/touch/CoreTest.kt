@@ -150,7 +150,32 @@ class CoreTest {
         c.ask("remove", """{"src":"import:table"}"""); c.ask("bring", """{"file":"$file"}"""); assertEquals(2, days())
         assertEquals(2, c.ask("weeks").list("signals").size); assertEquals(371, c.ask("year", """{"key":"steps"}""").list("days").size)
         val g = c.ask("graph"); assertEquals(listOf("Now", "Nov", "Oct"), g.list("months").map { it["label"].text })
-        assertEquals("a month back is the same map", g.list("nodes").map { it["corners"] }, c.ask("graph", """{"month":${g.list("months")[1]["id"]}}""").list("nodes").map { it["corners"] })
+val old = c.ask("graph", """{"month":${g.list("months")[1]["id"]}}"""); assertEquals("a month back opens on the same thing", g.jsonObject["main"], old.jsonObject["main"])
+    }
+
+    @Test fun `the graph is a river of one thing, and every stream can be read, gone to and turned`() = core().use { c ->
+        c.ask("sample", """{"on":true}""")
+        fun river(q: String = "{}") = c.ask("graph", q).jsonObject
+        fun streams(g: JsonObject) = g.getValue("river").list("streams")
+        val g = river(); val main = g.getValue("main").jsonObject["id"]!!.text; assertEquals(main, g.list("names")[0]["id"].text); assertTrue(streams(g).isNotEmpty()); assertEquals("names only until asked", 0, g.list("joined").size)
+        assertTrue(streams(g).all { it["aloud"].text.isNotBlank() && it.jsonObject.getValue("left").jsonArray.size == it.jsonObject.getValue("right").jsonArray.size })
+        // Every link is listed once: with the main thing, or as another.
+        val on = river("""{"main":"$main"}"""); fun pair(l: JsonElement) = l["a"].text to l["b"].text
+        val with = on.list("joined").mapNotNull { it.jsonObject["link"] }.map(::pair) + on.list("parts").map(::pair); val rest = on.list("links").map(::pair); assertTrue(with.isNotEmpty()); assertEquals(0, with.intersect(rest.toSet()).size); assertTrue(rest.none { main in listOf(it.first, it.second) })
+        assertEquals(c.ask("links").list("links").map(::pair).toSet(), (with + rest).toSet()); assertEquals(c.ask("links").list("links").size, g.list("links").size)
+        val next = streams(g).first { it["more"].text == "0" }["id"].text; assertTrue("the way back is a stream too", streams(river("""{"main":"$next"}""")).any { it["id"].text == main || it["more"].text != "0" })
+        // Months gone by hold no numbers.
+        val old = river("""{"main":"$main","month":${g.list("months")[2]["id"]}}"""); assertTrue(streams(old).none { "does" in it.jsonObject }); assertTrue("links" !in old)
+        // Large text shows fewer, never none, and a turn brings the others.
+        val large = """"main":"$main","type":"1.5""""; val a = streams(river("{$large}")); val b = streams(river("""{$large,"turn.in":"1","turn.out":"1","turn.beside":"1"}""")); assertTrue(a.size <= streams(g).size); if (a.any { it["more"].text != "0" }) assertFalse(a.map { it["id"] } == b.map { it["id"] })
+        val told = river("""{"sources":true}"""); assertTrue(streams(told).all { "ring" in it["label"].text || "phone" in it["label"].text }); assertTrue(told.list("others").isNotEmpty()); assertTrue(told.list("joined").any { it["word"].text.startsWith("Leads") })
+        assertEquals("gone, so it opens where it always does", main, river("""{"main":"nothing"}""").getValue("main").jsonObject["id"]!!.text)
+    }
+
+    @Test fun `a signal that is off or hidden is not in the river`() = core().use { c ->
+        c.ask("sample", """{"on":true}"""); fun all() = c.ask("graph").let { g -> (g.list("nodes") + g.list("names")).map { it["id"].text } + g.jsonObject.getValue("river").list("streams").map { it["id"].text } }
+        val key = c.ask("graph").jsonObject.getValue("river").list("streams").first { it["more"].text == "0" && !it["id"].text.contains(":") }["id"].text; assertTrue(key in all())
+        c.ask("hide", """{"key":"$key","on":true}"""); assertFalse(key in all()); c.ask("hide", """{"key":"$key","on":false}"""); assertTrue(key in all())
     }
 
     @Test fun `a habit seen in the days can be kept or turned down`() = core().use { c ->

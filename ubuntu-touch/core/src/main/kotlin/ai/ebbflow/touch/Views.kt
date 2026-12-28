@@ -13,7 +13,13 @@ import ai.ebbflow.rhythm.Habits
 import ai.ebbflow.rhythm.HabitHow
 import ai.ebbflow.rhythm.Ledger
 import ai.ebbflow.rhythm.LifeEdge
+import ai.ebbflow.rhythm.Join
 import ai.ebbflow.rhythm.LifeGraph
+import ai.ebbflow.rhythm.River
+import ai.ebbflow.rhythm.Rivers
+import ai.ebbflow.rhythm.Run
+import ai.ebbflow.rhythm.Step
+import ai.ebbflow.rhythm.Thing
 import ai.ebbflow.rhythm.Like
 import ai.ebbflow.rhythm.LinkView
 import ai.ebbflow.rhythm.LinkWord
@@ -53,7 +59,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
 /** Each screen as numbers and short words, worked out from one [Analysis] by the engine's own views. */
-internal class Views(private val ledger: Ledger, val analysis: Analysis, private val store: SqliteStore, private val zone: TimeZone) {
+internal class Views(private val ledger: Ledger, val analysis: Analysis, private val store: SqliteStore, private val zone: TimeZone, /** The graphs of this analysis: worked out once, asked for with every tap. */ private val maps: MutableMap<Boolean, LifeGraph> = HashMap()) {
     private val devices: List<SourceRef> = store.devices()
     private val a = analysis
     private val today = a.today
@@ -68,7 +74,6 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     private fun unit(key: String): String = Signals.kindOf(key, a.days.unit(key)).unit
     private fun say(key: String, v: Double) = Say.value(key, v, unit(key))
     private val views = a.views
-    private val life: LifeGraph by lazy { LifeGraph.of(a) }
     private fun app(key: String) = key.startsWith(Signals.APP_MINUTES_PREFIX)
 
     /** `phone` stands for this phone; the window has the word. */
@@ -286,26 +291,55 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
         }
     }
 
-    /** The living map, one frame a month, or where the numbers come from. */
-    fun graph(withSources: Boolean, month: String?): JsonElement {
-        val g = if (withSources) LifeGraph.sources(a) { device(it) } else life
+    /** One thing as a river: what comes first runs in, what follows runs out. The person's life, one frame a month, or where the numbers come from. */
+    fun graph(withSources: Boolean, month: String?, asked: String? = null, type: Float = 1f, page: Map<Run, Int> = emptyMap()): JsonElement {
+        val g = maps.getOrPut(withSources) { if (withSources) LifeGraph.sources(a) { device(it) } else LifeGraph.of(a) }
         val frame = g.frames.firstOrNull { it.until.toString() == month } ?: g.frames.last(); val now = frame === g.frames.last()
-        val alive = frame.alive.toHashSet(); val cells = g.map.cells.associateBy { it.id }
-        val joins = (frame.links + g.edges).filter { it.a in alive && it.b in alive }
+        val first = Rivers.mains(g); val main = asked?.takeIf { g.node(it) != null } ?: first.firstOrNull(); val lit = main != null && main == asked
+        val all = Rivers.joins(g, frame); val found = found()
+        fun name(id: String) = g.node(id)?.label ?: id
+        fun view(e: LifeEdge) = if (e.relation == Relation.LINK && now) found.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } else null
+        fun measures(j: Join) = j.of.first().relation == Relation.MEASURES
         return buildJsonObject {
-            put("tall", g.map.tall)
-            put("nodes", buildJsonArray { g.nodes.forEach { n -> val c = cells[n.id] ?: return@forEach; addJsonObject {
-                put("id", n.id); put("label", n.label); put("kind", n.kind.name.lowercase()); put("category", n.category.name.lowercase()); put("alive", n.id in alive); put("links", joins.count { it.a == n.id || it.b == n.id }); put("x", c.x); put("y", c.y); put("corners", JsonArray(c.corners.map(::JsonPrimitive)))
-            } } })
-            put("edges", buildJsonArray { joins.forEach { e -> addJsonObject { put("a", e.a); put("b", e.b); put("link", e.relation == Relation.LINK); put("step", e.step?.ordinal ?: 0); put("up", e.effect >= 0); put("lag", e.lag); put("word", relation(e, true)); put("back", relation(e, false)) } } })
+            put("nodes", buildJsonArray { g.nodes.filter { it.kind != Thing.RULE }.forEach { n -> addJsonObject { put("id", n.id); put("label", n.label); put("kind", n.kind.name.lowercase()) } } })
+            put("names", buildJsonArray { (if (main in first) first else listOfNotNull(main) + first).forEach { addJsonObject { put("id", it); put("label", name(it)) } } })
             put("months", if (withSources) JsonArray(emptyList()) else buildJsonArray { g.frames.reversed().forEach { f -> addJsonObject { put("id", if (f === g.frames.last()) "" else f.until.toString()); put("label", if (f === g.frames.last()) "Now" else f.label) } } })
-            if (now && !withSources) links().forEach { (k, v) -> put(k, v) } else { put("links", JsonArray(emptyList())); put("explained", JsonArray(emptyList())); put("aside", JsonArray(emptyList())); put("days", 0); put("needs", 0) }
-            put("hasSources", a.sources.nodes.any { it.kind == SourceGraph.Kind.DEVICE })
+            put("hasSources", a.sources.nodes.any { it.kind == SourceGraph.Kind.DEVICE }); put("anyLinks", frame.links.isNotEmpty())
+            if (main == null) return@buildJsonObject
+            val near = Rivers.joins(g, frame, main).filter { it.a == main || it.b == main }; val ruled = g.edges.filter { it.relation == Relation.SETTLES }.map { it.b }.toSet()
+            put("main", buildJsonObject { val n = g.node(main)!!; put("id", main); put("label", n.label); put("kind", n.kind.name.lowercase()); put("ruled", main in ruled) })
+            put("river", river(g, Rivers.of(g, main, frame, type, page), near, now, ruled))
+            // What is joined to it, each thing once; a night's parts say the same as the night, so they wait.
+            fun joined(j: Join, e: LifeEdge = j.of.first()) = view(e)?.let { buildJsonObject { put("link", link(it)) } } ?: buildJsonObject { put("label", name(j.other(main)))
+                put("word", when { e.relation == Relation.LINK -> if (now) relation(e, true) else "Together in those three months"; measures(j) && withSources -> if (j.b in ruled) lead(e) else ""; else -> relation(e, e.a == main) }) }
+            put("joined", buildJsonArray { if (lit || withSources) near.forEach { add(joined(it)) } }); put("parts", buildJsonArray { if (lit) near.flatMap { it.of.drop(1) }.mapNotNull(::view).forEach { add(link(it)) } })
+            if (withSources) put("others", buildJsonArray { first.filter { it != main }.forEach { id -> val told = all.filter(::measures); addJsonObject { put("id", id); put("label", name(id))
+                put("word", if (g.node(id)!!.kind == Thing.SOURCE) Say.count(told.count { it.a == id }, "measure") else Say.count(told.count { it.b == id }, "source")) } } })
+            else if (now) { links().forEach { (k, v) -> put(k, v) }
+                fun apart(x: String, y: String) = !lit || (x != main && y != main)
+                val sure = all.filter { apart(it.a, it.b) }.mapNotNull { j -> j.of.firstNotNullOfOrNull(::view) }; put("links", buildJsonArray { (sure + found.filter { it !in sure && apart(it.a, it.b) && near.none { j -> lit && j.of.any { e -> e.a == it.a && e.b == it.b } } }).forEach { add(link(it)) } }); put("sure", sure.size) }
         }
+    }
+    private fun lead(e: LifeEdge) = if (e.effect >= .005f) "Leads ${(e.effect * 100).toInt()}% of days" else "Compared"
+    /** The drawing in numbers, and what stands in it: a number only where it was found between the two themselves, and only for now. */
+    private fun river(g: LifeGraph, r: River, near: List<Join>, now: Boolean, ruled: Set<String>) = buildJsonObject {
+        fun banks(l: List<Float>) = JsonArray(l.map { JsonPrimitive(Math.round(it * 1e4) / 1e4) })
+        val label = g.node(r.main)!!.label
+        val before = near.count { it.directed && it.b == r.main }; val after = near.count { it.directed && it.a == r.main }; val along = near.size - before - after
+        put("label", label); put("aloud", listOfNotNull(label, "$before before".takeIf { before > 0 }, "$after after".takeIf { after > 0 }, "$along beside".takeIf { along > 0 }).joinToString(", "))
+        put("tall", r.tall); put("top", r.top); put("bottom", r.bottom); put("left", banks(r.left)); put("right", banks(r.right))
+        put("streams", buildJsonArray { r.streams.forEach { s -> addJsonObject {
+            put("id", s.id); put("run", s.run.name.lowercase()); put("grain", s.grain.name.lowercase()); put("strength", s.strength); put("more", s.more); put("from", s.from); put("to", s.to); put("reach", s.reach); put("left", banks(s.left)); put("right", banks(s.right))
+            val j = s.join; if (j == null) { put("aloud", "${s.more} more"); return@addJsonObject }
+            val e = j.of.first().takeIf { it.relation != Relation.LINK || (j.own != null && now) }; val name = g.node(s.id)?.label ?: s.id; put("label", name)
+            val does = when { e == null -> null; e.relation == Relation.LINK -> a.linkViews.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag }?.effect; e.relation == Relation.MEASURES && e.effect > 0 && j.b in ruled -> "${(e.effect * 100).toInt()}% of days"; else -> null }
+            does?.let { put("does", it) }
+            put("aloud", listOfNotNull(name, if (!j.directed) "same day as $label" else if (j.b == r.main) "before $label" else "after $label", does, e?.takeIf { it.relation == Relation.LINK }?.let { Say.step(it.step ?: Step.E1) }).joinToString(", "))
+        } } })
     }
     /** What joins two things, read from the first or from the second. */
     private fun relation(e: LifeEdge, first: Boolean) = when (e.relation) {
-        Relation.LINK -> Say.step(e.step ?: ai.ebbflow.rhythm.Step.E1); Relation.MEASURED_BY -> if (first) "Measured by" else "Measures"; Relation.DELIVERS -> if (first) "Passes on" else "Comes through"
+        Relation.LINK -> Say.step(e.step ?: Step.E1); Relation.MEASURED_BY -> if (first) "Measured by" else "Measures"; Relation.DELIVERS -> if (first) "Passes on" else "Comes through"
         Relation.SETTLES -> if (first) "Settles" else "Settled by"; Relation.EXPLAINS -> if (first) "Covers a change" else "May explain a change"; Relation.TRUE_ON -> "Differs at weekends"
         Relation.CHANGES -> if (first) "Changes" else "Changed by"; Relation.MEASURES -> if (first) "Watches" else "Watched by"; Relation.PART_OF -> "Part of"
     }

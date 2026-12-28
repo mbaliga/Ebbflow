@@ -17,6 +17,7 @@ import ai.ebbflow.rhythm.Observation
 import ai.ebbflow.rhythm.Resolution
 import ai.ebbflow.rhythm.Resolver
 import ai.ebbflow.rhythm.SampleRecord
+import ai.ebbflow.rhythm.Run
 import ai.ebbflow.rhythm.Say
 import ai.ebbflow.rhythm.SelfTest
 import ai.ebbflow.rhythm.SelfTests
@@ -83,10 +84,11 @@ class Core(
         if (own.text(UNWIPED) != null) runCatching { own.scrub(); own.putText(UNWIPED, null) } // the phone was too full then
     }
 
+    private val maps = HashMap<Boolean, ai.ebbflow.rhythm.LifeGraph>()
     /** The analysis is worked out once and again only after something changed or the hour did. */
     private fun view(): Views {
-        val a = worked?.takeIf { it.today == ledger.today() && it.hour == hour() } ?: ledger.run { settleChanged(); analyse().let { if (this@Core.store.lost) { this@Core.store.lost = false; settleAll(); analyse() } else it } }.also { worked = it }
-        return Views(ledger, a, store, zone())
+        val a = worked?.takeIf { it.today == ledger.today() && it.hour == hour() } ?: ledger.run { settleChanged(); analyse().let { if (this@Core.store.lost) { this@Core.store.lost = false; settleAll(); analyse() } else it } }.also { worked = it; maps.clear() }
+        return Views(ledger, a, store, zone(), maps)
     }
     private fun hour() = java.time.Instant.ofEpochMilli(now()).atZone(ZoneId.of(zone().id)).hour
     private fun now() = clock().toEpochMilliseconds()
@@ -101,7 +103,7 @@ class Core(
         "habits" -> view().habits()
         "links" -> view().links()
         "link" -> view().link(a.text("a"), a.text("b"), (a.number("lag") ?: 0.0).toInt())
-        "graph" -> view().graph(a.flag("sources"), a.maybe("month"))
+        "graph" -> view().graph(a.flag("sources"), a.maybe("month"), a.maybe("main"), (a.maybe("type")?.toFloatOrNull() ?: 1f).coerceIn(1f, 1.5f), Run.entries.associateWith { a.maybe("turn." + it.name.lowercase())?.toIntOrNull() ?: 0 })
         "weeks" -> view().weeks()
         "year" -> view().year(a.maybe("key"))
         "thing" -> view().thing(a.text("key"))
