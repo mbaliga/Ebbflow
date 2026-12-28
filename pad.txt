@@ -1,0 +1,16 @@
+Writing result bundle at path:
+	/Users/runner/work/Ebbflow/Ebbflow/ios/pictures/pad.xcresult
+
+--- xcodebuild: WARNING: Using the first of multiple matching destinations:
+{ platform:iOS Simulator, arch:arm64, id:841ABD24-B6C9-421B-A1DA-AF75DFD7C874, OS:26.5, name:iPad Pro 13-inch (M5) }
+{ platform:iOS Simulator, arch:x86_64, id:841ABD24-B6C9-421B-A1DA-AF75DFD7C874, OS:26.5, name:iPad Pro 13-inch (M5) }
+2026-12-28 13:16:13.605 xcodebuild[85019:213597] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-28 13:16:13.606 xcodebuild[85019:213597] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-28 13:19:47.377 xcodebuild[85019:213597] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-28 13:19:47.377 xcodebuild[85019:213597] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-28 13:31:59.286 xcodebuild[85019:213597] [MT] IDETestOperationsObserverDebug: 1147.745 elapsed -- Testing started completed.
+2026-12-28 13:31:59.290 xcodebuild[85019:213597] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-28 13:31:59.290 xcodebuild[85019:213597] [MT] IDETestOperationsObserverDebug: 1147.745 sec, +1147.745 sec -- end
+** TEST FAILED **
+
+Testing started
