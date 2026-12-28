@@ -13,6 +13,8 @@ enum Look {
     static let button = dynamic(light: .init(argb: 0xFF5B46D9), dark: .init(argb: 0xFF6650E0))
     /// Radium is a glow, so on white it gets an ink rim wherever it is drawn (`Lit`).
     static let radium = dynamic(light: .init(argb: 0xFFA9D63A), dark: .init(argb: 0xFFCCEC75))
+    /// Radium as it glows in the dark, for a large face on white that has an ink rim of its own.
+    static let glow = Color(uiColor: HyleRGBA(argb: 0xFFCCEC75).uiColor)
     static let warn = dynamic(light: .init(argb: 0xFF8A5400), dark: HyleTokens.Color.colorPaletteSignalWarning)
 
     static let edge: CGFloat = 20

@@ -71,7 +71,7 @@ final class JourneyTests: XCTestCase {
     func testHealth() {
         app.launchEnvironment["EBBFLOW_JOURNEY"] = "health"; app.launch()
         // A slow simulator takes its time before it asks.
-        for wait in [180.0, 40] {
+        for wait in [180.0, 40, 40] {
             let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Turn On All' OR label == 'Turn All Categories On'")).firstMatch
             guard all.waitForExistence(timeout: wait) else { break }
             shot("health-sheet"); all.tap(); app.buttons["Allow"].firstMatch.tap()

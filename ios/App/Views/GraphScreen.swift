@@ -18,6 +18,7 @@ struct GraphScreen: View {
     @State private var parts = false
     @State private var search = ""
     @State private var finding = false
+    @FocusState private var typing: Bool
     @ScaledMetric(relativeTo: .body) private var hundred: CGFloat = 100
 
     private struct Where: Hashable { var sources: Bool, id: String, month: Int, type: Float, up, down, side: Int }
@@ -25,7 +26,7 @@ struct GraphScreen: View {
 
     var body: some View {
         let at = Where(sources: sources, id: focus, month: month, type: Float(min(max(hundred / 100, 1), 1.5)), up: up, down: down, side: side)
-        let _ = (lit, way, all, parts, search)
+        let _ = (lit, way, all, parts, search, finding)
         ScrollView {
             Asking(at, { $0.river(sources: at.sources, id: at.id, month: Int32(at.month), type: at.type, up: Int32(at.up), down: Int32(at.down), side: Int32(at.side)) }) { (p: RiverPicture) in
                 if let main = p.main { river(p, main) } else { Empty(symbol: "circle.hexagongrid", button: "See a sample", note: p.note) { Task { await model.enterSample() } }.padding(.horizontal, Look.edge) }
@@ -33,7 +34,8 @@ struct GraphScreen: View {
             .padding(.bottom, 40)
         }
         .background(Look.ground).navigationTitle("Graph").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, isPresented: $finding, prompt: "Find")
+        // The drawing gets the room: the field comes when it is asked for.
+        .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Find", systemImage: finding ? "xmark" : "magnifyingglass") { finding.toggle(); search = "" }.accessibilityLabel(finding ? "Close" : "Find") } }
         .toolbar { ToolbarItem(placement: .principal) { Picker("Map", selection: $sources) { Text("Life").tag(false); Text("Sources").tag(true) }.pickerStyle(.segmented).frame(maxWidth: 200) } }
         .onChange(of: sources) { clear(); focus = ""; lit = false; month = -1 }
         .sensoryFeedback(.selection, trigger: focus)
@@ -44,7 +46,10 @@ struct GraphScreen: View {
 
     private func river(_ p: RiverPicture, _ main: ThingRow) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !search.isEmpty { hits(p).padding(.horizontal, Look.edge) }
+            if finding {
+                TextField("Find", text: $search).textFieldStyle(.roundedBorder).focused($typing).onAppear { typing = true }.padding(.horizontal, Look.edge).padding(.vertical, 6)
+                hits(p).padding(.horizontal, Look.edge)
+            }
             NameRow(names: p.mains, chosen: main.key) { to($0) }
             RiverView(p: p, lit: lit, way: way) { s in
                 switch s.run {

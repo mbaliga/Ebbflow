@@ -142,12 +142,20 @@ struct RiverArt {
     /// The band. Its open edges swell, its closed ones are round.
     private func water() -> Path {
         guard let l0 = p.left.first, let r0 = p.right.first, let l1 = p.left.last, let r1 = p.right.last else { return Path() }
-        let h = 40; var q = Path()
+        let h = 40, n = p.left.count, l = bank(p.left, p.top, p.bottom), r = bank(p.right, p.top, p.bottom); var q = Path()
+        guard n > 2, r.count == n else { return q }
+        // The last step round a closed end is the steepest, so it is drawn as the bend it is.
+        let step = (p.bottom - p.top) / Double(n - 1), near = 0.11 - step, bend = CGFloat(near > 0 ? step * near / (0.11 * 0.11 - near * near).squareRoot() * w : 0)
+        let a = up ? 0 : 1, b = down ? n - 1 : n - 2
         q.move(to: at(l0, p.top - (up ? Self.swell(l0) : 0)))
         if up { for i in 1...h { let x = l0 + (r0 - l0) * Double(i) / Double(h); q.addLine(to: at(x, p.top - Self.swell(x))) } }
-        curve(&q, bank(p.right, p.top, p.bottom), start: false)
+        if !up { q.addLine(to: r[0]); q.addQuadCurve(to: r[1], control: CGPoint(x: r[1].x - bend, y: r[0].y)) }
+        curve(&q, Array(r[a...b]), start: false)
+        if !down { q.addQuadCurve(to: r[n - 1], control: CGPoint(x: r[n - 2].x - bend, y: r[n - 1].y)); q.addLine(to: l[n - 1]); q.addQuadCurve(to: l[n - 2], control: CGPoint(x: l[n - 2].x + bend, y: l[n - 1].y)) }
         if down { for i in stride(from: h, through: 0, by: -1) { let x = l1 + (r1 - l1) * Double(i) / Double(h); q.addLine(to: at(x, p.bottom - Self.swell(x))) } }
-        curve(&q, bank(p.left, p.top, p.bottom).reversed(), start: false); q.closeSubpath(); return q
+        curve(&q, l[a...b].reversed(), start: false)
+        if !up { q.addQuadCurve(to: l[0], control: CGPoint(x: l[1].x + bend, y: l[0].y)) }
+        q.closeSubpath(); return q
     }
 
     /// How much ink there is at a point of the stream.
@@ -231,7 +239,7 @@ struct RiverArt {
             c.fill(band, with: .linearGradient(light, startPoint: at(0, p.top - 0.035), endPoint: at(0, p.bottom + 0.035)))
         } else {
             let rim: CGFloat = 5; var inside = c
-            inside.clip(to: band.offsetBy(dx: 0, dy: up ? rim : 0)); inside.fill(band.offsetBy(dx: 0, dy: down ? -rim : 0), with: .color(Look.radium))
+            inside.clip(to: band.offsetBy(dx: 0, dy: up ? rim : 0)); inside.fill(band.offsetBy(dx: 0, dy: down ? -rim : 0), with: .color(Look.glow))
         }
     }
 }

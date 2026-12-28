@@ -17,7 +17,9 @@ enum Fixtures {
         let store = HKHealthStore()
         let steps = HKQuantityType(.stepCount), hr = HKQuantityType(.heartRate), rest = HKQuantityType(.restingHeartRate), sleep = HKCategoryType(.sleepAnalysis), water = HKQuantityType(.dietaryWater)
         let write: Set<HKSampleType> = [steps, hr, rest, sleep, water, .workoutType()]
-        try await store.requestAuthorization(toShare: write, read: Set(HealthTypes.all.filter { !$0.sensitive }.map(\.sampleType)))
+        let read: Set<HKObjectType> = Set(HealthTypes.all.filter { !$0.sensitive }.map(\.sampleType))
+        // A slow simulator can let the question time out. It is asked again then.
+        for _ in 0..<3 { do { try await store.requestAuthorization(toShare: write, read: read); break } catch { try? await Task.sleep(for: .seconds(5)) } }
         func device(_ maker: String, _ model: String) -> HKDevice { HKDevice(name: model, manufacturer: maker, model: model, hardwareVersion: nil, firmwareVersion: nil, softwareVersion: nil, localIdentifier: nil, udiDeviceIdentifier: nil) }
         let watch = device("Garmin", "Forerunner 265"), ring = device("Oura", "Ring 4"), phone = device("Acme", "Pocket pedometer")
         let cal = Calendar.current, today = cal.startOfDay(for: .now), bpm = HKUnit.count().unitDivided(by: .minute())
