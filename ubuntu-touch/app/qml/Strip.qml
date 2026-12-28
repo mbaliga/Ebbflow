@@ -7,11 +7,11 @@ Flickable {
     property var options: [] // [{id, label}]
     property string value: ""
     signal picked(string id)
-    height: row.height; contentWidth: row.width; flickableDirection: Flickable.HorizontalFlick; boundsBehavior: Flickable.StopAtBounds; clip: true
+    height: row.height + Ui.dp(8); contentWidth: row.width; flickableDirection: Flickable.HorizontalFlick; boundsBehavior: Flickable.StopAtBounds; clip: true
     function show(i) { contentX = Math.max(0, Math.min(i.x - Ui.dp(22), contentWidth - width)) }
     Behavior on contentX { enabled: !strip.moving; NumberAnimation { duration: 160 } }
     Row {
-        id: row
+        id: row; y: Ui.dp(4)
         Repeater {
             model: strip.options
             Press { id: one; width: t.implicitWidth + Ui.dp(22); name: modelData.label; on: modelData.id === strip.value; checkable: true; onClicked: strip.picked(modelData.id); onActiveFocusChanged: if (activeFocus) strip.show(one); onOnChanged: if (on) strip.show(one); Component.onCompleted: if (on) Qt.callLater(function() { if (one) strip.show(one) })

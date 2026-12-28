@@ -112,7 +112,7 @@ void ink(QPainter *p, const Bed &r, const Stream &s, qreal w, qreal u, const QCo
 
 /// Words in the largest size there is room for.
 struct Said { QStringList lines; QFont font; qreal line = 0; qreal height() const { return lines.size() * line; } };
-QStringList wrap(const QString &text, const QFontMetricsF &m, qreal room) { QStringList out; for (const QString &word : text.split(' ', Qt::SkipEmptyParts)) { if (!out.isEmpty() && m.horizontalAdvance(out.last() + ' ' + word) <= room) out.last() += ' ' + word; else out << word; } return out; }
+QStringList wrap(const QString &text, const QFontMetricsF &m, qreal room) { QStringList out; const QStringList words = text.simplified().split(' '); for (const QString &word : words) { if (!out.isEmpty() && m.horizontalAdvance(out.last() + ' ' + word) <= room) out.last() += ' ' + word; else out << word; } return out; }
 Said fit(const QString &text, qreal room, std::initializer_list<qreal> sizes, int lines, const std::function<QFont(qreal)> &font)
 {
     // Two lines in a smaller size read better than three in a larger one.

@@ -69,7 +69,7 @@ Page {
     Word { visible: page.one !== null && page.d.parts.length > 0; text: page.more ? qsTr("Less") : !page.one ? "" : qsTr("%1 more").arg(page.d.parts.length); onClicked: page.more = !page.more }
 
     readonly property var links: d && d.links || []
-    readonly property int few: Math.min(6, d && d.sure || 0)
+    readonly property int few: Math.min(6, d && d.sure || links.length)
     Section { visible: page.links.length > 0; text: page.one ? qsTr("Other links") : qsTr("Links"); about: qsTr("What comes first runs in from above, what follows runs out below. Beside it: the same day. The further the ink reaches, the surer.") }
     Repeater { model: page.all ? page.links : page.links.slice(0, page.few); LinkRow { l: modelData } }
     Word { visible: page.links.length > page.few; text: page.all ? qsTr("Less") : qsTr("All %1").arg(page.links.length); onClicked: page.all = !page.all }

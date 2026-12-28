@@ -172,6 +172,13 @@ val old = c.ask("graph", """{"month":${g.list("months")[1]["id"]}}"""); assertEq
         assertEquals("gone, so it opens where it always does", main, river("""{"main":"nothing"}""").getValue("main").jsonObject["id"]!!.text)
     }
 
+    @Test fun `a link that was put away runs in no river, and comes back`() = core().use { c ->
+        c.ask("sample", """{"on":true}""")
+        fun joined(x: String, y: String) = c.ask("graph", """{"main":"$x","lit":true}""").let { g -> (g.list("joined").mapNotNull { it.jsonObject["link"] } + g.list("parts") + g.list("links")).any { it["a"].text == x && it["b"].text == y } to g.jsonObject.getValue("river").list("streams").any { it["id"].text == y } }
+        for (say in listOf("no", "forget")) { val l = c.ask("links").list("links").first { l -> joined(l["a"].text, l["b"].text) == (true to true) }; val x = l["a"].text; val y = l["b"].text
+            c.ask("word", """{"a":"$x","b":"$y","say":"$say"}"""); assertEquals("$say $x $y", false to false, joined(x, y)); c.ask("word", """{"a":"$x","b":"$y"}"""); assertEquals(true to true, joined(x, y)) }
+    }
+
     @Test fun `a signal that is off or hidden is not in the river`() = core().use { c ->
         c.ask("sample", """{"on":true}"""); fun all() = c.ask("graph").let { g -> (g.list("nodes") + g.list("names")).map { it["id"].text } + g.jsonObject.getValue("river").list("streams").map { it["id"].text } }
         val key = c.ask("graph").jsonObject.getValue("river").list("streams").first { it["more"].text == "0" && !it["id"].text.contains(":") }["id"].text; assertTrue(key in all())
