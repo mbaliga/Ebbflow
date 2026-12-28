@@ -40,6 +40,18 @@
   "shot": "08c-graph-chosen"
  },
  {
+  "do": "stage.children[3].item.flick.contentY = 560",
+  "shot": "08d-graph-joined"
+ },
+ {
+  "do": "stage.children[3].item.flick.contentY = 0; stage.children[3].item.go('hr.resting', [0, 1])",
+  "shot": "08e-graph-downstream"
+ },
+ {
+  "do": "stage.children[3].item.step(1)",
+  "shot": "08f-graph-next"
+ },
+ {
   "do": "stage.children[3].item.pick(''); stage.children[3].item.sources = true; stage.children[3].item.reload()",
   "shot": "09-graph-devices"
  },

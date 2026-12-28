@@ -160,7 +160,7 @@ val old = c.ask("graph", """{"month":${g.list("months")[1]["id"]}}"""); assertEq
         val g = river(); val main = g.getValue("main").jsonObject["id"]!!.text; assertEquals(main, g.list("names")[0]["id"].text); assertTrue(streams(g).isNotEmpty()); assertEquals("names only until asked", 0, g.list("joined").size)
         assertTrue(streams(g).all { it["aloud"].text.isNotBlank() && it.jsonObject.getValue("left").jsonArray.size == it.jsonObject.getValue("right").jsonArray.size })
         // Every link is listed once: with the main thing, or as another.
-        val on = river("""{"main":"$main"}"""); fun pair(l: JsonElement) = l["a"].text to l["b"].text
+        val on = river("""{"main":"$main","lit":true}"""); fun pair(l: JsonElement) = l["a"].text to l["b"].text
         val with = on.list("joined").mapNotNull { it.jsonObject["link"] }.map(::pair) + on.list("parts").map(::pair); val rest = on.list("links").map(::pair); assertTrue(with.isNotEmpty()); assertEquals(0, with.intersect(rest.toSet()).size); assertTrue(rest.none { main in listOf(it.first, it.second) })
         assertEquals(c.ask("links").list("links").map(::pair).toSet(), (with + rest).toSet()); assertEquals(c.ask("links").list("links").size, g.list("links").size)
         val next = streams(g).first { it["more"].text == "0" }["id"].text; assertTrue("the way back is a stream too", streams(river("""{"main":"$next"}""")).any { it["id"].text == main || it["more"].text != "0" })

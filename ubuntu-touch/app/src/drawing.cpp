@@ -1,7 +1,6 @@
 #include "drawing.h"
 #include <QHash>
 #include <QJSValue>
-#include <QSet>
 #include <QPainter>
 #include <QPainterPath>
 #include <QtMath>
@@ -31,11 +30,11 @@ QPainterPath rounded(const QPolygonF &side, qreal keep = 0.72)
 Drawing::Drawing(QQuickItem *parent) : QQuickPaintedItem(parent)
 {
     setAntialiasing(true);
-    connect(this, &Drawing::changed, this, [this] { m_grown = false; update(); });
+    connect(this, &Drawing::changed, this, [this] { update(); });
 }
 
 void Drawing::setFigure(const QVariant &v) { m_figure = v.userType() == qMetaTypeId<QJSValue>() ? v.value<QJSValue>().toVariant() : v; emit changed(); }
-void Drawing::geometryChanged(const QRectF &now, const QRectF &before) { m_grown = false; QQuickPaintedItem::geometryChanged(now, before); update(); }
+void Drawing::geometryChanged(const QRectF &now, const QRectF &before) { QQuickPaintedItem::geometryChanged(now, before); update(); }
 
 QFont Drawing::letters(qreal size) const { QFont f(QStringLiteral("Hyle Grotesk Plus")); f.setPixelSize(qMax(1, qRound(u(size) * m_textScale))); return f; }
 
@@ -44,7 +43,7 @@ void Drawing::paint(QPainter *p)
     p->setRenderHint(QPainter::Antialiasing);
     static const QHash<QString, void (Drawing::*)(QPainter *)> how {
         {"spread", &Drawing::spread}, {"columns", &Drawing::columns}, {"lanes", &Drawing::lanes}, {"hours", &Drawing::hours}, {"strip", &Drawing::strip},
-        {"grid", &Drawing::grid}, {"swatch", &Drawing::swatch}, {"cell", &Drawing::cell}, {"strength", &Drawing::strength}, {"graph", &Drawing::graph}, {"year", &Drawing::year}, {"plan", &Drawing::plan}};
+        {"grid", &Drawing::grid}, {"swatch", &Drawing::swatch}, {"cell", &Drawing::cell}, {"strength", &Drawing::strength}, {"river", &Drawing::river}, {"year", &Drawing::year}, {"plan", &Drawing::plan}};
     if (const auto f = how.value(m_kind)) (this->*f)(p);
 }
 
@@ -240,74 +239,4 @@ void Drawing::plan(QPainter *p)
         p->setPen(QPen(k, u(1.2))); p->setBrush(on ? QBrush(k) : Qt::NoBrush); p->drawPath(rounded(s, .5));
         if (i == now) { p->setBrush(Qt::NoBrush); p->drawEllipse(c, w * .46, w * .46); }
     }
-}
-
-// The graph: a tissue. The engine grows the cells, the same on every platform; here their corners are rounded and their walls set apart.
-
-void Drawing::grow()
-{
-    m_grown = true; m_cells.clear();
-    const QVariantMap g = map(m_figure); const QVariantList nodes = list(g["nodes"]); const qreal tall = num(g["tall"], 1); if (nodes.isEmpty() || width() < 10 || height() < 10) return;
-    const qreal sx = width(), sy = height() / tall;
-    for (const QVariant &v : nodes) {
-        const QVariantMap n = map(v); Cell c; c.id = n["id"].toString(); c.label = n["label"].toString(); c.links = n["links"].toInt(); c.alive = n["alive"].toBool(); c.at = QPointF(num(n["x"], .5) * sx, num(n["y"], .5) * sy);
-        const QString kind = n["kind"].toString(), category = n["category"].toString();
-        c.texture = kind == "event" || kind == "context" ? 3 : kind == "test" || kind == "rule" ? 5 : kind == "behaviour" || kind == "state" ? 4 : kind == "source" ? 0 : category == "sleep" || category == "heart" ? 1 : category == "device" ? 2 : category == "practice" || category == "mind" ? 4 : 0;
-        const QVariantList xy = list(n["corners"]); QPolygonF q;
-        for (int i = 0; i + 1 < xy.size(); i += 2) {
-            QPointF at(num(xy[i]) * sx, num(xy[i + 1]) * sy); const QPointF in = c.at - at; const qreal len = std::hypot(in.x(), in.y()); if (len > 1) at += in / len * u(2.4);
-            // Corners closer together than this are one corner.
-            if (q.isEmpty() || std::hypot(at.x() - q.last().x(), at.y() - q.last().y()) > u(8)) q << at;
-        }
-        if (q.size() > 3 && std::hypot(q.first().x() - q.last().x(), q.first().y() - q.last().y()) < u(8)) q.removeLast();
-        if (q.size() < 3) continue;
-        c.shape = rounded(q, .55); c.room = c.shape.boundingRect(); m_cells << c;
-    }
-}
-
-void Drawing::graph(QPainter *p)
-{
-    if (!m_grown) grow();
-    if (m_cells.isEmpty()) return;
-    const QVariantMap g = map(m_figure); QHash<QString, int> at; for (int i = 0; i < m_cells.size(); ++i) at[m_cells[i].id] = i;
-    QSet<QString> with; const auto touches = [&](const QVariantMap &e) { return m_chosen.isEmpty() || e["a"].toString() == m_chosen || e["b"].toString() == m_chosen; };
-    const QVariantList edges = list(g["edges"]);
-    for (const QVariant &v : edges) { const QVariantMap e = map(v); if (touches(e)) with << e["a"].toString() << e["b"].toString(); }
-    for (const Cell &c : qAsConst(m_cells)) {
-        const bool own = c.id == m_chosen, near = c.alive && (m_chosen.isEmpty() ? c.links > 0 : with.contains(c.id));
-        if (own) { QColor w = m_glow; w.setAlphaF(.2); p->fillPath(c.shape, w); }
-        else if (c.alive) fill(p, c.shape, c.texture, faded(c.texture == 0 ? (near ? .1 : .05) : near ? .17 : .06));
-        p->setBrush(Qt::NoBrush); p->setPen(QPen(own ? m_glow : faded(!c.alive ? .1 : near ? .5 : .2), u(own ? 2 : 1.2))); p->drawPath(c.shape);
-    }
-    const auto channel = [&](const QVariantMap &e, qreal wide, QColor c, bool arrow, bool minus) {
-        const int i = at.value(e["a"].toString(), -1), j = at.value(e["b"].toString(), -1); if (i < 0 || j < 0) return;
-        const QPointF a = m_cells[i].at, b = m_cells[j].at, d = b - a; const qreal len = std::hypot(d.x(), d.y()); if (len < 1) return; const QPointF side(-d.y() / len, d.x() / len);
-        const QPointF bend = (a + b) / 2 + side * len * .12; QPainterPath path(a); path.quadTo(bend, b);
-        QPen pen(c, wide, minus ? Qt::DashLine : Qt::SolidLine, minus ? Qt::FlatCap : Qt::RoundCap); if (minus) pen.setDashPattern({3 / qMax(.6, wide / u(3)), 2 / qMax(.6, wide / u(3))}); p->setPen(pen); p->setBrush(Qt::NoBrush); p->drawPath(path);
-        if (!arrow) return; // the next day: a head part of the way along
-        const QPointF m = path.pointAtPercent(.6), n = path.pointAtPercent(.66), t = (n - m) / std::hypot(n.x() - m.x(), n.y() - m.y()), s(-t.y(), t.x()); const qreal z = u(4) + wide / 2;
-        QPainterPath head(m + t * z * 1.5); head.lineTo(m + s * z); head.lineTo(m - s * z); head.closeSubpath(); p->fillPath(head, c);
-    };
-    // With nothing chosen only the surest links are bright; the rest are there, and a press on a cell brings out its own.
-    for (int pass = 0; pass < 2; ++pass) { int seen = 0; for (const QVariant &v : edges) {
-        const QVariantMap e = map(v); const bool link = e["link"].toBool(), lit = touches(e); if (link != (pass == 1)) continue;
-        if (!link) { channel(e, u(1.3), faded(!lit ? .06 : m_chosen.isEmpty() ? .18 : .7), false, false); continue; }
-        const bool bright = lit && (!m_chosen.isEmpty() || seen++ < 9);
-        channel(e, bright ? u(.9 + .6 * e["step"].toInt()) : u(1.2), bright ? m_accent : faded(lit ? .22 : .1), bright && e["lag"].toInt() > 0, !e["up"].toBool());
-    } }
-    for (const Cell &c : qAsConst(m_cells)) {
-        const bool lit = c.alive && (m_chosen.isEmpty() || with.contains(c.id) || c.id == m_chosen);
-        QFont f = letters(12.5); QRectF r(0, 0, 2 * qMin(c.at.x() - c.room.left(), c.room.right() - c.at.x()) - u(14), c.room.height() - u(8)); r.moveCenter(c.at);
-        const int how = Qt::AlignCenter | Qt::TextWordWrap; QRectF need = QFontMetricsF(f).boundingRect(r, how, c.label);
-        for (qreal s = 11.5; s * m_textScale >= 8.5 && (need.height() > r.height() || need.width() > r.width()); s -= 1) { f = letters(s); need = QFontMetricsF(f).boundingRect(r, how, c.label); }
-        QColor back = m_paper; back.setAlphaF(.78); p->setPen(Qt::NoPen); p->setBrush(back); p->drawRoundedRect(need.adjusted(-u(4), -u(1), u(4), u(1)), u(5), u(5));
-        p->setFont(f); p->setPen(c.id == m_chosen ? m_ink : faded(!c.alive ? .25 : lit ? .95 : .4)); p->drawText(r, how, c.label);
-    }
-}
-
-QString Drawing::hit(qreal x, qreal y)
-{
-    if (!m_grown) grow();
-    for (const Cell &c : qAsConst(m_cells)) if (c.shape.contains(QPointF(x, y))) return c.id;
-    return {};
 }

@@ -103,7 +103,7 @@ class Core(
         "habits" -> view().habits()
         "links" -> view().links()
         "link" -> view().link(a.text("a"), a.text("b"), (a.number("lag") ?: 0.0).toInt())
-        "graph" -> view().graph(a.flag("sources"), a.maybe("month"), a.maybe("main"), (a.maybe("type")?.toFloatOrNull() ?: 1f).coerceIn(1f, 1.5f), Run.entries.associateWith { a.maybe("turn." + it.name.lowercase())?.toIntOrNull() ?: 0 })
+        "graph" -> view().graph(a.flag("sources"), a.maybe("month"), a.maybe("main"), a.flag("lit"), (a.maybe("type")?.toFloatOrNull() ?: 1f).coerceIn(1f, 1.5f), Run.entries.associateWith { a.maybe("turn." + it.name.lowercase())?.toIntOrNull() ?: 0 })
         "weeks" -> view().weeks()
         "year" -> view().year(a.maybe("key"))
         "thing" -> view().thing(a.text("key"))

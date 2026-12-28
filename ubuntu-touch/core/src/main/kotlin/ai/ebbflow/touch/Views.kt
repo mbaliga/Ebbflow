@@ -292,10 +292,10 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
     }
 
     /** One thing as a river: what comes first runs in, what follows runs out. The person's life, one frame a month, or where the numbers come from. */
-    fun graph(withSources: Boolean, month: String?, asked: String? = null, type: Float = 1f, page: Map<Run, Int> = emptyMap()): JsonElement {
+    fun graph(withSources: Boolean, month: String?, asked: String? = null, open: Boolean = false, type: Float = 1f, page: Map<Run, Int> = emptyMap()): JsonElement {
         val g = maps.getOrPut(withSources) { if (withSources) LifeGraph.sources(a) { device(it) } else LifeGraph.of(a) }
         val frame = g.frames.firstOrNull { it.until.toString() == month } ?: g.frames.last(); val now = frame === g.frames.last()
-        val first = Rivers.mains(g); val main = asked?.takeIf { g.node(it) != null } ?: first.firstOrNull(); val lit = main != null && main == asked
+        val first = Rivers.mains(g); val main = asked?.takeIf { g.node(it) != null } ?: first.firstOrNull(); val lit = open && main == asked
         val all = Rivers.joins(g, frame); val found = found()
         fun name(id: String) = g.node(id)?.label ?: id
         fun view(e: LifeEdge) = if (e.relation == Relation.LINK && now) found.firstOrNull { it.a == e.a && it.b == e.b && it.lag == e.lag } else null
@@ -326,7 +326,7 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
         fun banks(l: List<Float>) = JsonArray(l.map { JsonPrimitive(Math.round(it * 1e4) / 1e4) })
         val label = g.node(r.main)!!.label
         val before = near.count { it.directed && it.b == r.main }; val after = near.count { it.directed && it.a == r.main }; val along = near.size - before - after
-        put("label", label); put("aloud", listOfNotNull(label, "$before before".takeIf { before > 0 }, "$after after".takeIf { after > 0 }, "$along beside".takeIf { along > 0 }).joinToString(", "))
+        put("id", r.main); put("label", label); put("aloud", listOfNotNull(label, "$before before".takeIf { before > 0 }, "$after after".takeIf { after > 0 }, "$along beside".takeIf { along > 0 }).joinToString(", "))
         put("tall", r.tall); put("top", r.top); put("bottom", r.bottom); put("left", banks(r.left)); put("right", banks(r.right))
         put("streams", buildJsonArray { r.streams.forEach { s -> addJsonObject {
             put("id", s.id); put("run", s.run.name.lowercase()); put("grain", s.grain.name.lowercase()); put("strength", s.strength); put("more", s.more); put("from", s.from); put("to", s.to); put("reach", s.reach); put("left", banks(s.left)); put("right", banks(s.right))

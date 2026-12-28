@@ -10,7 +10,7 @@ Page {
     title: d ? d.title : ""
     under: d && d.days ? Ui.days(d.days) + "   " + d.dates : ""
     function reload() { window.ask("link", { a: a, b: b, lag: lag }, function(x) { if (!page) return; d = x }) }
-    function word(say) { window.act("word", { a: a, b: b, say: say }, qsTr("Set aside"), 1) }
+    function word(say) { window.act("word", { a: a, b: b, say: say }, qsTr("Put away"), 1) }
     readonly property var names: [qsTr("Less"), qsTr("Middle"), qsTr("More")]
     T { width: parent.width; visible: page.d && page.d.effect !== undefined; text: visible ? page.d.effect : ""; size: 40 }
     T { width: parent.width; visible: page.d && page.d.effect !== undefined; soft: true; text: visible ? qsTr("per %1").arg(page.d.per) + (page.lag > 0 ? qsTr(", next day") : "") : "" }

@@ -21,6 +21,14 @@
   "shot": "44-graph"
  },
  {
+  "do": "stage.children[3].item.pick('sleep.minutes')",
+  "shot": "44b-graph-chosen"
+ },
+ {
+  "do": "stage.children[3].item.flick.contentY = 700",
+  "shot": "44c-graph-list"
+ },
+ {
   "do": "push('Signal', {key: 'hr'})",
   "shot": "45-signal"
  },

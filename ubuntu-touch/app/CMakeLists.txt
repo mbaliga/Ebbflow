@@ -17,7 +17,7 @@ foreach(f ${QML} ${FONTS})
 endforeach()
 file(WRITE ${CMAKE_BINARY_DIR}/window.qrc "${QRC}</qresource></RCC>")
 
-add_executable(ebbflow src/main.cpp src/link.cpp src/drawing.cpp src/steps.cpp ${CMAKE_BINARY_DIR}/window.qrc)
+add_executable(ebbflow src/main.cpp src/link.cpp src/drawing.cpp src/river.cpp src/steps.cpp ${CMAKE_BINARY_DIR}/window.qrc)
 target_compile_definitions(ebbflow PRIVATE PACKAGE="${PACKAGE}" VERSION="${VERSION}" $<$<BOOL:${LOOK}>:LOOK>)
 target_compile_options(ebbflow PRIVATE -Wall -Wextra)
 target_link_libraries(ebbflow Qt5::Quick Qt5::Qml Qt5::DBus)
