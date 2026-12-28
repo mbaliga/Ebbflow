@@ -1,0 +1,9 @@
+# First package/parts.sh, then `clickable build` in this folder.
+# CLICKABLE_FRAMEWORK=ubuntu-sdk-20.04.1 makes the package for phones still on 20.04.
+clickable_minimum_required: 8.4.0
+framework: ubuntu-touch-24.04-1.x
+root_dir: ..
+build_dir: ${ROOT}/ubuntu-touch/build/click/${ARCH_TRIPLET}
+builder: custom
+build: bash ${ROOT}/ubuntu-touch/package/in-kit.sh
+kill: ebbflow

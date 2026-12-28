@@ -1,0 +1,4 @@
+{
+    "policy_groups": ["sensors", "audio", "content_exchange", "content_exchange_source"],
+    "policy_version": "@APPARMOR_POLICY@"
+}

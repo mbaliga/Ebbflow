@@ -1,0 +1,111 @@
+# Ebbflow for Ubuntu Touch: the core's tests, the packages, and every screen used in a test setup.
+name: Ubuntu Touch
+on:
+  push:
+    branches: [main]
+    paths: ["ubuntu-touch/**", "core-rhythm/**", ".github/workflows/ubuntu-touch.yml"]
+  pull_request:
+    paths: ["ubuntu-touch/**", "core-rhythm/**", ".github/workflows/ubuntu-touch.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ubuntu-touch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - name: Test, and make the jars
+        run: ./gradlew -p ubuntu-touch/core test jars --console=plain
+      # The engine's build also names a target that only an x64 machine can make, so the jars are made once, here.
+      - uses: actions/upload-artifact@v4
+        with: { name: jars, path: ubuntu-touch/core/build/jars, if-no-files-found: error, retention-days: 3 }
+
+  package:
+    name: Package ${{ matrix.arch }}
+    needs: core
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, machine: ubuntu-24.04-arm } # phones
+          - { arch: amd64, machine: ubuntu-24.04 } # computers
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 40
+    env: { CLICKABLE_NON_INTERACTIVE: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      # The machine's own Java 21 when it has one, so a build does not wait on a download site.
+      - name: Java on this machine
+        id: java
+        run: |
+          home=$(env | grep -iE '^JAVA_HOME_21_(arm64|x64)=' | head -1 | cut -d= -f2-)
+          if [ -d "$home/jmods" ]; then
+            cat "$home/release"
+            echo "JAVA_HOME=$home" >> "$GITHUB_ENV"; echo "$home/bin" >> "$GITHUB_PATH"; echo "found=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.java.outputs.found != 'yes'
+        with: { distribution: temurin, java-version: "21" }
+      - uses: actions/download-artifact@v4
+        with: { name: jars, path: ubuntu-touch/core/build/jars }
+      - name: Java runtime and SQLite
+        run: ubuntu-touch/package/parts.sh
+      - name: Clickable
+        run: |
+          pipx install clickable-ut==8.10.0
+          sudo rm -f /usr/bin/podman # clickable would take it over docker, and it cannot unpack the kit here
+      - name: Package for 24.04, checked by click-review
+        working-directory: ubuntu-touch
+        run: clickable build --arch ${{ matrix.arch }}
+      - name: Package for phones on 20.04
+        if: matrix.arch == 'arm64'
+        working-directory: ubuntu-touch
+        env: { CLICKABLE_FRAMEWORK: ubuntu-sdk-20.04.1, CLICKABLE_BUILD_DIR: "${{ github.workspace }}/ubuntu-touch/build/click-20.04" }
+        run: clickable build --arch ${{ matrix.arch }}
+      - name: Name them apart
+        run: |
+          mkdir -p "$RUNNER_TEMP/out/24.04"; cp ubuntu-touch/build/click/*/*.click "$RUNNER_TEMP/out/24.04/"
+          if [ -d ubuntu-touch/build/click-20.04 ]; then mkdir "$RUNNER_TEMP/out/20.04"; find ubuntu-touch/build/click-20.04 -name '*.click' -exec cp {} "$RUNNER_TEMP/out/20.04/" \;; fi
+          find "$RUNNER_TEMP/out" -name '*.click' -exec sha256sum {} +
+      - uses: actions/upload-artifact@v4
+        with: { name: "ebbflow-ubuntu-touch-${{ matrix.arch }}", path: "${{ runner.temp }}/out", if-no-files-found: error }
+      - name: Test tools
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q --no-install-recommends apparmor-easyprof apparmor-utils cmake g++ qtdeclarative5-dev libqt5svg5-dev qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtquick-layouts \
+            qml-module-qtquick-controls2 qml-module-qtmultimedia qml-module-qtfeedback libgl1-mesa-dri xvfb xauth xdotool openbox sqlite3 dbus python3-dbus python3-gi >/dev/null
+      - name: Inside Ubuntu Touch's confinement
+        run: |
+          git clone -q https://gitlab.com/ubports/development/core/apparmor-easyprof-ubuntu.git "$RUNNER_TEMP/easyprof"
+          git -C "$RUNNER_TEMP/easyprof" checkout -q 7046bcf7f401bcf2472cdadae8468a6456484f87
+          python3 -I ubuntu-touch/tools/confined.py ubuntu-touch/build/click/*/*.click "$RUNNER_TEMP/easyprof" 2404.1
+      - name: The test window
+        run: cmake -S ubuntu-touch/app -B "$RUNNER_TEMP/window" -DLOOK=ON && cmake --build "$RUNNER_TEMP/window" -j4
+      - name: Every screen, in a picture
+        run: |
+          cd ubuntu-touch; for look in sample own large light wide; do tools/look.sh "$RUNNER_TEMP/window/ebbflow" tools/looks/$look.json "$RUNNER_TEMP/pictures"; done
+      - name: By pointer and keyboard
+        run: ubuntu-touch/tools/use.sh "$RUNNER_TEMP/window/ebbflow"
+      - name: With a stand-in step counter
+        run: |
+          sudo -E env "PATH=$PATH" PYTHON=/usr/bin/python3 ubuntu-touch/tools/steps.sh "$RUNNER_TEMP/window/ebbflow" "$RUNNER_TEMP/pictures"
+          sudo -E env "PATH=$PATH" PYTHON=/usr/bin/python3 STILL=1 ubuntu-touch/tools/steps.sh "$RUNNER_TEMP/window/ebbflow"
+      - name: The 20.04 package on 20.04's own Qt
+        if: matrix.arch == 'arm64'
+        run: ubuntu-touch/tools/old-kit.sh ubuntu-touch/build/click-20.04/*.click "$RUNNER_TEMP/pictures/20.04"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "pictures-${{ matrix.arch }}", path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
+      - name: What the confinement refused
+        if: always()
+        run: sudo dmesg | grep -a 'apparmor="DENIED"' | grep -a ebbflow | sed 's/.*apparmor/apparmor/; s/pid=[0-9]* //' | sort | uniq -c | sort -rn | head -40

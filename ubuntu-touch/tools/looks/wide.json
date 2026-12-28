@@ -1,0 +1,4 @@
+[
+ {"do": "width = 1600; height = 1100; change('sample', {on: true})", "wait": 8, "shot": "50-day"},
+ {"do": "home(3)", "shot": "51-graph"}
+]
