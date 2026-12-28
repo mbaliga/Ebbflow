@@ -63,7 +63,7 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
         held?.let { if (it.first == hour) return it.second }
         return ledger.analyse(keep = !halfway).also { held = hour to it }
     }
-    private fun touched() { held = null }
+    private fun touched() { held = null; graphs = null }
 
     /** True halfway through a first import: what is worked out then is shown, but no normal made of two days is put on record. */
     var halfway = false
@@ -146,8 +146,14 @@ class Desk internal constructor(private val store: SqlStore, val sample: Boolean
         return json(HabitsPicture.serializer(), HabitsPicture(monday.toEpochDay(), if (back == 0) v.today else -1, Say.days(monday, monday.plusDays(6), a.today),
             if (back == 0) v.rows else HabitsView.week(a, monday), v.found, v.tests, v.ideas, v.checkin, a.mine.habits.filter { it.remind }.map { it.id }, asks))
     }
-    fun graph(): String = json(LifeGraph.serializer(), LifeGraph.of(a()))
-    fun sourceGraph(): String = json(LifeGraph.serializer(), LifeGraph.sources(a(), ::nameOf))
+    /** The graphs of an analysis, so that a tap in the river makes none anew. */
+    private var graphs: Pair<Analysis, MutableMap<Boolean, LifeGraph>>? = null
+    /** The graph as one river, for the thing [id], or the one joined to most when that is empty or gone. See [RiverReader.picture]. */
+    fun river(sources: Boolean, id: String, month: Int, type: Float, up: Int, down: Int, side: Int): String {
+        val a = a(); val own = graphs?.takeIf { it.first === a } ?: (a to mutableMapOf<Boolean, LifeGraph>()).also { graphs = it }
+        val g = own.second.getOrPut(sources) { if (sources) LifeGraph.sources(a, ::nameOf) else LifeGraph.of(a) }
+        return json(RiverPicture.serializer(), RiverReader(a, g, sources).picture(id, month, type, up, down, side))
+    }
     fun links(): String = json(kotlinx.serialization.builtins.ListSerializer(LinkView.serializer()), a().linkViews.filter { it.explainedBy == null && !it.aside })
     /** Links the person put away, or gave a reason for: each can come back. */
     fun aside(): String = json(kotlinx.serialization.builtins.ListSerializer(LinkView.serializer()), a().linkViews.filter { it.aside || it.reason != null })

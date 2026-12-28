@@ -4,6 +4,7 @@ import ai.ebbflow.rhythm.*
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -184,8 +185,26 @@ class DeskTest {
         val out = File("build/sample").apply { mkdirs() }
         fun keep(name: String, s: String?) { assertNotNull(s, name); File(out, "$name.json").writeText(s) }
         keep("today", d.today(0, -1)); keep("weeks", d.weeks()); keep("year", d.year("steps", 0)); keep("measure", d.measure("sleep.minutes", 0, -1)); keep("habits", d.habits(0))
-        keep("graph", d.graph()); keep("sources", d.sourceGraph()); keep("links", d.links()); keep("aside", d.aside()); keep("joins", d.joins("water.ml")); keep("day", d.day(0, "steps")); keep("settings", d.settings()); keep("rule", d.rule("steps")); keep("plan", d.plan()); keep("reminders", d.reminders())
+        keep("graph", d.river(false, "", -1, 1f, 0, 0, 0)); keep("sources", d.river(true, "", -1, 1f, 0, 0, 0)); keep("links", d.links()); keep("aside", d.aside()); keep("joins", d.joins("water.ml")); keep("day", d.day(0, "steps")); keep("settings", d.settings()); keep("rule", d.rule("steps")); keep("plan", d.plan()); keep("reminders", d.reminders())
         val l = Json.parseToJsonElement(d.links()).jsonArray.first().jsonObject
         keep("link", d.link(l["a"]!!.jsonPrimitive.content, l["b"]!!.jsonPrimitive.content, l["lag"]!!.jsonPrimitive.content.toInt()))
     }
+
+    @Test fun `the river says what is joined, turns its pages and lets what was put away come back`() {
+        val d = Desk.of(SqlStore(JdbcSql()), true, "t", { zone }, { Instant.fromEpochMilliseconds(now) }).also { it.fill() }
+        fun river(id: String = "", month: Int = -1, up: Int = 0, sources: Boolean = false) = obj(d.river(sources, id, month, 1f, up, 0, 0))
+        fun JsonObject.of(k: String) = this[k]!!.jsonPrimitive.content
+        fun JsonObject.list(k: String) = this[k]!!.jsonArray.map { it.jsonObject }
+        val r = river(); val main = r["main"]!!.jsonObject.of("key")
+        assertEquals(main, r.list("mains").first().of("key")); assertTrue(r.list("streams").isNotEmpty()); assertTrue(r.list("streams").any { it["value"] != null }, "links say what they do")
+        r.list("streams").filter { it.of("more") == "0" }.forEach { s -> assertTrue(s.of("aloud").startsWith(s.of("name") + ", ")); assertEquals(River.steps, s["left"]!!.jsonArray.size); assertEquals(s.of("id"), river(s.of("id"))["main"]!!.jsonObject.of("key")) }
+        val all = r["links"]!!.jsonObject; val rest = r["others"]!!.jsonObject; assertTrue(all.list("all").size > rest.list("all").size); assertTrue(rest.list("all").none { it.of("a") == main || it.of("b") == main })
+        // Months gone by say no numbers, and what is no longer there opens on the first.
+        assertTrue(river(main, 2).list("streams").all { it["value"] == null }); assertEquals(main, river("gone")["main"]!!.jsonObject.of("key"))
+        val s = river(sources = true); assertTrue(s.of("ruled").toBoolean()); assertTrue(s.list("joined").any { it.of("hint").startsWith("Leads ") }); assertTrue(s.list("mains").first().of("hint").endsWith("sources"))
+        val l = all.list("all").first(); d.word(l.of("a"), l.of("b"), "forget", null)
+        assertEquals(1, river().list("forgot").size); d.word(l.of("a"), l.of("b"), "", null); assertEquals(0, river().list("forgot").size)
+    }
+
+    @Test fun `an empty record has no river`() { val r = obj(desk().river(false, "", -1, 1f, 0, 0, 0)); assertEquals(null, r["main"]); assertEquals("Needs a week of readings.", r["note"]!!.jsonPrimitive.content) }
 }
