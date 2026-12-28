@@ -35,9 +35,10 @@ struct Bed {
         if (wide > 0 && high > 0 && tall > 0) flat = qBound(.5, high / wide / tall, 1.0);
         tall *= flat; top *= flat; bottom *= flat; for (Stream &s : streams) { s.from *= flat; s.to *= flat; } }
     bool drawn() const { return tall > 0 && left.size() > 1 && right.size() == left.size(); }
+    qreal rise(qreal x) const { return swell(x) * flat; }
     /// How much ink there is at a point, 0 to 1.
     qreal much(const Stream &s, qreal x, qreal y) const {
-        if (!s.beside()) { const qreal v = y + swell(x); return s.ramp(s.run == "in" ? (s.to - v) / (s.to - s.from) : (v - s.from) / (s.to - s.from)); }
+        if (!s.beside()) { const qreal v = y + rise(x); return s.ramp(s.run == "in" ? (s.to - v) / (s.to - s.from) : (v - s.from) / (s.to - s.from)); }
         const qreal a = s.a(y), b = s.b(y); if (b - a < .004) return 0;
         const qreal mid = (top + bottom) / 2, off = (y - mid) / qMax(mid - s.from, s.to - mid);
         return s.ramp(qMax(0.0, (a > .5 ? x - a : b - x) / .3 + swell(y) * .8) + off * off * .5); // towards its tips a leaf holds no ink
@@ -70,8 +71,8 @@ QPainterPath band(const Bed &r, qreal w)
 {
     const int n = r.left.size(), h = 40; const auto y = [&](int i) { return (r.top + (r.bottom - r.top) * i / (n - 1)) * w; };
     const qreal l0 = r.left.first(), r0 = r.right.first(), l1 = r.left.last(), r1 = r.right.last(); QPainterPath path;
-    path.moveTo(l0 * w, (r.top - (r.up ? swell(l0) : 0)) * w);
-    if (r.up) for (int i = 1; i <= h; ++i) { const qreal x = l0 + (r0 - l0) * i / h; path.lineTo(x * w, (r.top - swell(x)) * w); }
+    path.moveTo(l0 * w, (r.top - (r.up ? r.rise(l0) : 0)) * w);
+    if (r.up) for (int i = 1; i <= h; ++i) { const qreal x = l0 + (r0 - l0) * i / h; path.lineTo(x * w, (r.top - r.rise(x)) * w); }
     // Where the band is closed its corners are quarter circles, drawn finer than the engine's steps.
     const auto round = [&](qreal v) { const qreal c = .11 * r.flat, d = !r.up && v - r.top < c ? c - (v - r.top) : !r.down && r.bottom - v < c ? c - (r.bottom - v) : 0; return d <= 0 ? 0 : (c - std::sqrt(qMax(0.0, c * c - d * d))) / r.flat; };
     QPolygonF a, b; for (int i = 0; i < n; ++i) for (qreal t : {0.0, .08, .3, .6}) {
@@ -80,7 +81,7 @@ QPainterPath band(const Bed &r, qreal w)
         a << QPointF((at(r.right[i] + round(v0), r.right[j] + round(v1)) - round(v)) * w, v * w); b.prepend(QPointF((at(r.left[i] - round(v0), r.left[j] - round(v1)) + round(v)) * w, v * w));
     }
     curve(path, a, false);
-    if (r.down) for (int i = h; i >= 0; --i) { const qreal x = l1 + (r1 - l1) * i / h; path.lineTo(x * w, (r.bottom - swell(x)) * w); }
+    if (r.down) for (int i = h; i >= 0; --i) { const qreal x = l1 + (r1 - l1) * i / h; path.lineTo(x * w, (r.bottom - r.rise(x)) * w); }
     curve(path, b, false); path.closeSubpath(); return path;
 }
 

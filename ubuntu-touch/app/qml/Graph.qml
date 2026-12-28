@@ -16,8 +16,8 @@ Page {
     title: qsTr("Graph")
     plain: d !== null && !bare && d.hasSources === true
     lead: Choice { visible: page.plain; Accessible.name: page.title; options: [{ id: "links", label: qsTr("Signals") }, { id: "sources", label: qsTr("Devices") }]; value: page.sources ? "sources" : "links"; onPicked: { page.sources = id === "sources"; page.month = ""; page.pick("") } }
-    // On a narrow phone the words need more of the width, as large text does: fewer streams.
-    readonly property real type: Math.min(Ui.type * Math.pow(Math.max(1, Ui.dp(400) / Math.max(width, Ui.dp(300))), 2), 1.5)
+    // On a narrow phone, or in a low window, the words need more of the width, as large text does: fewer streams.
+    readonly property real type: Math.min(Ui.type * (width > Ui.dp(700) && height < Ui.dp(800) ? 1.25 : 1) * Math.pow(Math.max(1, Ui.dp(400) / Math.max(width, Ui.dp(300))), 2), 1.5)
     onTypeChanged: if (d) reload()
     property int asked: 0
     function reload() {
@@ -48,12 +48,12 @@ Page {
     Item {
         id: bed
         visible: page.d && !page.bare; width: parent.width; height: map.height
-        // All of it stands on the first screen, with the months: a little flatter where the phone is short. Large text and a low window scroll.
+        // All of it stands on the first screen, with the months: a little flatter where the phone is short. Large text scrolls.
         readonly property real room: page.height - page.above - y - (months.visible ? months.height + page.spacing : 0) - Ui.dp(4)
         RiverMap {
             id: map
             readonly property real fits: river ? bed.room / (width * river.tall) : 1
-            flat: Ui.type < 1.2 && fits >= .6 ? Math.min(1, fits) : 1
+            flat: Ui.type < 1.2 ? Math.max(.6, Math.min(1, fits)) : 1
             // Out to the edges of a phone; on a large screen no taller than the window.
             readonly property real wide: parent.width + 2 * page.edge
             width: page.width > Ui.dp(700) && page.d && page.d.river ? Math.min(wide, Math.max(Ui.dp(420), page.height * .8 / page.d.river.tall)) : wide; x: (parent.width - width) / 2
