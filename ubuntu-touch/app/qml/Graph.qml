@@ -48,11 +48,12 @@ Page {
     Item {
         id: bed
         visible: page.d && !page.bare; width: parent.width; height: map.height
-        // All of it stands on the first screen, with the months: a little flatter where the phone is short. Large text scrolls.
+        // All of it stands on the first screen, with the months: a little flatter where the phone is short. Large text and a low window scroll.
         readonly property real room: page.height - page.above - y - (months.visible ? months.height + page.spacing : 0) - Ui.dp(4)
         RiverMap {
             id: map
-            flat: river && Ui.type < 1.2 ? Math.max(.6, Math.min(1, bed.room / (width * river.tall))) : 1
+            readonly property real fits: river ? bed.room / (width * river.tall) : 1
+            flat: Ui.type < 1.2 && fits >= .6 ? Math.min(1, fits) : 1
             // Out to the edges of a phone; on a large screen no taller than the window.
             readonly property real wide: parent.width + 2 * page.edge
             width: page.width > Ui.dp(700) && page.d && page.d.river ? Math.min(wide, Math.max(Ui.dp(420), page.height * .8 / page.d.river.tall)) : wide; x: (parent.width - width) / 2
