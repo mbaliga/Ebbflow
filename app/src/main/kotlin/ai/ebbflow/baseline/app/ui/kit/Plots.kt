@@ -2,8 +2,6 @@ package ai.ebbflow.baseline.app.ui.kit
 
 import ai.ebbflow.rhythm.BoxCol
 import ai.ebbflow.rhythm.Cell
-import ai.ebbflow.rhythm.CellMap
-import ai.ebbflow.rhythm.CellShape
 import ai.ebbflow.rhythm.Dot
 import ai.ebbflow.rhythm.MarkSpan
 import ai.ebbflow.rhythm.Span
@@ -198,58 +196,6 @@ fun Clock(modifier: Modifier = Modifier) {
     Canvas(modifier.fillMaxWidth().height(22.dp).clearAndSetSemantics {}) {
         val wide = m.measure(ai.ebbflow.rhythm.Say.clock(0), style).size.width
         (if (wide * 5.6f < size.width) listOf(0, 6, 12, 18, 24) else listOf(0, 12, 24)).forEach { h -> val l = m.measure(ai.ebbflow.rhythm.Say.clock(h * 60), style); drawText(l, topLeft = Offset((h / 24f * size.width - l.size.width / 2f).coerceIn(0f, size.width - l.size.width), 2.dp.toPx())) }
-    }
-}
-
-/** A thing on the map, as it is to be drawn. */
-class Tissue(val id: String, val label: String, val kind: Texture, /** 0 to 1. */ val strength: Float, val alive: Boolean, val aloud: String)
-class Thread(val a: String, val b: String, /** 1 to 5: how sure. */ val weight: Int, val up: Boolean)
-
-/** The living map: cells that share walls. What is picked lights up with everything joined to it. */
-@Composable
-fun TissueMap(map: CellMap, things: Map<String, Tissue>, threads: List<Thread>, picked: String?, onPick: (String?) -> Unit, aloud: String, modifier: Modifier = Modifier) {
-    val c = hyle(); val m = rememberTextMeasurer(cacheSize = 64)
-    val near = threads.filter { it.a == picked || it.b == picked }.associateBy { if (it.a == picked) it.b else it.a }
-    Canvas(modifier.fillMaxWidth().aspectRatio(1f / map.tall).semantics { contentDescription = aloud }.pointerInput(map, picked) { detectTapGestures { p -> val hit = map.at(p.x / size.width, p.y / size.width); onPick(if (hit == picked) null else hit) } }) {
-        val s = size.width
-        map.cells.forEach { cell ->
-            val t = things[cell.id] ?: return@forEach
-            val p = cellPath(FloatArray(cell.corners.size) { cell.corners[it] * s }, .3f, inset = 1.7.dp.toPx())
-            val on = cell.id == picked; val joined = near[cell.id]; val dim = !t.alive || (picked != null && !on && joined == null)
-            val ink = c.textHigh.copy(alpha = if (dim) .16f else .34f + .3f * t.strength)
-            when {
-                on -> { drawPath(p, if (c.dark) Radium else c.textHigh) }
-                else -> { if (t.alive) texture(p, t.kind, ink, .28f); drawPath(p, (if (joined != null) (if (c.dark) Radium else c.textHigh) else c.textHigh).copy(alpha = if (dim) .22f else if (joined != null) 1f else .55f), style = Stroke((if (joined != null) 1f + joined.weight * .55f else 1f).dp.toPx())) }
-            }
-            if (!t.alive && !on) return@forEach
-            // Texture keeps to the wall, as in a plant cell; the clear middle holds the name.
-            if (!on) drawPath(cellPath(FloatArray(cell.corners.size) { k -> val mid = if (k % 2 == 0) cell.x else cell.y; (mid + (cell.corners[k] - mid) * .8f) * s }, .42f), c.ink.copy(alpha = .92f))
-            name(m, t.label, cell, s, if (on) c.ink else if (dim) c.textMid.copy(alpha = .7f) else c.textHigh)
-        }
-    }
-}
-
-/** A name inside its cell, in the largest size that fits without breaking a word. The list under the map has every name in full. */
-private fun DrawScope.name(m: TextMeasurer, text: String, cell: CellShape, s: Float, color: Color) {
-    val n = cell.corners.size / 2
-    fun side(y: Float): Pair<Float, Float>? {
-        var l = Float.MAX_VALUE; var r = -Float.MAX_VALUE
-        for (i in 0 until n) { val x0 = cell.corners[2 * i]; val y0 = cell.corners[2 * i + 1]; val k = (i + 1) % n; val x1 = cell.corners[2 * k]; val y1 = cell.corners[2 * k + 1]; if ((y0 <= y) != (y1 <= y)) { val x = x0 + (x1 - x0) * (y - y0) / (y1 - y0); l = minOf(l, x); r = maxOf(r, x) } }
-        return if (r > l) l * s to r * s else null
-    }
-    val pad = 5.dp.toPx(); val calm = minOf(fontScale, 1.3f) / fontScale; val ys = (0 until n).map { cell.corners[2 * it + 1] }; val tall = ys.max() - ys.min()
-    for (size in floatArrayOf(13f, 12f, 11f, 10f)) {
-        val style = Type.small.copy(color = color, textAlign = TextAlign.Center, fontSize = (size * calm).sp, lineHeight = (size * 1.2f * calm).sp)
-        val word = text.split(' ').maxOf { m.measure(it, style).size.width }
-        for (shift in floatArrayOf(0f, -.1f, .1f, -.2f, .2f)) {
-            val y0 = cell.y + shift * tall; val (left, right) = side(y0) ?: continue; val cx = (left + right) / 2; val cy = y0 * s; val most = right - left - 2 * pad
-            if (word > most) continue
-            for (wide in listOf(word.toFloat(), (word + most) / 2, most)) {
-                val l = m.measure(text, style, constraints = Constraints(maxWidth = kotlin.math.ceil(wide).toInt() + 1)); val w = l.size.width / 2f; val h = l.size.height / 2f
-                val fits = listOf(cy - h, cy + h).all { y -> side(y / s)?.let { cx - w >= it.first + pad * .4f && cx + w <= it.second - pad * .4f } == true }
-                if (fits) { drawText(l, topLeft = Offset(cx - w, cy - h)); return }
-            }
-        }
     }
 }
 
