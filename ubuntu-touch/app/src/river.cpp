@@ -29,9 +29,11 @@ struct Stream {
 };
 
 struct Bed {
-    qreal tall, top, bottom; Line left, right; std::vector<Stream> streams; bool up = false, down = false;
-    explicit Bed(const QVariantMap &m) : tall(m["tall"].toDouble()), top(m["top"].toDouble()), bottom(m["bottom"].toDouble()), left(line(m["left"])), right(line(m["right"])) {
-        const auto all = m["streams"].toList(); for (const QVariant &v : all) { const Stream s(v.toMap()); up |= s.run == "in"; down |= s.run == "out"; streams.push_back(s); } }
+    qreal tall, top, bottom; Line left, right; std::vector<Stream> streams; bool up = false, down = false; qreal flat = 1; // how much of its height it was given
+    Bed(const QVariantMap &m, qreal wide, qreal high) : tall(m["tall"].toDouble()), top(m["top"].toDouble()), bottom(m["bottom"].toDouble()), left(line(m["left"])), right(line(m["right"])) {
+        const auto all = m["streams"].toList(); for (const QVariant &v : all) { Stream s(v.toMap()); up |= s.run == "in"; down |= s.run == "out"; streams.push_back(s); }
+        if (wide > 0 && high > 0 && tall > 0) flat = qBound(.5, high / wide / tall, 1.0);
+        tall *= flat; top *= flat; bottom *= flat; for (Stream &s : streams) { s.from *= flat; s.to *= flat; } }
     bool drawn() const { return tall > 0 && left.size() > 1 && right.size() == left.size(); }
     /// How much ink there is at a point, 0 to 1.
     qreal much(const Stream &s, qreal x, qreal y) const {
@@ -71,7 +73,7 @@ QPainterPath band(const Bed &r, qreal w)
     path.moveTo(l0 * w, (r.top - (r.up ? swell(l0) : 0)) * w);
     if (r.up) for (int i = 1; i <= h; ++i) { const qreal x = l0 + (r0 - l0) * i / h; path.lineTo(x * w, (r.top - swell(x)) * w); }
     // Where the band is closed its corners are quarter circles, drawn finer than the engine's steps.
-    const auto round = [&](qreal v) { const qreal c = .11, d = !r.up && v - r.top < c ? c - (v - r.top) : !r.down && r.bottom - v < c ? c - (r.bottom - v) : 0; return d <= 0 ? 0 : c - std::sqrt(qMax(0.0, c * c - d * d)); };
+    const auto round = [&](qreal v) { const qreal c = .11 * r.flat, d = !r.up && v - r.top < c ? c - (v - r.top) : !r.down && r.bottom - v < c ? c - (r.bottom - v) : 0; return d <= 0 ? 0 : (c - std::sqrt(qMax(0.0, c * c - d * d))) / r.flat; };
     QPolygonF a, b; for (int i = 0; i < n; ++i) for (qreal t : {0.0, .08, .3, .6}) {
         if (i == n - 1 && t > 0) break;
         const int j = qMin(i + 1, n - 1); const qreal v0 = y(i) / w, v1 = y(j) / w, v = v0 + (v1 - v0) * t; const auto at = [&](qreal p, qreal q) { return p + (q - p) * t; };
@@ -132,7 +134,7 @@ qreal put(QPainter *p, const Said &s, QPointF at) { const QFontMetricsF m(s.font
 
 void Drawing::river(QPainter *p)
 {
-    const Bed r(m_figure.toMap()); if (!r.drawn() || width() < 10) return;
+    const Bed r(m_figure.toMap(), width(), height()); if (!r.drawn() || width() < 10) return;
     const bool dark = m_paper.lightnessF() < .5, lit = m_extra.toBool(); const qreal w = width(), full = r.tall * w, soft = .05 / r.tall;
     // Each stream is cut to its banks by a mask, not a clip: a clip leaves steps along the edge.
     const qreal sharp = qMax(1.0, p->combinedTransform().m11());
@@ -170,7 +172,7 @@ void Drawing::river(QPainter *p)
         if (s.more) { const Said m = fit("+" + QString::number(s.more), w, {17}, 1, name); put(p, m, QPointF((a0 + b0 - QFontMetricsF(m.font).horizontalAdvance(m.lines[0])) / 2, s.run == "in" ? far * w : s.run == "out" ? (s.to - far) * w - m.height() : (s.from + .012) * w)); continue; }
         const qreal a = a0 + (right ? (b0 - a0) * .36 : u(10)), room = qMax(1.0, b0 - (s.beside() && !right ? (b0 - a0) * .36 : u(5)) - a);
         const QString does = lit ? s.does : QString(), unit = does.section(' ', 1);
-        const Said n = !does.isEmpty() || s.beside() ? fit(s.label, room, {15, 14, 13, 12, 11}, 3, name) : s.strength > .8 ? fit(s.label, room, {21, 18, 16, 14.5, 13, 12, 11}, 3, name) : fit(s.label, room, {17, 15.5, 14, 13, 12, 11}, 3, name);
+        const Said n = !does.isEmpty() || s.beside() ? fit(s.label, room, {15, 14, 13, 12, 11, 10}, 3, name) : s.strength > .8 ? fit(s.label, room, {21, 18, 16, 14.5, 13, 12, 11, 10}, 3, name) : fit(s.label, room, {17, 15.5, 14, 13, 12, 11, 10}, 3, name);
         Said v, m; bool under = false;
         if (!does.isEmpty()) {
             const qreal extra = unit.isEmpty() ? 0 : QFontMetricsF(plain(12)).horizontalAdvance(unit) + u(3);
@@ -191,7 +193,7 @@ void Drawing::river(QPainter *p)
 
 QString Drawing::hit(qreal x, qreal y)
 {
-    const Bed r(m_figure.toMap()); if (!r.drawn() || width() < 10) return {};
+    const Bed r(m_figure.toMap(), width(), height()); if (!r.drawn() || width() < 10) return {};
     x /= width(); y /= width();
     const bool main = y >= r.top && y <= r.bottom; const int i = main ? qBound(0, int((y - r.top) / (r.bottom - r.top) * (r.left.size() - 1)), r.left.size() - 1) : 0;
     if (main && x >= r.left[i] && x <= r.right[i]) return QStringLiteral("band");

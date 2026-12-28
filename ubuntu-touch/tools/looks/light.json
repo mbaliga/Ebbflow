@@ -4,5 +4,6 @@
  {"do": "home(2)", "shot": "62-habits"},
  {"do": "home(3)", "shot": "63-graph"},
  {"do": "stage.children[3].item.pick('sleep.minutes')", "shot": "64-graph-chosen"},
- {"do": "stage.children[3].item.sources = true; stage.children[3].item.pick('')", "shot": "65-graph-devices"}
+ {"do": "stage.children[3].item.sources = true; stage.children[3].item.pick('')", "shot": "65-graph-devices"},
+ {"do": "width = 720; height = 1280; stage.children[3].item.sources = false; stage.children[3].item.pick('sleep.minutes')", "shot": "66-graph-small-phone"}
 ]
