@@ -36,7 +36,7 @@ data class LifeEdge(val a: String, val b: String, val relation: Relation, val st
 data class Frame(val label: String, val until: Long, val alive: List<String>, val links: List<LifeEdge>)
 
 @Serializable
-data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a link: it does not change from month to month. */ val edges: List<LifeEdge>, /** Oldest first; the last is now. */ val frames: List<Frame>, val map: CellMap) {
+data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a link: it does not change from month to month. */ val edges: List<LifeEdge>, /** Oldest first; the last is now. */ val frames: List<Frame>, /** The first drawing, kept until every app draws the graph as a [River]. */ val map: CellMap) {
     fun node(id: String) = nodes.firstOrNull { it.id == id }
 
     companion object {
@@ -44,7 +44,7 @@ data class LifeGraph(val nodes: List<LifeNode>, /** Everything that is not a lin
         private val SECOND = setOf("runout.sessions", "bocal.sessions", "eeg.usable")
         private val STATES = setOf("mood", "energy.felt", "stress.felt")
 
-        /** The person's life as a map: [months] back, one frame a month. */
+        /** The person's life as a graph: [months] back, one frame a month. */
         fun of(a: Analysis, months: Int = 12): LifeGraph {
             val keys = a.selected.filter { it !in a.mine.hidden && it !in a.twice && a.days.days(it).size >= 7 && !it.startsWith(Signals.APP_MINUTES_PREFIX) && it !in SECOND }.sorted()
             val nodes = LinkedHashMap<String, LifeNode>(); val edges = mutableListOf<LifeEdge>()
