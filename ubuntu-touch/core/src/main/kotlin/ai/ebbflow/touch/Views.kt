@@ -316,8 +316,10 @@ internal class Views(private val ledger: Ledger, val analysis: Analysis, private
             if (withSources) put("others", buildJsonArray { first.filter { it != main }.forEach { id -> val told = all.filter(::measures); addJsonObject { put("id", id); put("label", name(id))
                 put("word", if (g.node(id)!!.kind == Thing.SOURCE) Say.count(told.count { it.a == id }, "measure") else Say.count(told.count { it.b == id }, "source")) } } })
             else if (now) { links().forEach { (k, v) -> put(k, v) }
-                fun apart(x: String, y: String) = !lit || (x != main && y != main)
-                val sure = all.filter { apart(it.a, it.b) }.mapNotNull { j -> j.of.firstNotNullOfOrNull(::view) }; put("links", buildJsonArray { (sure + found.filter { it !in sure && apart(it.a, it.b) && near.none { j -> lit && j.of.any { e -> e.a == it.a && e.b == it.b } } }).forEach { add(link(it)) } }); put("sure", sure.size) }
+                // Everything else, each link once: not what is listed with the main thing, nor what hangs on it.
+                val told = if (lit) near.flatMap { it.of }.mapNotNull(::view).toSet() else emptySet(); fun apart(l: LinkView) = l !in told && (!lit || (l.a != main && l.b != main))
+                val sure = all.mapNotNull { j -> j.of.firstNotNullOfOrNull(::view) }.filter(::apart)
+                put("links", buildJsonArray { (sure + found.filter { it !in sure && apart(it) }).forEach { add(link(it)) } }); put("sure", sure.size) }
         }
     }
     private fun lead(e: LifeEdge) = if (e.effect >= .005f) "Leads ${(e.effect * 100).toInt()}% of days" else "Compared"

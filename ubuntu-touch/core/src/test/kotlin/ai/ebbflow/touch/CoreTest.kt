@@ -163,6 +163,7 @@ val old = c.ask("graph", """{"month":${g.list("months")[1]["id"]}}"""); assertEq
         val on = river("""{"main":"$main","lit":true}"""); fun pair(l: JsonElement) = l["a"].text to l["b"].text
         val with = on.list("joined").mapNotNull { it.jsonObject["link"] }.map(::pair) + on.list("parts").map(::pair); val rest = on.list("links").map(::pair); assertTrue(with.isNotEmpty()); assertEquals(0, with.intersect(rest.toSet()).size); assertTrue(rest.none { main in listOf(it.first, it.second) })
         assertEquals(c.ask("links").list("links").map(::pair).toSet(), (with + rest).toSet()); assertEquals(c.ask("links").list("links").size, g.list("links").size)
+        for (n in g.list("nodes").map { it["id"].text }) { val r = river("""{"main":"$n","lit":true}"""); val every = r.list("joined").mapNotNull { it.jsonObject["link"] }.map(::pair) + r.list("parts").map(::pair) + r.list("links").map(::pair); assertEquals("twice at $n", every.distinct().size, every.size) }
         val next = streams(g).first { it["more"].text == "0" }["id"].text; assertTrue("the way back is a stream too", streams(river("""{"main":"$next"}""")).any { it["id"].text == main || it["more"].text != "0" })
         // Months gone by hold no numbers.
         val old = river("""{"main":"$main","month":${g.list("months")[2]["id"]}}"""); assertTrue(streams(old).none { "does" in it.jsonObject }); assertTrue("links" !in old)

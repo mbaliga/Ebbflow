@@ -20,7 +20,7 @@ Page {
     function reload() {
         var n = ++asked, args = { sources: sources, month: month || undefined, main: main || undefined, lit: lit, type: String(type) }
         for (var k in turn) args["turn." + k] = String(turn[k])
-        window.ask("graph", args, function(x) { if (!page || n !== page.asked) return; if (page.main && (!x.main || x.main.id !== page.main)) { page.main = ""; page.lit = false }; page.d = x })
+        window.ask("graph", args, function(x) { if (!page || n !== page.asked) return; if (page.sources && !x.main) { page.sources = false; return page.go("") } if (page.main && (!x.main || x.main.id !== page.main)) { page.main = ""; page.lit = false }; page.d = x })
     }
     readonly property real edge: Math.min(side, Ui.dp(18))
     readonly property bool bare: d !== null && !d.main
@@ -56,7 +56,7 @@ Page {
             onSwipe: page.step(by)
         }
     }
-    T { visible: page.d && !page.bare && page.d.river.streams.length === 0; width: parent.width; soft: true; text: !page.d ? "" : page.sources ? qsTr("Told by one source.") : page.d.anyLinks ? qsTr("Nothing joined to it yet.") : qsTr("No links yet. They take a few weeks.") }
+    T { visible: page.d && !page.bare && page.d.river.streams.length === 0; width: parent.width; soft: true; text: !page.d ? "" : page.sources ? qsTr("Told by one source.") : page.month !== "" ? qsTr("No links then.") : page.d.anyLinks ? qsTr("Nothing joined to it yet.") : qsTr("No links yet. They take a few weeks.") }
     Choice { visible: page.d && page.d.months.length > 1; options: page.d ? page.d.months.slice(0, 6) : []; value: page.month; onPicked: { page.month = id; map.way = [0, 0]; page.reload() } }
     T { visible: page.bare; text: "–"; size: 32; soft: true; topPadding: Ui.dp(20) }
 
@@ -76,8 +76,9 @@ Page {
     readonly property var rest: d && !lit && !sources ? d : null
     Section { visible: page.rest !== null && (page.rest.explained || []).length > 0; text: qsTr("Explained") }
     Repeater { model: page.rest && page.rest.explained || []; LinkRow { l: modelData } }
-    Section { visible: page.rest !== null && (page.rest.aside || []).length > 0; text: qsTr("Put away") }
-    Repeater { model: page.rest && page.rest.aside || []; Row2 { text: modelData.aLabel + " · " + modelData.bLabel; value: qsTr("Bring back"); onClicked: window.change("word", { a: modelData.a, b: modelData.b }) } }
+    readonly property var aside: d && !sources && d.aside || []
+    Section { visible: page.aside.length > 0; text: qsTr("Put away") }
+    Repeater { model: page.aside; Row2 { text: modelData.aLabel + " · " + modelData.bLabel; value: qsTr("Bring back"); onClicked: window.change("word", { a: modelData.a, b: modelData.b }) } }
     Section { visible: page.sources && page.d && (page.d.others || []).length > 0; text: qsTr("Others") }
     Repeater { model: page.sources && page.d && page.d.others || []; Row2 { text: modelData.label; value: modelData.word; onClicked: { page.go(modelData.id); page.flick.contentY = 0 } } }
 }
