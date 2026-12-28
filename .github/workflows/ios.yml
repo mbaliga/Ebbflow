@@ -1,0 +1,71 @@
+name: iPhone
+
+# Builds Ebbflow for iPhone without signing, runs its tests and walks every screen in a simulator.
+# Runs only while the repository is public, because macOS minutes are free then. It holds no Apple secrets.
+
+on:
+  push:
+    branches: ["claude/ebbflow-ios*"]
+    paths: ["ios/**", "core-rhythm/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", "core-rhythm/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  iphone:
+    if: github.event.repository.private == false && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/ebbflow-ios'))
+    # Two kinds of Mac, because at busy hours one of them may not come at all. The first to fail stops the other.
+    strategy:
+      matrix:
+        include:
+          - { mac: macos-15, xcode: "26.3" }
+          - { mac: macos-26, xcode: 26.4.1 }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 75
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+          key: konan-2.4.21-${{ matrix.mac }}-${{ hashFiles('ios/core/*.kts') }}
+      - name: XcodeGen
+        run: brew install --quiet xcodegen
+      - name: Engine and project
+        run: ios/scripts/build.sh
+      - name: Tests and every screen
+        run: ios/scripts/journey.sh
+      - name: Release build for a real iPhone, unsigned
+        if: always()
+        working-directory: ios
+        run: xcodebuild build -project Ebbflow.xcodeproj -scheme Ebbflow -configuration Release -destination "generic/platform=iOS" -derivedDataPath Device CODE_SIGNING_ALLOWED=NO -quiet
+      # The pictures go to one throwaway branch, so they can be looked at. It holds only the last run.
+      - name: Publish the pictures
+        if: always() && github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          [ -d ios/pictures ] || exit 0
+          cd ios/pictures
+          printf "iPhone journey for %s, run %s.\n" "${{ github.sha }}" "${{ github.run_number }}" > README.md
+          git init -q -b ci/ios-journey
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "iPhone journey for ${{ github.sha }} (run ${{ github.run_number }})"
+          git push -fq "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" ci/ios-journey

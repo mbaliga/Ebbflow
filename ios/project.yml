@@ -1,0 +1,126 @@
+name: Ebbflow
+options:
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    # The team is chosen in Xcode. Nothing here signs anything.
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+packages:
+  HyleTokens:
+    path: ../hyle/apple/HyleTokens
+targets:
+  Ebbflow:
+    type: application
+    platform: iOS
+    sources: [App, Kit]
+    dependencies:
+      - package: HyleTokens
+      - framework: core/build/XCFrameworks/release/EbbflowCore.xcframework
+        embed: false
+      - target: EbbflowWidgets
+      - target: EbbflowIntents
+      - sdk: HealthKit.framework
+      - sdk: libsqlite3.tbd
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Ebbflow
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: Ground }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [processing, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [xyz.mdhv.ebbflow.refresh, xyz.mdhv.ebbflow.backup]
+        NSHealthShareUsageDescription: Ebbflow finds your rhythm in your sleep, movement and heart. It stays on this iPhone.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: xyz.mdhv.ebbflow.backup
+            UTTypeDescription: Ebbflow backup
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification: { public.filename-extension: [age] }
+    entitlements:
+      path: App/Ebbflow.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
+        com.apple.security.application-groups: [group.xyz.mdhv.ebbflow]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.mdhv.ebbflow
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        OTHER_LDFLAGS: $(inherited) -ObjC
+  EbbflowWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Kit]
+    dependencies:
+      - package: HyleTokens
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Ebbflow
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    entitlements:
+      path: Widgets/EbbflowWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.xyz.mdhv.ebbflow]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.mdhv.ebbflow.widgets
+  EbbflowIntents:
+    type: extensionkit-extension
+    platform: iOS
+    sources: [Intents, Kit/Shared.swift, Kit/FocusLog.swift]
+    info:
+      path: Intents/Info.plist
+      properties:
+        CFBundleDisplayName: Ebbflow
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        EXAppExtensionAttributes: { EXExtensionPointIdentifier: com.apple.appintents-extension }
+    entitlements:
+      path: Intents/EbbflowIntents.entitlements
+      properties:
+        com.apple.security.application-groups: [group.xyz.mdhv.ebbflow]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.mdhv.ebbflow.intents
+  EbbflowTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Ebbflow
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.mdhv.ebbflow.tests
+        GENERATE_INFOPLIST_FILE: YES
+  EbbflowJourney:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Journey]
+    dependencies:
+      - target: Ebbflow
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.mdhv.ebbflow.journey
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Ebbflow:
+    build:
+      targets: { Ebbflow: all, EbbflowTests: [test], EbbflowJourney: [test] }
+    test:
+      targets: [EbbflowTests, EbbflowJourney]
