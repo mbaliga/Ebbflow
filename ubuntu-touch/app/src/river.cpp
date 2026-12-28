@@ -8,6 +8,7 @@
 #include <QtMath>
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace {
 using Line = QVector<qreal>;
@@ -28,9 +29,9 @@ struct Stream {
 };
 
 struct Bed {
-    qreal tall, top, bottom; Line left, right; QVector<Stream> streams; bool up = false, down = false;
+    qreal tall, top, bottom; Line left, right; std::vector<Stream> streams; bool up = false, down = false;
     explicit Bed(const QVariantMap &m) : tall(m["tall"].toDouble()), top(m["top"].toDouble()), bottom(m["bottom"].toDouble()), left(line(m["left"])), right(line(m["right"])) {
-        const auto all = m["streams"].toList(); for (const QVariant &v : all) { const Stream s(v.toMap()); up |= s.run == "in"; down |= s.run == "out"; streams << s; } }
+        const auto all = m["streams"].toList(); for (const QVariant &v : all) { const Stream s(v.toMap()); up |= s.run == "in"; down |= s.run == "out"; streams.push_back(s); } }
     bool drawn() const { return tall > 0 && left.size() > 1 && right.size() == left.size(); }
     /// How much ink there is at a point, 0 to 1.
     qreal much(const Stream &s, qreal x, qreal y) const {
@@ -194,6 +195,6 @@ QString Drawing::hit(qreal x, qreal y)
     x /= width(); y /= width();
     const bool main = y >= r.top && y <= r.bottom; const int i = main ? qBound(0, int((y - r.top) / (r.bottom - r.top) * (r.left.size() - 1)), r.left.size() - 1) : 0;
     if (main && x >= r.left[i] && x <= r.right[i]) return QStringLiteral("band");
-    for (int n = 0; n < r.streams.size(); ++n) { const Stream &s = r.streams[n]; if (s.drawn() && y >= s.from && y <= s.to && x >= s.a(y) && x <= s.b(y)) return QString::number(n); }
+    for (int n = 0; n < int(r.streams.size()); ++n) { const Stream &s = r.streams[n]; if (s.drawn() && y >= s.from && y <= s.to && x >= s.a(y) && x <= s.b(y)) return QString::number(n); }
     return {};
 }
