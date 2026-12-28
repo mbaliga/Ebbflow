@@ -42,6 +42,10 @@ final class JourneyTests: XCTestCase {
         room("Habits"); shot("habits"); app.buttons["Week before"].tap(); shot("habits-before"); app.buttons["Week after"].tap(); tap(app.descendants(matching: .any)["habit.water.ml"].firstMatch, "water"); shot("habit"); app.buttons["Cancel"].firstMatch.tap()
         app.swipeUp(); shot("habits-lower"); app.swipeUp(); shot("tests"); tap(app.buttons["New test"], "new test"); shot("new-test"); app.buttons["Cancel"].firstMatch.tap()
         room("Graph"); shot("graph")
+        // The band says what each does, a stream leads on, and a swipe goes to the next.
+        let band = app.descendants(matching: .any)["band"].firstMatch; tap(band, "band"); shot("graph-lit"); app.swipeUp(); shot("graph-joined"); app.swipeDown()
+        let was = band.label; tap(app.descendants(matching: .any)["stream"].firstMatch, "stream"); expectation(for: NSPredicate(format: "label != %@", was), evaluatedWith: band); waitForExpectations(timeout: 20); shot("graph-next")
+        let then = band.label; band.swipeLeft(); Thread.sleep(forTimeInterval: 4); if band.label == then { band.swipeRight() }; expectation(for: NSPredicate(format: "label != %@", then), evaluatedWith: band); waitForExpectations(timeout: 20); shot("graph-swiped")
         tap(app.descendants(matching: .any)["link"].firstMatch, "link"); shot("link"); app.swipeUp(); shot("link-lower"); back(); app.swipeUp(); shot("links"); app.swipeDown()
         tap(app.buttons["Sources"], "sources"); shot("sources")
         room("Today"); app.navigationBars.buttons["Settings"].tap(); shot("settings")
@@ -91,6 +95,6 @@ final class JourneyTests: XCTestCase {
         app.launch()
         XCTAssert(headline.waitForExistence(timeout: 90)); shot("large-today"); room("Time"); shot("large-day"); room("Habits"); shot("large-habits"); room("Graph"); shot("large-graph")
         app.terminate(); app.launchArguments = []; app.launchEnvironment["EBBFLOW_DARK"] = "1"; app.launch()
-        XCTAssert(headline.waitForExistence(timeout: 90)); shot("dark-today"); room("Time"); shot("dark-day"); room("Habits"); shot("dark-habits"); room("Graph"); shot("dark-graph")
+        XCTAssert(headline.waitForExistence(timeout: 90)); shot("dark-today"); room("Time"); shot("dark-day"); room("Habits"); shot("dark-habits"); room("Graph"); shot("dark-graph"); tap(app.descendants(matching: .any)["band"].firstMatch, "band"); shot("dark-graph-lit"); tap(app.buttons["Sources"], "sources"); shot("dark-sources")
     }
 }

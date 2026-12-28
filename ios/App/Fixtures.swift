@@ -45,6 +45,8 @@ enum Fixtures {
             }
             if at(11) < .now { out.append(HKQuantitySample(type: water, quantity: .init(unit: .literUnit(with: .milli), doubleValue: 250 * Double(1 + back % 4)), start: at(11), end: at(11))) }
         }
+        // Right after the sheet a slow simulator's Health may not take anything yet.
+        for wait in [2, 5, 10, 20] { do { return try await store.save(out) } catch { try? await Task.sleep(for: .seconds(wait)) } }
         try await store.save(out)
     }
 }

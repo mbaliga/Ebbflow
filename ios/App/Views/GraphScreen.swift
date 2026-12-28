@@ -1,157 +1,198 @@
 import SwiftUI
 
-/// Everything in the record as one living tissue: what is joined sits side by side, and what matters more takes more room.
+/// One thing at a time, as a river: what comes first runs in, what follows runs out. The names above it, a tap on a stream and a
+/// swipe all lead to the next thing, and the links that don't run through this one are listed under it.
 struct GraphScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var focus: String?
-    @State private var month = -1.0
-    @State private var search = ""
     @SceneStorage("graph.sources") private var sources = false
-    @State private var links: [LinkView] = []
-    @State private var aside: [LinkView] = []
-    @State private var joins: Joins?
-    private struct Near: Hashable { var id: String?, turn: Int }
-    @State private var naming: LifeNode?
-    @State private var name = ""
+    @State private var focus = ""
+    @State private var lit = false
+    @State private var month = -1
+    /// How often "more" was pressed, above, below and beside.
+    @State private var up = 0
+    @State private var down = 0
+    @State private var side = 0
+    /// Where the next picture comes from.
+    @State private var way = CGSize.zero
+    @State private var all = false
+    @State private var parts = false
+    @State private var search = ""
+    @State private var finding = false
+    @ScaledMetric(relativeTo: .body) private var hundred: CGFloat = 100
+
+    private struct Where: Hashable { var sources: Bool, id: String, month: Int, type: Float, up, down, side: Int }
+    private static let shape = "What comes first runs in from above, what follows runs out below. Beside it: the same day, either way round. The further the ink reaches, the surer. Tap a stream to go there."
 
     var body: some View {
-        let sources = self.sources; let _ = (links, aside, joins)
+        let at = Where(sources: sources, id: focus, month: month, type: Float(min(max(hundred / 100, 1), 1.5)), up: up, down: down, side: side)
+        let _ = (lit, way, all, parts, search)
         ScrollView {
-            Asking(sources, { sources ? $0.sourceGraph() : $0.graph() }) { (g: LifeGraph) in
-                if g.nodes.count < 2 { Empty(symbol: "circle.hexagongrid", button: "See a sample") { Task { await model.enterSample() } } } else { graph(g) }
+            Asking(at, { $0.river(sources: at.sources, id: at.id, month: Int32(at.month), type: at.type, up: Int32(at.up), down: Int32(at.down), side: Int32(at.side)) }) { (p: RiverPicture) in
+                if let main = p.main { river(p, main) } else { Empty(symbol: "circle.hexagongrid", button: "See a sample", note: p.note) { Task { await model.enterSample() } }.padding(.horizontal, Look.edge) }
             }
-            .padding(.horizontal, Look.edge).padding(.bottom, 40)
+            .padding(.bottom, 40)
         }
         .background(Look.ground).navigationTitle("Graph").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Find")
+        .searchable(text: $search, isPresented: $finding, prompt: "Find")
         .toolbar { ToolbarItem(placement: .principal) { Picker("Map", selection: $sources) { Text("Life").tag(false); Text("Sources").tag(true) }.pickerStyle(.segmented).frame(maxWidth: 200) } }
-        .onChange(of: sources) { focus = nil; month = -1 }
-        .task(id: model.turn) { links = await model.ask { $0.links() } ?? []; aside = await model.ask { $0.aside() } ?? [] }
-        .task(id: Near(id: focus, turn: model.turn)) { joins = nil; if let id = focus { joins = await model.ask { $0.joins(key: id) } } }
-        .alert("Name", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-            TextField("Name", text: $name)
-            Button("Save") { if let id = naming?.id { let n = name; Task { await model.tell("Renamed") { $0.rename(id: id, name: n) } } } }
-            Button("Cancel", role: .cancel) {}
+        .onChange(of: sources) { clear(); focus = ""; lit = false; month = -1 }
+        .sensoryFeedback(.selection, trigger: focus)
+    }
+
+    private func clear() { up = 0; down = 0; side = 0; all = false; parts = false; way = .zero }
+    private func to(_ id: String, _ from: CGSize = .zero) { clear(); way = from; focus = id; lit = true }
+
+    private func river(_ p: RiverPicture, _ main: ThingRow) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !search.isEmpty { hits(p).padding(.horizontal, Look.edge) }
+            NameRow(names: p.mains, chosen: main.key) { to($0) }
+            RiverView(p: p, lit: lit, way: way) { s in
+                switch s.run {
+                case .into: if s.more > 0 { up += 1 } else { to(s.key, CGSize(width: 0, height: -1)) }
+                case .out: if s.more > 0 { down += 1 } else { to(s.key, CGSize(width: 0, height: 1)) }
+                case .beside: if s.more > 0 { side += 1 } else { to(s.key, CGSize(width: 1, height: 0)) }
+                }
+            } onBand: { lit.toggle() } onSwipe: { d in
+                if let i = p.mains.firstIndex(where: { $0.key == main.key }), p.mains.indices.contains(i + d) { to(p.mains[i + d].key, CGSize(width: d, height: 0)) }
+            }
+            // On an iPad it leaves room for what is under it.
+            .frame(maxWidth: 560).frame(maxWidth: .infinity).padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 22) {
+                if let n = p.note { Text(n).font(.subheadline).foregroundStyle(Look.mid) }
+                if p.months.count > 1 { months(p) }
+                if sources { told(p, main) } else { life(p, main) }
+            }
+            .padding(.horizontal, Look.edge).padding(.top, 10)
         }
     }
 
-    private func graph(_ g: LifeGraph) -> some View {
-        let at = month < 0 ? g.frames.count - 1 : min(Int(month.rounded()), g.frames.count - 1), frame = g.frames[at]
-        let hits = search.isEmpty ? nil : Set(g.nodes.filter { $0.label.localizedCaseInsensitiveContains(search) }.map(\.id))
-        return VStack(alignment: .leading, spacing: 16) {
-            // On an iPad it leaves room for what is under it.
-            TissueView(graph: g, frame: frame, focus: $focus, hits: hits).frame(maxWidth: 680).frame(maxWidth: .infinity)
-            if g.frames.count > 1 {
-                VStack(spacing: 0) {
-                    Slider(value: Binding(get: { Double(at) }, set: { month = $0 }), in: 0...Double(g.frames.count - 1), step: 1) { Text("Month") }.tint(Look.violet).accessibilityValue(frame.label)
-                    HStack { Text(g.frames[0].label); Spacer(); Text(frame.label).foregroundStyle(Look.ink).fontWeight(.medium); Spacer(); Text("Now") }.font(.footnote).foregroundStyle(Look.mid).accessibilityHidden(true)
+    private func hits(_ p: RiverPicture) -> some View {
+        ForEach(p.things.filter { $0.label.localizedCaseInsensitiveContains(search) }.prefix(5)) { n in
+            Button { to(n.key); search = ""; finding = false } label: { row(n.label, n.hint) }.buttonStyle(.plain)
+        }
+    }
+
+    private func months(_ p: RiverPicture) -> some View {
+        let last = p.months.count - 1
+        return VStack(spacing: 0) {
+            Slider(value: Binding(get: { Double(p.month) }, set: { let m = Int($0.rounded()); month = m == last ? -1 : m }), in: 0...Double(last), step: 1) { Text("Month") }.tint(Look.violet).accessibilityValue(p.months[p.month])
+            HStack { Text(p.months[0]); Spacer(); Text(p.months[p.month]).foregroundStyle(Look.ink).fontWeight(.medium); Spacer(); Text("Now") }.font(.footnote).foregroundStyle(Look.mid).accessibilityHidden(true)
+        }
+    }
+
+    // Under the drawing.
+
+    @ViewBuilder private func life(_ p: RiverPicture, _ main: ThingRow) -> some View {
+        if lit {
+            VStack(alignment: .leading, spacing: 14) {
+                ChosenHead(n: main) { focus = ""; lit = false }
+                joined(p)
+                // Deep sleep says much the same as sleep: out of the way, and never out of reach.
+                if !p.parts.isEmpty { if parts { links(p.parts) }; Button(parts ? "Fewer" : "\(p.parts.count) more") { parts.toggle() }.frame(minHeight: 44) }
+            }
+        }
+        let shelf = lit ? p.others : p.links
+        if shelf.top > 0 {
+            Section2(title: lit ? "Other links" : "Links", info: Self.shape) {
+                links(all ? shelf.all : Array(shelf.all.prefix(min(shelf.top, 6))))
+                if shelf.all.count > min(shelf.top, 6) { Button(all ? "Fewer" : "All \(shelf.all.count)") { all.toggle() }.frame(minHeight: 44) }
+            }
+        }
+        if !lit, !p.explained.isEmpty { Section2(title: "Explained away") { links(p.explained) } }
+        if !lit, !p.away.isEmpty || !p.forgot.isEmpty {
+            Section2(title: "Put away") {
+                links(p.away)
+                ForEach(p.forgot, id: \.self) { w in
+                    HStack { Text(w.title); Spacer(minLength: 8); Button("Bring back") { Task { await model.tell("Back in") { $0.word(x: w.a, y: w.b, say: "", reason: nil) } } } }.frame(minHeight: 44)
                 }
             }
-            if let hits, !hits.isEmpty, focus == nil { ForEach(g.nodes.filter { hits.contains($0.id) }.prefix(6)) { n in Button { focus = n.id; search = "" } label: { Text(n.label).frame(minHeight: 44) }.buttonStyle(.plain) } }
-            if let id = focus, let n = g.nodes.first(where: { $0.id == id }) { chosen(n, g) } else if !sources {
-                list(links)
-                if !aside.isEmpty { Section2(title: "Your word") { list(aside) } }
-            }
         }
     }
 
-    @ViewBuilder private func chosen(_ n: LifeNode, _ g: LifeGraph) -> some View {
-        let key = n.id, own = links.filter { $0.a == key || $0.b == key }, measured = [.signal, .state, .behaviour].contains(n.kind) && !n.id.hasPrefix("habit:")
+    /// Who tells a measure and who leads, or what a device tells.
+    @ViewBuilder private func told(_ p: RiverPicture, _ main: ThingRow) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) { Text(main.label).font(.title3).fontWeight(.medium); Text(main.kind == .source ? "Source" : "Measure").font(.footnote).foregroundStyle(Look.mid) }.accessibilityElement(children: .combine)
+                Spacer()
+                if p.ruled { NavigationLink("Change", value: Route.rule(main.key)).frame(minHeight: 44) }
+            }
+            joined(p)
+        }
+        let rest = p.mains.filter { $0.key != main.key }
+        if !rest.isEmpty { Section2(title: "Others", info: Self.shape) { ForEach(rest) { n in Button { to(n.key) } label: { row(n.label, n.hint) }.buttonStyle(.plain) } } }
+    }
+
+    @ViewBuilder private func joined(_ p: RiverPicture) -> some View {
+        ForEach(Array(p.joined.enumerated()), id: \.offset) { _, j in
+            if let l = j.link { links([l]) } else { row(j.name, j.hint) }
+        }
+    }
+
+    private func links(_ l: [LinkView]) -> some View {
+        ForEach(l) { l in NavigationLink(value: Route.link(l.id)) { LinkLine(link: l) }.buttonStyle(.plain).accessibilityIdentifier("link") }
+    }
+
+    private func row(_ name: String, _ hint: String?) -> some View {
+        VStack(alignment: .leading, spacing: 3) { Text(name); if let hint { Text(hint).font(.footnote).foregroundStyle(Look.mid) } }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+}
+
+/// The things a river can be drawn for, in one row that runs on past the edge. The chosen one is brought into sight.
+private struct NameRow: View {
+    let names: [ThingRow], chosen: String, go: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        ScrollViewReader { r in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(names) { n in
+                        Button { go(n.key) } label: { Text(n.label).fontWeight(n.key == chosen ? .semibold : .regular).foregroundStyle(n.key == chosen ? Look.ink : Look.mid).padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle()) }
+                            .buttonStyle(.plain).accessibilityAddTraits(n.key == chosen ? .isSelected : []).accessibilityIdentifier("name").id(n.key)
+                    }
+                }
+                .padding(.horizontal, Look.edge - 10)
+            }
+            .onChange(of: chosen) { withAnimation(still ? nil : .easeOut(duration: 0.25)) { r.scrollTo(chosen, anchor: .center) } }
+        }
+    }
+}
+
+/// What the main thing is, with a way to its days and what can be changed about it.
+private struct ChosenHead: View {
+    @Environment(AppModel.self) private var model
+    let n: ThingRow, gone: () -> Void
+    @State private var joins: Joins?
+    @State private var naming = false
+    @State private var name = ""
+    private struct Near: Hashable { var id: String, turn: Int }
+
+    var body: some View {
+        let key = n.key, measured = [.signal, .state, .behaviour].contains(n.kind) && !key.hasPrefix("habit:")
         HStack {
-            if measured { NavigationLink(value: Route.measure(key, 0)) { HStack { Text(n.label).font(.title3).fontWeight(.medium); Image(systemName: "chevron.right").font(.footnote) }.frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.plain) }
-            else { Text(n.label).font(.title3).fontWeight(.medium).frame(minHeight: 44) }
+            if measured { NavigationLink(value: Route.measure(key, 0)) { HStack { title; Image(systemName: "chevron.right").font(.footnote) }.frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.plain) } else { title.frame(minHeight: 44) }
             Spacer()
             if measured || n.kind == .source {
                 Menu("Change", systemImage: "ellipsis.circle") {
-                    Button("Rename", systemImage: "pencil") { name = n.label; naming = n }
+                    Button("Rename", systemImage: "pencil") { name = n.label; naming = true }
                     if measured {
-                        Button("Hide", systemImage: "eye.slash") { focus = nil; Task { await model.tell("Hidden") { $0.hide(key: key, on: true) } } }
-                        if let j = joins, !j.same.isEmpty { Menu("Same as", systemImage: "arrow.triangle.merge") { ForEach(j.same) { o in Button(o.label) { focus = nil; Task { await model.tell("Joined") { $0.merge(gone: key, stays: o.key) } } } } } }
+                        Button("Hide", systemImage: "eye.slash") { gone(); Task { await model.tell("Hidden") { $0.hide(key: key, on: true) } } }
+                        if let j = joins, !j.same.isEmpty { Menu("Same as", systemImage: "arrow.triangle.merge") { ForEach(j.same) { o in Button(o.label) { gone(); Task { await model.tell("Joined") { $0.merge(gone: key, stays: o.key) } } } } } }
                         ForEach(joins?.joined ?? []) { o in Button("Split \(o.label)", systemImage: "arrow.triangle.branch") { Task { await model.tell("Split") { $0.split(key: o.key) } } } }
                     }
                 }.labelStyle(.iconOnly).frame(width: 44, height: 44)
             }
         }
-        let near = Set(g.edges.filter { $0.a == key || $0.b == key }.map { $0.a == key ? $0.b : $0.a })
-        if !near.isEmpty { Text(g.nodes.filter { near.contains($0.id) }.map(\.label).joined(separator: ", ")).font(.subheadline).foregroundStyle(Look.mid) }
-        list(own)
-    }
-
-    private func list(_ l: [LinkView]) -> some View {
-        VStack(alignment: .leading, spacing: 14) { ForEach(l) { l in NavigationLink(value: Route.link(l.id)) { LinkLine(link: l) }.buttonStyle(.plain).accessibilityIdentifier("link") } }.padding(.top, 6)
-    }
-}
-
-/// Draws the engine's map. A touch lights a cell and the cells it is joined to.
-struct TissueView: View {
-    let graph: LifeGraph, frame: Frame
-    @Binding var focus: String?
-    let hits: Set<String>?
-    @Environment(\.accessibilityReduceMotion) private var still
-
-    var body: some View {
-        let nodes = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0) }), alive = Set(frame.alive), all = graph.edges + frame.links
-        let near = focus.map { f in Set(all.filter { $0.a == f || $0.b == f }.flatMap { [$0.a, $0.b] }) }
-        GeometryReader { g in
-            Canvas { c, size in
-                let k = size.width
-                for cell in graph.map.cells {
-                    guard let n = nodes[cell.id] else { continue }
-                    let here = alive.contains(cell.id), shape = Self.round(cell, k), lit = cell.id == focus
-                    let shown = here && (near?.contains(cell.id) ?? true) && (hits?.contains(cell.id) ?? true)
-                    c.fill(shape, with: .color(Look.ink.opacity(here ? 0.05 + 0.13 * n.weight : 0.02)))
-                    if shown, let t = Self.texture(n.kind) { c.texture(t, in: shape, color: Look.ink, strength: 0.28) }
-                    if lit { c.fill(shape, with: .color(Look.radium.opacity(0.5))) }
-                    c.stroke(shape, with: .color(lit ? Look.ink : Look.ink.opacity(shown ? 0.55 : 0.16)), lineWidth: lit ? 2 : 1)
-                }
-                let middle = Dictionary(uniqueKeysWithValues: graph.map.cells.map { ($0.id, CGPoint(x: $0.x * k, y: $0.y * k)) })
-                for e in frame.links {
-                    guard let a = middle[e.a], let b = middle[e.b], focus == nil || e.a == focus || e.b == focus else { continue }
-                    var p = Path(); p.move(to: a)
-                    let dx = b.x - a.x, dy = b.y - a.y; p.addQuadCurve(to: b, control: CGPoint(x: (a.x + b.x) / 2 - dy * 0.16, y: (a.y + b.y) / 2 + dx * 0.16))
-                    // Whole when the two rise together, broken when one falls as the other rises.
-                    c.stroke(p, with: .color(Look.violet.opacity(focus == nil ? 0.45 : 0.95)), style: StrokeStyle(lineWidth: 0.8 + CGFloat(e.step?.rungs ?? 1) * 0.9, lineCap: .round, dash: e.effect < 0 ? [5, 5] : []))
-                }
-                for cell in graph.map.cells {
-                    guard let n = nodes[cell.id], alive.contains(cell.id) else { continue }
-                    let shown = (near?.contains(cell.id) ?? true) && (hits?.contains(cell.id) ?? true)
-                    let xs = stride(from: 0, to: cell.corners.count, by: 2).map { cell.corners[$0] }, w = CGFloat((xs.max() ?? 0) - (xs.min() ?? 0)) * k - 12
-                    guard w > 30, shown else { continue }
-                    let long = n.label.split(separator: " ").map(\.count).max() ?? 1, size = min(13, max(8.5, w / CGFloat(long) * 1.75))
-                    guard CGFloat(long) * size * 0.56 <= w + 6 else { continue }
-                    let text = c.resolve(Text(n.label).font(.system(size: size, weight: n.weight > 0.7 ? .semibold : .regular)).foregroundStyle(Look.ink))
-                    let box = text.measure(in: CGSize(width: w, height: size * 3.8)), m = CGPoint(x: cell.x * k, y: cell.y * k)
-                    let back = CGRect(x: m.x - box.width / 2 - 3, y: m.y - box.height / 2 - 1, width: box.width + 6, height: box.height + 2)
-                    c.fill(Path(roundedRect: back, cornerRadius: 5), with: .color(Look.ground.opacity(cell.id == focus ? 0 : 0.72)))
-                    c.draw(text, in: CGRect(x: m.x - box.width / 2, y: m.y - box.height / 2, width: box.width, height: box.height))
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { at in
-                let hit = graph.map.cells.first { alive.contains($0.id) && Self.round($0, g.size.width).contains(at) }?.id
-                withAnimation(still ? nil : .easeOut(duration: 0.2)) { focus = hit == focus ? nil : hit }
-            }
+        .task(id: Near(id: key, turn: model.turn)) { joins = await model.ask { $0.joins(key: key) } }
+        .alert("Name", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Save") { let to = name; Task { await model.tell("Renamed") { $0.rename(id: key, name: to) } } }
+            Button("Cancel", role: .cancel) {}
         }
-        .aspectRatio(1 / graph.map.tall, contentMode: .fit)
-        .sensoryFeedback(.selection, trigger: focus)
-        .accessibilityElement(children: .contain).accessibilityLabel("Map, \(frame.label), \(frame.alive.count) things, \(frame.links.count) links").accessibilityIdentifier("map")
-        .accessibilityChildren { ForEach(graph.nodes.filter { alive.contains($0.id) }) { n in Button(n.label) { focus = n.id } } }
     }
 
-    static func texture(_ k: Thing) -> Texture? {
-        switch k { case .behaviour, .rule: .dots; case .state: .lines; case .event, .source: .hatch; case .context: .cross; case .test: .checks; case .signal, .link: nil }
-    }
-
-    /// The engine gives straight corners; tissue has none.
-    static func round(_ cell: CellShape, _ k: CGFloat) -> Path {
-        let n = cell.corners.count / 2; guard n > 2 else { return Path() }
-        // Drawn a little smaller than it is, so two walls never share a line.
-        func corner(_ i: Int) -> CGPoint { let j = (i % n) * 2, x = cell.corners[j], y = cell.corners[j + 1]; let d = max(hypot(x - cell.x, y - cell.y), 1e-6), s = 1 - min(1.6 / (d * Double(k)), 0.4); return CGPoint(x: (cell.x + (x - cell.x) * s) * Double(k), y: (cell.y + (y - cell.y) * s) * Double(k)) }
-        func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
-        var p = Path(); p.move(to: mid(corner(n - 1), corner(0)))
-        for i in 0..<n { p.addQuadCurve(to: mid(corner(i), corner(i + 1)), control: corner(i)) }
-        p.closeSubpath(); return p
-    }
+    private var title: some View { VStack(alignment: .leading, spacing: 2) { Text(n.label).font(.title3).fontWeight(.medium); Text(n.hint).font(.footnote).foregroundStyle(Look.mid) } }
 }
 
 /// Behind a link: how far it has climbed, every pair of days, what was taken out, and the person's word on it.

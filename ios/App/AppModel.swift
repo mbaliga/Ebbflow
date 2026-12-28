@@ -50,7 +50,7 @@ final class AppModel {
         if healthAsked { await engine.askIfNew(); listen() }
         #if DEBUG
         switch Fixtures.journey {
-        case "health": try? await Fixtures.fillHealth(); await connectHealth()
+        case "health": do { try await Fixtures.fillHealth() } catch { say("Fixture: \(error.localizedDescription)") }; await connectHealth()
         case "sample": await enterSample()
         default: break
         }

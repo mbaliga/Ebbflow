@@ -1,7 +1,7 @@
 import Foundation
 
 // The engine's answers, as Swift values. Names and shapes are the engine's own (`Views.kt`, `Habits.kt`,
-// `Links.kt`, `Tests.kt`, `LifeGraph.kt`) and the iPhone's (`Pictures.kt`). Days are epoch days.
+// `Links.kt`, `Tests.kt`, `River.kt`) and the iPhone's (`Pictures.kt`). Days are epoch days.
 
 enum Place: String, Codable { case lowest = "LOWEST", low = "LOW", usual = "USUAL", high = "HIGH", highest = "HIGHEST", unknown = "UNKNOWN" }
 enum Step: String, Codable, Comparable, CaseIterable {
@@ -73,14 +73,26 @@ struct LinkPicture: Codable, Hashable {
 }
 
 enum Thing: String, Codable { case behaviour, signal, source, rule, state, event, context, test, link }
-struct LifeNode: Codable, Hashable, Identifiable { var id: String, kind: Thing, label, category: String, weight: Double }
-struct LifeEdge: Codable, Hashable { var a, b, relation: String, step: Step?, effect: Double, lag: Int }
-struct Frame: Codable, Hashable { var label: String, until: Int64, alive: [String], links: [LifeEdge] }
-struct CellShape: Codable, Hashable, Identifiable { var id: String, x, y: Double, corners: [Double] }
-struct CellMap: Codable, Hashable { var tall: Double, cells: [CellShape] }
-struct LifeGraph: Codable, Hashable { var nodes: [LifeNode], edges: [LifeEdge], frames: [Frame], map: CellMap }
+enum Run: String, Codable { case into = "IN", out = "OUT", beside = "BESIDE" }
+enum Grain: String, Codable { case hatch = "HATCH", dots = "DOTS", grain = "GRAIN", lines = "LINES" }
 
 // Only on the iPhone.
+
+/// One stream of the river. Its banks are x at even heights from `from` to `to`, in widths of the drawing.
+struct Flow: Codable, Hashable, Identifiable {
+    var key: String, run: Run, grain: Grain, strength: Double, more: Int, from, to: Double, left, right: [Double], reach: Double, name: String, value: String?, aloud: String
+    var id: String { run.rawValue + key }
+    private enum CodingKeys: String, CodingKey { case key = "id", run, grain, strength, more, from, to, left, right, reach, name, value, aloud }
+}
+struct ThingRow: Codable, Hashable, Identifiable { var key, label: String, kind: Thing, hint: String; var id: String { key } }
+struct JoinRow: Codable, Hashable { var name: String, hint: String?, link: LinkView? }
+struct Shelf: Codable, Hashable { var top: Int, all: [LinkView] }
+struct Forgot: Codable, Hashable { var a, b, title: String }
+struct RiverPicture: Codable, Hashable {
+    var main: ThingRow?, mains, things: [ThingRow], months: [String], month: Int, note: String?, aloud: String
+    var tall, top, bottom: Double, left, right: [Double], streams: [Flow]
+    var ruled: Bool, joined: [JoinRow], parts: [LinkView], links, others: Shelf, explained, away: [LinkView], forgot: [Forgot]
+}
 
 struct Name: Codable, Hashable, Identifiable { var key, label: String; var id: String { key } }
 struct DeviceRow: Codable, Hashable, Identifiable { var id, name, kind: String, texture, used, of: Int, main, out: Bool }
