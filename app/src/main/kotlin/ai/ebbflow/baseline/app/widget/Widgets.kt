@@ -130,7 +130,7 @@ object Widgets {
     internal fun today(): Long = LocalDate.now().toEpochDay()
     private fun clock(context: Context) { Say.h24 = DateFormat.is24HourFormat(context) }
 
-    internal fun voice(context: Context): Voice { clock(context); return Voice({ id, with -> if (with.isEmpty()) context.getString(id) else context.getString(id, *with) }, { WidgetKit.when(context, it) }) }
+    internal fun voice(context: Context): Voice { clock(context); return Voice({ id, with -> if (with.isEmpty()) context.getString(id) else context.getString(id, *with) }, { WidgetKit.`when`(context, it) }) }
 
     internal fun face(c: Context, id: Int, w: Words, art: Art?): Face {
         val f = Face().label(w.label).asOf(w.asOf).title(w.title).body(w.body).glyph(icon(w.mark)).says(w.says).tap(press(c, id, w.press))
