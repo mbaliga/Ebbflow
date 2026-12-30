@@ -2,7 +2,8 @@ A=xyz.mdhv.ebbflow
 adb install -r app/build/outputs/apk/debug/app-debug.apk; adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk; adb install -g runout.apk; adb install -g liftoff.apk
 printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><boolean name=\"onboardingDone\" value=\"true\" /><string name=\"style\">Grid</string><string name=\"calmStyle\">Beam</string><string name=\"indMetric\">Concentration</string><float name=\"indIntensity\" value=\"1.0\" /><string name=\"radarBrightnessSource\">ConcentrationDims</string></map>" > lp.xml
 adb push lp.xml /data/local/tmp/lp.xml; adb shell "run-as com.bos.sphere mkdir -p shared_prefs; run-as com.bos.sphere cp /data/local/tmp/lp.xml shared_prefs/launcher_prefs.xml"
-adb root; sleep 3; adb wait-for-device; adb shell 'echo "_ --disable-gpu --disable-accelerated-2d-canvas --disable-webgl" > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line; cat /data/local/tmp/webview-command-line'; adb logcat -G 16M; adb logcat -c; adb shell settings put global window_animation_scale 0
+if [ -n "$FLAGS" ]; then adb root; sleep 3; adb wait-for-device; adb shell "echo '_ $FLAGS' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line"; fi
+adb logcat -G 16M; adb logcat -c; adb shell settings put global window_animation_scale 0
 adb shell am instrument -w -r -e class ai.ebbflow.baseline.app.NowHoldTest $A.test/androidx.test.runner.AndroidJUnitRunner > out/instrument.txt & HOLD=$!
 for i in $(seq 60); do timeout 10 adb logcat -d -s HOLD:W | grep -q started && break; sleep 3; done
 timeout 60 adb exec-out screencap -p > out/three-0.png; timeout 440 node three.mjs 2>&1 | tee -a out/node.txt; sleep 1; kill $HOLD
