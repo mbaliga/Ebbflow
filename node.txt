@@ -1,0 +1,68 @@
+09:42:32 runout page https://localhost/
+09:42:38 quieter picked
+09:42:39 runout: Ebbflow isn’t on this phone.
+09:42:41 runout: Sample data. Ebbflow is settling.
+09:42:43 runout: Sample data. Ebbflow is settling.
+09:42:45 runout: Sample data. Ebbflow is settling.
+09:42:47 runout: Sample data. Ebbflow is settling.
+09:42:49 runout: Sample data. Ebbflow is settling.
+09:42:51 runout: Sample data. Ebbflow is settling.
+09:42:53 runout: Sample data. Ebbflow is settling.
+09:42:56 runout: Sample data. Ebbflow is settling.
+09:42:58 runout: Sample data. Ebbflow is settling.
+09:43:00 runout: Sample data. Ebbflow is settling.
+09:43:02 runout: Sample data. Ebbflow is settling.
+09:43:04 runout: Sample data. Ebbflow is settling.
+09:43:06 runout: Sample data. Ebbflow is settling.
+09:43:08 runout: Sample data. Ebbflow is settling.
+09:43:10 runout: Sample data. Ebbflow is settling.
+09:43:12 runout: Sample data. Ebbflow is settling.
+09:43:14 runout: Sample data. Ebbflow is settling.
+09:43:16 runout: Sample data. Resting. Music at 100% of your volume.
+09:43:18 runout: Sample data. Resting. Music at 99% of your volume.
+09:43:20 runout: Sample data. Resting. Music at 96% of your volume.
+09:43:22 runout: Sample data. Resting. Music at 92% of your volume.
+09:43:24 runout: Sample data. Resting. Music at 87% of your volume.
+09:43:26 runout: Sample data. Resting. Music at 82% of your volume.
+09:43:28 runout: Sample data. Resting. Music at 78% of your volume.
+09:43:30 runout: Sample data. Resting. Music at 76% of your volume.
+09:43:32 runout: Sample data. In between. Music at 74% of your volume.
+09:43:34 runout: Sample data. In between. Music at 72% of your volume.
+09:43:36 runout: Sample data. In between. Music at 68% of your volume.
+09:43:38 runout: Sample data. Concentrating. Music at 66% of your volume.
+09:43:41 runout: Sample data. Concentrating. Music at 65% of your volume.
+09:43:43 runout: Sample data. Concentrating. Music at 63% of your volume.
+09:43:45 runout: Sample data. Concentrating. Music at 63% of your volume.
+09:43:47 runout: Sample data. Concentrating. Music at 61% of your volume.
+09:43:49 runout: Sample data. Concentrating. Music at 61% of your volume.
+09:43:51 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:43:53 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:43:55 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:43:57 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:43:59 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:01 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:03 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:05 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:07 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:09 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:11 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:13 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:15 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:17 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:19 runout: Sample data. Concentrating. Music at 60% of your volume.
+09:44:21 runout: Sample data. Concentrating. Music at 63% of your volume.
+09:44:23 runout: Sample data. Concentrating. Music at 68% of your volume.
+09:44:25 runout: Sample data. Concentrating. Music at 71% of your volume.
+09:44:27 runout: Sample data. Concentrating. Music at 76% of your volume.
+09:44:29 runout: Sample data. Concentrating. Music at 81% of your volume.
+09:44:31 runout: Sample data. Concentrating. Music at 84% of your volume.
+09:44:33 runout: Sample data. In between. Music at 86% of your volume.
+09:44:35 runout: Sample data. In between. Music at 87% of your volume.
+09:44:37 runout: Sample data. In between. Music at 89% of your volume.
+09:44:39 runout: Sample data. In between. Music at 89% of your volume.
+09:44:41 runout: Sample data. Resting. Music at 90% of your volume.
+09:44:44 gains 0.988 0.963 0.938 0.92 0.895 0.87 0.848 0.823 0.804 0.78 0.756 0.736 0.72 0.7 0.684 0.659 0.648 0.632 0.612 0.604 0.6 0.625 0.65 0.675 0.7 0.708 0.733 0.758 0.78 0.805 0.824 0.84 0.856 0.868 0.888 0.904 0.924
+09:44:44 OK runout went down and came back
+09:45:13 liftoff resting RESTING 11 null
+09:45:35 liftoff cant-tell null null SIGNAL
+09:46:50 liftoff concentrating CONCENTRATING 81 null
