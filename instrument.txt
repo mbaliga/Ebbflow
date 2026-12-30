@@ -1,0 +1,35 @@
+INSTRUMENTATION_STATUS: class=ai.ebbflow.baseline.app.NowHoldTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+ai.ebbflow.baseline.app.NowHoldTest:
+INSTRUMENTATION_STATUS: test=hold
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=ai.ebbflow.baseline.app.NowHoldTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stack=java.lang.NullPointerException: Attempt to invoke virtual method 'void androidx.test.uiautomator.UiObject2.click()' on a null object reference
+	at ai.ebbflow.baseline.app.NowHoldTest.hold(NowHoldTest.kt:26)
+
+INSTRUMENTATION_STATUS: stream=
+Error in hold(ai.ebbflow.baseline.app.NowHoldTest):
+java.lang.NullPointerException: Attempt to invoke virtual method 'void androidx.test.uiautomator.UiObject2.click()' on a null object reference
+	at ai.ebbflow.baseline.app.NowHoldTest.hold(NowHoldTest.kt:26)
+
+INSTRUMENTATION_STATUS: test=hold
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_RESULT: stream=
+
+Time: 92.657
+There was 1 failure:
+1) hold(ai.ebbflow.baseline.app.NowHoldTest)
+java.lang.NullPointerException: Attempt to invoke virtual method 'void androidx.test.uiautomator.UiObject2.click()' on a null object reference
+	at ai.ebbflow.baseline.app.NowHoldTest.hold(NowHoldTest.kt:26)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+
+INSTRUMENTATION_CODE: -1

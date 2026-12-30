@@ -1,0 +1,4 @@
+--------- beginning of main
+12-30 09:20:43.118  4580  4753 W HOLD    : readers [(com.bos.sphere, Liftoff Launcher), (com.runout.app, Runout)]
+12-30 09:20:43.209  4580  4753 W HOLD    : com.runout.app allowed true
+12-30 09:20:43.270  4580  4753 W HOLD    : com.bos.sphere allowed true
