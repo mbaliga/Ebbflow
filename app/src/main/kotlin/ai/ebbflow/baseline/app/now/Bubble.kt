@@ -147,11 +147,15 @@ class Bubble(private val context: Context) {
             if (sample) { word.textSize = 10 * d; c.drawText("Sample", x, y + r * .80f, word) }
         }
 
-        private fun mix(a: Int, b: Int, t: Float): Int { fun m(s: Int) = (((a shr s) and 255) + (((b shr s) and 255) - ((a shr s) and 255)) * t).roundToInt() shl s; return (255 shl 24) or m(16) or m(8) or m(0) }
+        private fun mix(a: Int, b: Int, t: Float): Int {
+            fun m(s: Int) = (((a shr s) and 255) + (((b shr s) and 255) - ((a shr s) and 255)) * t).roundToInt() shl s
+            return (255 shl 24) or m(16) or m(8) or m(0)
+        }
 
         /** Hyle's cell: six straight walls, a little taller than wide, soft at the corners. */
         private fun cell(cx: Float, cy: Float, r: Float, soft: Float = .3f): Path {
-            fun px(i: Int) = cx + r * .94f * cos(PI / 3 * i + PI / 6 + .12).toFloat(); fun py(i: Int) = cy + r * 1.06f * sin(PI / 3 * i + PI / 6 + .12).toFloat()
+            fun px(i: Int) = cx + r * .94f * cos(PI / 3 * i + PI / 6 + .12).toFloat()
+            fun py(i: Int) = cy + r * 1.06f * sin(PI / 3 * i + PI / 6 + .12).toFloat()
             one.reset()
             for (i in 0..5) { val bx = px(i); val by = py(i); val ax = bx + (px(i - 1) - bx) * soft; val ay = by + (py(i - 1) - by) * soft; if (i == 0) one.moveTo(ax, ay) else one.lineTo(ax, ay); one.quadTo(bx, by, bx + (px(i + 1) - bx) * soft, by + (py(i + 1) - by) * soft) }
             one.close(); return one
