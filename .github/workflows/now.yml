@@ -1,7 +1,7 @@
 name: Now (throwaway)
 on: { push: { branches: ["ci/now-ebbflow"] } }
 permissions: { contents: write }
-concurrency: { group: now, cancel-in-progress: true }
+concurrency: { group: now-eb, cancel-in-progress: true }
 jobs:
   now:
     runs-on: ubuntu-latest
