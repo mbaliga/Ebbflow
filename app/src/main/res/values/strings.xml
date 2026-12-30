@@ -6,8 +6,89 @@
     <string name="done">Done</string>
     <string name="not_saved">Not saved. Is this phone full?</string>
     <string name="log">Log</string>
-    <string name="widget_about">Today, and your habits to tap</string>
     <string name="reads_normal">Read your normal in Ebbflow</string>
     <string name="streaming_channel_name">EEG recording</string>
     <string name="streaming_notification_title">Recording EEG</string>
+
+    <!-- Home screen widgets: names and one line each for the launcher's list. -->
+    <string name="w_log">Log today</string>
+    <string name="w_log_about">Write a habit down with one press</string>
+    <string name="w_today">Today</string>
+    <string name="w_today_about">What your day came to so far</string>
+    <string name="w_night">Last night</string>
+    <string name="w_night_about">How long you slept, and the nights before</string>
+    <string name="w_headset">EEG headset</string>
+    <string name="w_headset_about">Whether it is linked, and its battery</string>
+    <string name="w_last">Last recording</string>
+    <string name="w_last_short">Recording</string>
+    <string name="w_last_about">How long it was and how good the signal</string>
+    <string name="w_start">Quick start</string>
+    <string name="w_start_about">Log, Time and the headset, one press away</string>
+
+    <!-- What they say. Titles stay short: one line of 102 dp has to hold them at the largest text a small widget allows. -->
+    <string name="w_hidden">Hidden</string>
+    <string name="w_show">Show</string>
+    <string name="w_hide">Hide</string>
+    <string name="w_open">Open</string>
+    <string name="w_time">Time</string>
+    <string name="w_habits">Habits</string>
+    <string name="w_sources">Sources</string>
+    <string name="w_headset_short">Headset</string>
+    <string name="w_press_show">Press to show</string>
+    <string name="w_press_hide">Press elsewhere to hide</string>
+    <string name="w_press_log">Press a habit to write it down</string>
+    <string name="w_press_reading">Press a reading to open today</string>
+    <string name="w_press_today">Press to open today</string>
+    <string name="w_as_of">As of %1$s</string>
+    <string name="w_more">+%d more</string>
+
+    <string name="w_unread">Not read</string>
+    <string name="w_unread_more">Open Ebbflow to fill this in.</string>
+    <string name="w_unstarted">Off</string>
+    <string name="w_unstarted_more">Press Start first.</string>
+    <string name="w_samples">Samples</string>
+    <string name="w_samples_more">Made-up samples stay in the app.</string>
+    <string name="w_trouble">Trouble</string>
+    <string name="w_trouble_more">Open Ebbflow and it is drawn again.</string>
+
+    <string name="w_no_habits">None yet</string>
+    <string name="w_no_habits_more">Add a habit, and log it from here.</string>
+    <string name="w_logged">%1$d logged</string>
+    <string name="w_not_yet">Not yet</string>
+    <string name="w_no_readings">No data</string>
+    <string name="w_no_sleep">No data</string>
+    <string name="w_no_sleep_more">Sleep comes from Health Connect. Allow it under Sources.</string>
+    <string name="w_no_night">No night</string>
+    <string name="w_latest">Latest: %1$s, %2$s</string>
+    <string name="w_middle">Middle %1$s</string>
+    <string name="w_nights_before">Before that: %1$s</string>
+
+    <string name="w_not_linked">No link</string>
+    <string name="w_looking">Looking</string>
+    <string name="w_connecting">Linking</string>
+    <string name="w_recording">Running</string>
+    <string name="w_linked">Linked</string>
+    <string name="w_no_link">Failed</string>
+    <string name="w_no_link_more">It could not link. Open to see why.</string>
+    <string name="w_since">since %1$s</string>
+    <string name="w_battery">%1$d%% left</string>
+    <string name="w_battery_says">Battery %1$d%%, read %2$s</string>
+    <string name="w_no_battery">Battery not read</string>
+    <string name="w_recording_more">How long it was shows when it ends.</string>
+    <string name="w_no_recording">None yet</string>
+    <string name="w_no_recording_more">Record with the headset and it shows here.</string>
+    <string name="w_stopped">Stopped</string>
+    <string name="w_stopped_more">You stopped headset minutes under Sources.</string>
+    <string name="w_under_minute">&lt; 1 min</string>
+    <string name="w_good_signal">%1$d%% good signal</string>
+
+    <!-- Made up, for the pictures in the launcher's list only. -->
+    <string name="w_sample_water">Water</string>
+    <string name="w_sample_reading">Reading</string>
+    <string name="w_sample_walk">Harbour walk</string>
+    <string name="w_sample_stretch">Stretch</string>
+    <string name="w_sample_steps">Steps</string>
+    <string name="w_sample_heart">Resting heart rate</string>
+    <string name="w_sample_exercise">Exercise</string>
+    <string name="w_sample_screen">Screen on</string>
 </resources>
