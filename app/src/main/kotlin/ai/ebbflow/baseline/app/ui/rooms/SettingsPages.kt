@@ -42,7 +42,7 @@ fun SettingsPage(s: Scene, act: Acts) = Page("Settings", act::back) {
     Line("Measures", { act.go(Place.Signals) }, value = a?.let { "${it.selected.size}" })
     Line("Sensitive", { act.go(Place.Sensitive) }, value = a?.mine?.open?.size?.takeIf { it > 0 }?.let { "$it on" } ?: "Off")
     Line("Backup", { act.go(Place.Backup) }, value = if (s.backup.on && s.backup.problem != null) "Not written" else if (s.backup.on) s.backup.last ?: "On" else "Off")
-    if (s.readers.isNotEmpty() && !s.sample) Line("Sharing", { act.go(Place.Sharing) }, value = a?.mine?.readers?.size?.takeIf { it > 0 }?.let { "$it on" } ?: "Off")
+    if ((s.readers.isNotEmpty() || s.followers.isNotEmpty()) && !s.sample) Line("Sharing", { act.go(Place.Sharing) }, value = (a?.mine?.readers.orEmpty() + s.following).size.takeIf { it > 0 }?.let { "$it on" } ?: "Off")
     if (a != null) {
         val m = a.mine
         Switch(m.checkin.on, "Evening check-in", { on -> act.change(null) { it.copy(checkin = it.checkin.copy(on = on)) }; if (on) act.remind() })
@@ -158,10 +158,16 @@ fun SensitivePage(s: Scene, act: Acts) {
 
 @Composable
 fun SharingPage(s: Scene, act: Acts) {
-    val a = s.a ?: return
-    Page("Sharing", act::back, tip = "Your normal and your links, never the readings.") {
-        Spacer(Modifier.height(10.dp))
-        s.readers.forEach { (pkg, name) -> Switch(pkg in a.mine.readers, name, { on -> act.change(null) { it.copy(readers = if (on) it.readers + pkg else it.readers - pkg) } }) }
+    val a = s.a
+    LaunchedEffect(Unit) { act.refresh() }
+    Page("Sharing", act::back) {
+        if (s.followers.isNotEmpty()) {
+            Part("Concentration, live", tip = "While a headset records: one word and a number. Never the signal, and nothing is kept.")
+            s.followers.forEach { (pkg, name) -> Switch(pkg in s.following, name, { on -> act.follow(pkg, on) }) }
+        }
+        if (s.readers.isNotEmpty() && a != null) Part("Your normal and links", tip = "Never the readings.")
+        if (s.readers.isEmpty() && s.followers.isEmpty()) Mid("No app here asks", Type.label, Modifier.padding(top = 14.dp))
+        if (a != null) s.readers.forEach { (pkg, name) -> Switch(pkg in a.mine.readers, name, { on -> act.change(null) { it.copy(readers = if (on) it.readers + pkg else it.readers - pkg) } }) }
     }
 }
 
@@ -213,9 +219,9 @@ fun DeletePage(s: Scene, act: Acts) {
 fun PrivacyPage(onBack: () -> Unit) = Page("Privacy", onBack) {
     listOf(
         "Stays here" to "Everything is kept and worked out on this phone. Ebbflow has no internet permission, no account and no ads.",
-        "Reads" to "Only what you allow. Each source can be stopped by itself; phone use and phone state start together. Health Connect: steps, distance, floors, workouts, energy, heart, breathing, oxygen, skin temperature, sleep, water, caffeine, mindfulness, and weight and periods if you turn them on. Android: which app was open and when, screen, sound mode, Do Not Disturb, theme. Your own apps' feeds. An EEG headset's signal quality.",
+        "Reads" to "Only what you allow. Each source can be stopped by itself; phone use and phone state start together. Health Connect: steps, distance, floors, workouts, energy, heart, breathing, oxygen, skin temperature, sleep, water, caffeine, mindfulness, and weight and periods if you turn them on. Android: which app was open and when, screen, sound mode, Do Not Disturb, theme. Your own apps' feeds. An EEG headset's signal quality, and from the signal a live guess at how hard you concentrate, which is never kept.",
         "Never reads" to "What is on your screen, messages, calls, your location or the microphone.",
-        "Leaves only by you" to "An export, a locked backup, or an app you switch on under Sharing.",
+        "Leaves only by you" to "An export, a locked backup, or an app you switch on under Sharing. The live guess goes only to apps switched on for it.",
         "Yours to remove" to "Stop a source, or switch off something sensitive: it isn't read, and what is here is hidden and in no open export. Sensitive can delete what it kept. Delete everything wipes the phone's copy at once.",
         "Not medical" to "Ebbflow shows patterns. It does not diagnose, treat or advise.",
     ).forEach { (h, t) -> Part(h); T(t) }

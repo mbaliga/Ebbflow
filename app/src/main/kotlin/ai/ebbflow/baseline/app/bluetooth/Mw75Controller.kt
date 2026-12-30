@@ -8,6 +8,8 @@ import ai.ebbflow.baseline.app.data.AppDatabase
 import ai.ebbflow.baseline.app.data.SignalQualitySample
 import ai.ebbflow.baseline.app.model.StreamHub
 import ai.ebbflow.baseline.app.model.StreamPhase
+import ai.ebbflow.baseline.app.now.NowSession
+import ai.ebbflow.baseline.app.now.NowStore
 import ai.ebbflow.eeg.EegPacket
 import ai.ebbflow.eeg.Mw75Constants
 import ai.ebbflow.eeg.PacketParser
@@ -18,6 +20,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
+
+/** One recording, whoever speaks. [start] returns when it is over. */
+interface Headset { suspend fun start(); fun stop() }
 
 /**
  * High-level MW75 session coordinator — the Android analogue of the Python
@@ -36,7 +41,7 @@ import java.util.concurrent.atomic.AtomicLong
 class Mw75Controller(
     private val context: Context,
     private val scope: CoroutineScope,
-) {
+) : Headset {
     private val dao = AppDatabase.get(context).signalQualitySampleDao()
     private val parser = PacketParser()
     private val quality = SignalQualityEstimator()
@@ -45,8 +50,10 @@ class Mw75Controller(
     @Volatile private var rfcomm: Mw75RfcommConnection? = null
     @Volatile private var activator: Mw75BleActivator? = null
     @Volatile private var running = false
+    /** The live reading. It hears every packet and keeps none. */
+    private var now: NowSession? = null
 
-    suspend fun start() {
+    override suspend fun start() {
         running = true
         persisted.set(0)
         quality.reset()
@@ -94,6 +101,7 @@ class Mw75Controller(
             // --- 4. Stream ---
             if (!running) return
             StreamHub.update { it.copy(phase = StreamPhase.STREAMING, message = null) }
+            now = NowSession(context.applicationContext, false, NowStore.get(context).kept.value.own)
             withContext(Dispatchers.IO) {
                 rf.readLoop { chunk ->
                     for (packet in parser.feed(chunk)) handlePacket(packet)
@@ -108,6 +116,7 @@ class Mw75Controller(
     }
 
     private fun handlePacket(packet: EegPacket) {
+        now?.add(packet)
         // Quality summaries are emitted at a low cadence to avoid UI/DB churn.
         val summary = quality.add(packet) ?: return
         val stats = parser.stats
@@ -148,13 +157,14 @@ class Mw75Controller(
         StreamHub.update { it.copy(phase = StreamPhase.ERROR, message = message) }
     }
 
-    fun stop() {
+    override fun stop() {
         running = false
         rfcomm?.stop()
         rfcomm?.close()
     }
 
     private suspend fun cleanup() {
+        now?.close(); now = null
         runCatching { rfcomm?.close() }
         rfcomm = null
         delay(Mw75Constants.RFCOMM_SETTLE_DELAY_MS)

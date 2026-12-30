@@ -36,9 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
-/** The whole app: four rooms and the pages on top of them. [recorder] is the one screen that needs the phone itself. */
+/** The whole app: four rooms and the pages on top of them. [recorder] holds the two pages of the headset, which need the phone itself. */
 @Composable
-fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, pages: List<Place>, evening: Boolean = false, onEvening: () -> Unit = {}, eveningDay: Long? = null, toToday: Int = 0, recorder: @Composable () -> Unit = {}) {
+fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, pages: List<Place>, evening: Boolean = false, onEvening: () -> Unit = {}, eveningDay: Long? = null, toToday: Int = 0, recorder: @Composable (Place) -> Unit = {}) {
     var day by rememberSaveable { mutableStateOf<Long?>(null) }; val keep = rememberSaveableStateHolder(); val page = pages.lastOrNull()
     // The widget speaks of today, and a new day is not the one that was looked at yesterday.
     var seen by rememberSaveable { mutableStateOf(toToday to 0L) }; val now = s.a?.today?.toEpochDays()?.toLong() ?: 0L
@@ -52,7 +52,7 @@ fun Shell(s: Scene, act: Acts, room: Room, onRoom: (Room) -> Unit, pages: List<P
             is Place.Measure -> MeasurePage(s, act, page.key, page.day); is Place.Link -> LinkPage(s, act, page); is Place.Test -> TestPage(s, act, page.id); is Place.NewTest -> NewTestPage(s, act, page)
             is Place.EditHabit -> HabitPage(s, act, page.id); is Place.Days -> DaysPage(s, act, page); is Place.Thing -> ThingPage(s, act, page.id); is Place.Rule -> RulePage(s, act, page.key)
             Place.Settings -> SettingsPage(s, act); Place.Sources -> SourcesPage(s, act); Place.Signals -> SignalsPage(s, act); Place.Backup -> BackupPage(s, act); Place.Restore -> RestorePage(s, act)
-            Place.Sensitive -> SensitivePage(s, act); Place.Sharing -> SharingPage(s, act); Place.Privacy -> PrivacyPage(act::back); Place.Delete -> DeletePage(s, act); Place.Recorder -> recorder()
+            Place.Sensitive -> SensitivePage(s, act); Place.Sharing -> SharingPage(s, act); Place.Privacy -> PrivacyPage(act::back); Place.Delete -> DeletePage(s, act); Place.Recorder, Place.Teach -> recorder(page)
         } } } }
         !s.started && !s.sample -> Welcome(act)
         else -> Column(Modifier.fillMaxSize()) {
