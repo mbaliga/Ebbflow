@@ -10,10 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: a, gpu: guest, api: 34, flags: "" }
-          - { n: b, gpu: swangle_indirect, api: 34, flags: "" }
-          - { n: c, gpu: swiftshader_indirect, api: 34, flags: "--disable-gpu-rasterization --disable-accelerated-2d-canvas" }
-          - { n: d, gpu: swiftshader_indirect, api: 35, flags: "" }
+          - { n: trial, gpu: swiftshader_indirect, api: 34, flags: "--disable-gpu-rasterization --disable-accelerated-2d-canvas" }
     env: { FLAGS: "${{ matrix.flags }}" }
     steps:
       - uses: actions/checkout@v4
@@ -22,13 +19,19 @@ jobs:
         with: { distribution: temurin, java-version: "17", cache: gradle }
       - run: |
           mkdir -p out; echo "sdk.dir=$ANDROID_HOME" > local.properties
+          sed -i 's/applicationId = "xyz.mdhv.ebbflow"/applicationId = "xyz.mdhv.ebbflow.trial"/' app/build.gradle.kts
+          sed -i 's/xyz\.mdhv\.ebbflow/xyz.mdhv.ebbflow.trial/g' app/src/main/AndroidManifest.xml app/src/main/kotlin/ai/ebbflow/baseline/app/rhythm/Shared.kt app/src/main/java/com/asystemofcells/rhythmnow/RhythmNowContract.java
+          sed -i 's#<string name="app_name">[^<]*#<string name="app_name">Ebbflow trial#' app/src/main/res/values/strings.xml
+          sed -i 's/"com.runout.app"/"com.runout.app.trial"/g; s/"com.bos.sphere"/"com.bos.sphere.trial"/g' app/src/androidTest/kotlin/ai/ebbflow/baseline/app/NowHoldTest.kt
+          git diff | cat
           set -o pipefail; ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain 2>&1 | tee out/build.txt
-          cp app/build/outputs/apk/debug/app-debug.apk out/ebbflow-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/ebbflow-trial.apk
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - run: |
-          curl -fsSL -o runout.apk https://raw.githubusercontent.com/mbaliga/Music_Player/ci/now-runout-out/runout-debug.apk
-          git clone -q --depth 1 -b ci/now-liftoff-apk https://github.com/mbaliga/bos_launcher.git lo; cp lo/*.apk liftoff.apk; ls -l *.apk
+          R=https://raw.githubusercontent.com/mbaliga
+          curl -fsSL -o real-runout.apk $R/Music_Player/ci/now-runout-out/runout-debug.apk; curl -fsSL -o real-liftoff.apk $R/Liftoff_launcher/ci/now-liftoff-apk/app-debug.apk; curl -fsSL -o real-ebbflow.apk $R/Ebbflow/ci/now-ebbflow-out/ebbflow-debug.apk
+          for i in $(seq 40); do curl -fsSL -o runout.apk $R/Music_Player/ci/now-runout-trial/runout-trial.apk && curl -fsSL -o liftoff.apk $R/Liftoff_launcher/ci/now-liftoff-trial/liftoff-trial.apk && break; sleep 20; done; ls -l *.apk
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
