@@ -1,0 +1,7 @@
+package:xyz.mdhv.ebbflow
+package:com.runout.app.trial
+package:xyz.mdhv.ebbflow.trial.test
+package:com.bos.sphere
+package:xyz.mdhv.ebbflow.trial
+package:com.runout.app
+package:com.bos.sphere.trial
