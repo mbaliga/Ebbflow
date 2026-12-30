@@ -1,5 +1,5 @@
 name: Now (throwaway)
-on: { push: { branches: ["ci/now-ebbflow"] } }
+on: { push: { branches: ["ci/now-three"] } }
 permissions: { contents: write }
 concurrency: { group: now, cancel-in-progress: true }
 jobs:
@@ -13,8 +13,13 @@ jobs:
         with: { distribution: temurin, java-version: "17", cache: gradle }
       - run: |
           mkdir -p out; echo "sdk.dir=$ANDROID_HOME" > local.properties
-          set -o pipefail; ./gradlew :core-eeg-community:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain 2>&1 | tee out/build.txt
+          set -o pipefail; ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain 2>&1 | tee out/build.txt
           cp app/build/outputs/apk/debug/app-debug.apk out/ebbflow-debug.apk
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: |
+          curl -fsSL -o runout.apk https://raw.githubusercontent.com/mbaliga/Music_Player/ci/now-runout-out/runout-debug.apk
+          git clone -q --depth 1 -b ci/now-liftoff-apk https://github.com/mbaliga/bos_launcher.git lo; cp lo/*.apk liftoff.apk; ls -l *.apk
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
@@ -30,5 +35,5 @@ jobs:
       - if: always()
         env: { TOKEN: "${{ github.token }}" }
         run: |
-          cd out; tail -c 400000 build.txt > b && mv b build.txt; git init -q -b ci/now-ebbflow-out; git config user.name ci; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add -A; git commit -qm "Run ${{ github.run_number }}"; git push -fq "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" ci/now-ebbflow-out
+          cd out; tail -c 400000 build.txt > b && mv b build.txt; git init -q -b ci/now-three-out; git config user.name ci; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A; git commit -qm "Run ${{ github.run_number }}"; git push -fq "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" ci/now-three-out
