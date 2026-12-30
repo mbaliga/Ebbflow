@@ -117,6 +117,6 @@ object Speak {
         return words(label, if (min < 1) v[R.string.w_under_minute] else Say.minutes(min), Mark.RECORD, Press.Switch, v[R.string.w_good_signal, r.good], v.at(r.fromMs), keys = listOf(go), says = listOf(v[R.string.w_press_hide]))
     }
 
-    fun start(v: Voice) = words(v[R.string.app_name], v[R.string.w_today], Mark.CELL, Press.Open(TODAY), keys = listOf(
+    fun start(v: Voice) = words(v[R.string.app_name], "", Mark.CELL, Press.Open(TODAY), keys = listOf(
         open(v, R.string.log, Mark.CELL, EVENING, true), open(v, R.string.w_time, Mark.TIME, TIME), open(v, R.string.w_headset_short, Mark.HEADSET, HEADSET)), says = listOf(v[R.string.w_press_today]))
 }
