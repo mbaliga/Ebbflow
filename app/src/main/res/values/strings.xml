@@ -10,4 +10,6 @@
     <string name="reads_normal">Read your normal in Ebbflow</string>
     <string name="streaming_channel_name">EEG recording</string>
     <string name="streaming_notification_title">Recording EEG</string>
+    <string name="made_up_notification_title">Made-up headset</string>
+    <string name="reads_now">Follow the live reading in Ebbflow</string>
 </resources>

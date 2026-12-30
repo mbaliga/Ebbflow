@@ -23,8 +23,10 @@ also starts phone state, which can be stopped alone.
 - **Phone use** (Usage Access): which app was open and for how long, when the screen was on, unlocks, and
   when dark theme was on.
 - **Phone state:** sound mode, Do Not Disturb and the dark theme, noted as they change.
-- **An MW75 Neuro headset:** how good the signal was, a few times a second, and never the signal itself. Nothing about
-  your thoughts or mood.
+- **An MW75 Neuro headset:** how good the signal was, a few times a second, and never the signal itself. While it
+  records, Ebbflow also makes a live guess at how hard you concentrate, by comparing the signal with two examples you
+  recorded yourself. The guess is shown and then gone: it is never kept. Of the examples, eight numbers are kept, on this
+  phone only and in no export or backup. Nothing about your thoughts or mood.
 - **Liftoff, Runout and Bocal,** if you allow each: hourly totals of your own use. Never names, songs,
   searches or recordings.
 - **What you write down:** habits, days you name, tests, and if you turn them on, mood, stress, alcohol and
@@ -40,8 +42,14 @@ A link is not a cause. Ebbflow does not diagnose, treat or advise, and is not a 
 ## How it leaves the phone
 
 Only by you: an export you save (what is on, not locked), a backup locked with your passphrase in a folder you pick, or your normal
-and links (never the readings) read by another app on this phone that you switch on under Sharing. If your
+and links (never the readings) read by another app on this phone that you switch on under Sharing. Runout and Liftoff can
+also follow the live guess, as one word and a number, each only after you switch it on there. If your
 backup folder is synced by another app, the locked file goes where that app sends it.
+
+## The floating bubble
+
+Off until you switch it on, and Android then asks you on its own page. It draws the live guess over other apps and never
+looks at what is under it.
 
 ## Taking it back
 

@@ -13,9 +13,16 @@ import androidx.core.app.ServiceCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import ai.ebbflow.baseline.app.R
+import ai.ebbflow.baseline.app.bluetooth.Headset
 import ai.ebbflow.baseline.app.bluetooth.Mw75Controller
+import ai.ebbflow.baseline.app.now.Bubble
+import ai.ebbflow.baseline.app.now.MadeUpController
+import ai.ebbflow.baseline.app.now.NowHub
+import ai.ebbflow.baseline.app.now.NowStore
+import ai.ebbflow.baseline.app.now.NowWords
 import ai.ebbflow.baseline.app.ui.MainActivity
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -26,22 +33,34 @@ import kotlinx.coroutines.launch
  */
 class Mw75StreamingService : LifecycleService() {
 
-    private var controller: Mw75Controller? = null
+    private var controller: Headset? = null
+    private val bubble by lazy { Bubble(this) }
+    private var said: String? = null
     private var sessionJob: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
-            ACTION_START -> startStreaming()
+            ACTION_START -> startStreaming(intent.getBooleanExtra(MADE_UP, false))
             ACTION_STOP -> stopStreaming()
         }
         return START_NOT_STICKY
     }
 
-    private fun startStreaming() {
+    private fun startStreaming(madeUp: Boolean) {
         if (sessionJob?.isActive == true) return
-        startInForeground()
-        val ctrl = Mw75Controller(this, lifecycleScope).also { controller = it }
+        running = true
+        startInForeground(madeUp)
+        val ctrl = (if (madeUp) MadeUpController(this) else Mw75Controller(this, lifecycleScope)).also { controller = it }
+        lifecycleScope.launch {
+            // Whether Android still lets the bubble show can change at any time, so it is asked again with every reading.
+            combine(NowHub.state, NowStore.get(this@Mw75StreamingService).kept) { n, k -> n to k.bubble }.collect { (n, on) ->
+                val live = NowHub.session != null
+                if (on && live && Bubble.allowed(this@Mw75StreamingService)) bubble.show(n) else bubble.hide()
+                val word = if (live) NowWords.of(n.reading) else null
+                if (word != said) { said = word; getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(madeUp)) }
+            }
+        }
         sessionJob = lifecycleScope.launch {
             ctrl.start() // blocks until stopped or the link drops
             stopSelf()
@@ -54,15 +73,17 @@ class Mw75StreamingService : LifecycleService() {
 
     override fun onDestroy() {
         controller?.stop()
+        bubble.hide()
+        running = false
         super.onDestroy()
     }
 
-    private fun startInForeground() {
+    private fun startInForeground(madeUp: Boolean) {
         createChannel()
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification(),
+            buildNotification(madeUp),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             } else {
@@ -71,15 +92,17 @@ class Mw75StreamingService : LifecycleService() {
         )
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(madeUp: Boolean): Notification {
         val tap = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE,
+            Intent(this, MainActivity::class.java).putExtra(MainActivity.OPEN, MainActivity.HEADSET),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.streaming_notification_title))
+            .setContentTitle(getString(if (madeUp) R.string.made_up_notification_title else R.string.streaming_notification_title))
+            .setContentText(said)
+            .setOnlyAlertOnce(true)
             .setSmallIcon(R.drawable.ic_cell)
             .setOngoing(true)
             .setContentIntent(tap)
@@ -104,8 +127,11 @@ class Mw75StreamingService : LifecycleService() {
         const val ACTION_START = "ai.ebbflow.baseline.app.action.START"
         const val ACTION_STOP = "ai.ebbflow.baseline.app.action.STOP"
 
-        fun start(context: Context) {
-            val intent = Intent(context, Mw75StreamingService::class.java).setAction(ACTION_START)
+        @Volatile private var running = false
+        private const val MADE_UP = "made-up"
+
+        fun start(context: Context, madeUp: Boolean = false) {
+            val intent = Intent(context, Mw75StreamingService::class.java).setAction(ACTION_START).putExtra(MADE_UP, madeUp)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -114,8 +140,8 @@ class Mw75StreamingService : LifecycleService() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, Mw75StreamingService::class.java).setAction(ACTION_STOP)
-            context.startService(intent)
+            if (!running) return
+            context.startService(Intent(context, Mw75StreamingService::class.java).setAction(ACTION_STOP))
         }
     }
 }

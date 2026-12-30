@@ -32,4 +32,6 @@ data class StreamState(
     val samplesPersisted: Long = 0,
     val message: String? = null,
     val lastUpdateMs: Long = 0,
+    /** A made-up headset, for trying things without one. */
+    val sample: Boolean = false,
 )

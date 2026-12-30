@@ -37,6 +37,7 @@ sealed interface Place {
     data object Privacy : Place
     data object Delete : Place
     data object Recorder : Place
+    data object Teach : Place
 }
 
 enum class Room(val label: String) { TODAY("Today"), TIME("Time"), HABITS("Habits"), GRAPH("Graph") }
@@ -64,6 +65,8 @@ data class Scene(
     val started: Boolean = true, val sample: Boolean = false, val syncing: Boolean = false, val reminders: Boolean = false, val version: String = "",
     /** Apps of A System of Cells on this phone that may read the normal and the links, by package. */
     val readers: List<Pair<String, String>> = emptyList(),
+    /** Apps that ask to follow the live reading, and those switched on. */
+    val followers: List<Pair<String, String>> = emptyList(), val following: Set<String> = emptySet(),
     /** Sources Today doesn't ask about any more. */
     val quiet: Set<String> = emptySet(),
 )
@@ -106,4 +109,6 @@ interface Acts {
     fun restoreCancel() {}
     fun remind() {}
     fun deleteAll() {}
+    /** Lets an app follow the live reading, or not any more. */
+    fun follow(pkg: String, on: Boolean) {}
 }

@@ -2,6 +2,7 @@ package ai.ebbflow.baseline.app.ui
 
 import ai.ebbflow.baseline.app.bluetooth.BluetoothPermissions
 import ai.ebbflow.baseline.app.ingest.HealthConnectSource
+import ai.ebbflow.baseline.app.now.Bubble
 import ai.ebbflow.baseline.app.rhythm.SourceIds
 import ai.ebbflow.baseline.app.ui.kit.UndoBar
 import ai.ebbflow.baseline.app.ui.rooms.Shell
@@ -10,6 +11,7 @@ import ai.ebbflow.rhythm.Analysis
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.Mine
 import ai.ebbflow.rhythm.SourceRules
+import com.asystemofcells.rhythmnow.RhythmNowContract
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -54,7 +56,10 @@ class MainActivity : ComponentActivity() {
 
     /** Where a reminder, the widget or the tile leads. */
     private fun follow(intent: Intent?) {
+        // Runout or Liftoff asks to be switched on. Which app asked is not taken at its word: the page lists them all, and the person chooses.
+        if (intent?.action == RhythmNowContract.ACTION_ALLOW) { intent.action = Intent.ACTION_MAIN; vm.evening.value = false; vm.home(); vm.go(Place.Sharing); return }
         val to = intent?.getStringExtra(OPEN) ?: return; intent.removeExtra(OPEN)
+        if (to == HEADSET) { vm.evening.value = false; if (vm.pages.value.lastOrNull().let { it != Place.Recorder && it != Place.Teach }) vm.go(Place.Recorder); return }
         // A reminder and the tile are about the person's own days, never about samples.
         if (vm.repo.sampleMode && (to.startsWith(EVENING) || to.startsWith(TEST))) { vm.leaveSamplesFor { lead(to) }; return }
         lead(to)
@@ -92,7 +97,10 @@ class MainActivity : ComponentActivity() {
             fun refused(what: String) { if (SystemClock.elapsedRealtime() - askedAt < 700) runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) } else vm.say(what) }
             val feed = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (!yes) refused("Not allowed, so not read"); vm.sync() }
             val notes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (!yes) vm.say("Reminders are off in Android") }
-            val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> if (BluetoothPermissions.allGranted(this)) recorder.start() else refused("Recording needs Bluetooth") }
+            var madeUp by rememberSaveable { mutableStateOf(false) }
+            val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> if (BluetoothPermissions.allGranted(this)) recorder.start(madeUp) else refused("Recording needs Bluetooth") }
+            // Android's own page says yes or no to the bubble. Back from it, the switch says what is true.
+            val float = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (Bubble.allowed(this)) recorder.bubble(true) else vm.say("No bubble. The notification says the same.") }
             val usage = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.sync() }
             val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(vm::export) }
             val normal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::saveNormal) }
@@ -143,12 +151,21 @@ class MainActivity : ComponentActivity() {
                 override fun restoreCancel() = vm.restoreCancel()
                 override fun remind() { if (!vm.scene.value.reminders) { if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED || (asked && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) else { asked = true; notes.launch(Manifest.permission.POST_NOTIFICATIONS) } } }
                 override fun deleteAll() = vm.deleteAll()
+                override fun follow(pkg: String, on: Boolean) = vm.follow(pkg, on)
             } }
 
             EbbflowTheme { Ground {
-                Shell(s, act, room, { vm.room.value = it }, pages, evening, { vm.evening.value = false }, vm.eveningDay, toToday) {
-                    val eeg by recorder.state.collectAsStateWithLifecycle()
-                    RecorderPage(eeg, { if (BluetoothPermissions.allGranted(this@MainActivity)) recorder.start() else { askedAt = SystemClock.elapsedRealtime(); bluetooth.launch(BluetoothPermissions.required()) } }, recorder::stop) { vm.back(); vm.sync() }
+                Shell(s, act, room, { vm.room.value = it }, pages, evening, { vm.evening.value = false }, vm.eveningDay, toToday) { page ->
+                    val eeg by recorder.state.collectAsStateWithLifecycle(); val now by recorder.now.collectAsStateWithLifecycle(); val kept by recorder.kept.collectAsStateWithLifecycle()
+                    if (page == Place.Teach) TeachPage(eeg, now, recorder::teach) { recorder.stopTeaching(); vm.back() }
+                    else RecorderPage(eeg, now, kept, s.following.size.takeIf { s.followers.isNotEmpty() }, floats = Bubble.allowed(this@MainActivity), object : HeadsetActs {
+                        override fun start(madeUpOne: Boolean) { madeUp = madeUpOne; if (BluetoothPermissions.allGranted(this@MainActivity)) recorder.start(madeUpOne) else { askedAt = SystemClock.elapsedRealtime(); bluetooth.launch(BluetoothPermissions.required()) } }
+                        override fun stop() = recorder.stop()
+                        override fun restAgain() = recorder.restAgain()
+                        override fun bubble(on: Boolean) { if (!on) recorder.bubble(false) else if (Bubble.allowed(this@MainActivity)) recorder.bubble(true) else runCatching { float.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", packageName, null))) }.onFailure { vm.say("This phone doesn't allow bubbles") } }
+                        override fun go(to: Place) = vm.go(to)
+                        override fun back() { vm.back(); vm.sync() }
+                    })
                 }
                 UndoBar(told?.text, told?.undo?.let { { vm.undo() } }, above = if (pages.isEmpty() && !evening) 64.dp else 84.dp) { vm.told.value = null }
             } }
@@ -164,5 +181,6 @@ class MainActivity : ComponentActivity() {
         const val EVENING = "evening"
         const val TODAY = "today"
         const val TEST = "test:"
+        const val HEADSET = "headset"
     }
 }

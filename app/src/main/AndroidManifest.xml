@@ -56,6 +56,12 @@
     <!-- For the apps the person switches on under Sharing. Holding it is not enough: Ebbflow checks its own list too. -->
     <permission android:name="xyz.mdhv.ebbflow.permission.READ_NORMAL" android:label="@string/reads_normal" android:protectionLevel="normal" />
 
+    <!-- The live reading, word and number only (rhythm-now/1). Holding it only puts an app on Ebbflow's list; the person switches it on there. -->
+    <permission android:name="xyz.mdhv.ebbflow.permission.READ_RHYTHM_NOW" android:label="@string/reads_now" android:protectionLevel="normal" />
+
+    <!-- The floating bubble. Off until the person switches it on, and Android then asks on its own page. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -67,6 +73,7 @@
         <package android:name="com.google.android.apps.healthdata" />
         <!-- The apps whose rhythm feeds Ebbflow can read (Liftoff, Runout, Bocal and its beta). -->
         <package android:name="com.bos.sphere" />
+        <package android:name="com.asoc.liftoff" />
         <package android:name="com.runout.app" />
         <package android:name="com.asoc.bocal" />
         <package android:name="com.asoc.bocal.beta" />
@@ -98,6 +105,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Runout and Liftoff open the page where they can be switched on. -->
+            <intent-filter>
+                <action android:name="com.asystemofcells.rhythmnow.ALLOW" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
@@ -154,6 +166,13 @@
             android:authorities="xyz.mdhv.ebbflow.shared"
             android:exported="true"
             android:readPermission="xyz.mdhv.ebbflow.permission.READ_NORMAL" />
+
+        <!-- What the headset reading says at this moment, for the apps switched on under Sharing. -->
+        <provider
+            android:name=".now.NowProvider"
+            android:authorities="xyz.mdhv.ebbflow.rhythmnow"
+            android:exported="true"
+            android:readPermission="xyz.mdhv.ebbflow.permission.READ_RHYTHM_NOW" />
 
     </application>
 </manifest>

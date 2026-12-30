@@ -2,6 +2,8 @@ package ai.ebbflow.baseline.app.ui
 
 import ai.ebbflow.baseline.app.ingest.FeedSource
 import ai.ebbflow.baseline.app.ingest.HealthConnectSource
+import ai.ebbflow.baseline.app.now.NowStore
+import ai.ebbflow.baseline.app.service.Mw75StreamingService
 import ai.ebbflow.baseline.app.rhythm.Backup
 import ai.ebbflow.baseline.app.rhythm.Reminders
 import ai.ebbflow.baseline.app.rhythm.RhythmRepository
@@ -43,6 +45,7 @@ class Told(val text: String, val undo: (suspend () -> Unit)? = null, /** Done to
 class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     val repo = RhythmRepository.get(app)
     private val backups = Backup(app)
+    private val now = NowStore.get(app)
 
     val room = MutableStateFlow(Room.TODAY)
     val pages = MutableStateFlow<List<Place>>(emptyList())
@@ -59,7 +62,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
     private val turn = MutableStateFlow(0)
     private var picked: Pair<Uri, CharArray?>? = null
 
-    val scene: StateFlow<Scene> = combine(repo.state, busy, incoming, turn) { s, b, i, _ -> scene(s, b, i) }.stateIn(viewModelScope, SharingStarted.Eagerly, scene(repo.state.value, false, null))
+    val scene: StateFlow<Scene> = combine(repo.state, busy, incoming, turn, now.kept) { s, b, i, _, _ -> scene(s, b, i) }.stateIn(viewModelScope, SharingStarted.Eagerly, scene(repo.state.value, false, null))
 
     private var opened = false
     // Above init, which already uses it.
@@ -164,7 +167,9 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         if (incoming.value == null) { picked = null; say(if (e is NotARecord || e is Age.Damaged) e.message ?: "Couldn't read it" else if (isFull(e)) "This phone is full. Not restored." else "Couldn't read it") }
     }
 
-    fun deleteAll() = run { told.value = null; repo.deleteEverything(); turn.value++; home() }
+    /** Whoever may follow the live reading hears of it at once. */
+    fun follow(pkg: String, on: Boolean) = now.share(pkg, on)
+    fun deleteAll() = run { told.value = null; Mw75StreamingService.stop(getApplication()); now.clear(); repo.deleteEverything(); turn.value++; home() }
 
     // What the screens read.
 
@@ -172,7 +177,7 @@ class EbbflowViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>(); val src = s.sources; val b = backups.status()
         return Scene(s.a, s.habits, s.firstLook, s.names::of, s.names::kindOf, s.names.devices.sorted(), rows(src), extras(src), s.undecided(),
             BackupRow(b.on, b.folder, b.lastMs?.let { ms -> localTime(ms, TimeZone.currentSystemDefault()).let { t -> Say.near(t.date, s.a?.today ?: t.date) + " " + Say.clock(t.hour * 60 + t.minute) } }, b.problem, busy),
-            incoming, s.started, s.sample, s.syncing, Reminders.allowed(app), RhythmRepository.VERSION, Shared.readers(app), quiet = src.quiet)
+            incoming, s.started, s.sample, s.syncing, Reminders.allowed(app), RhythmRepository.VERSION, Shared.readers(app), followers = now.readers(), following = now.kept.value.apps.keys.filter(now::allowed).toSet(), quiet = src.quiet)
     }
 
     private fun rows(s: RhythmState.Sources): List<SourceRow> = buildList {
