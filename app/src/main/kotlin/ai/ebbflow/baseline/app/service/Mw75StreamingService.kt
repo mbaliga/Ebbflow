@@ -54,7 +54,7 @@ class Mw75StreamingService : LifecycleService() {
         val ctrl = (if (madeUp) MadeUpController(this) else Mw75Controller(this, lifecycleScope)).also { controller = it }
         lifecycleScope.launch {
             // Whether Android still lets the bubble show can change at any time, so it is asked again with every reading.
-            combine(NowHub.state, NowStore.get(this@Mw75StreamingService).kept) { n, k -> n to k.bubble }.collect { (n, on) ->
+            combine(NowHub.state, NowStore.get(this@Mw75StreamingService).kept, Bubble.inApp) { n, k, inApp -> n to (k.bubble && !inApp) }.collect { (n, on) ->
                 val live = NowHub.session != null
                 if (on && live && Bubble.allowed(this@Mw75StreamingService)) bubble.show(n) else bubble.hide()
                 val word = if (live) NowWords.of(n.reading) else null

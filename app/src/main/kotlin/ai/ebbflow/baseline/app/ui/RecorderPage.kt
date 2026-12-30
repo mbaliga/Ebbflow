@@ -47,7 +47,7 @@ fun RecorderPage(s: StreamState, n: NowHub.State, kept: NowStore.Kept, /** Apps 
         Row(verticalAlignment = Alignment.CenterVertically) { if (on || busy) Do("Stop", act::stop) else { Do("Record", { act.start(false) }); Spacer(Modifier.weight(1f)); Word("No headset? Try one", { act.start(true) }, strong = false) } }
     }) {
         Head(if (on) NowWords.of(r) else word(s.phase), Modifier.padding(top = 14.dp).semantics { liveRegion = LiveRegionMode.Polite })
-        Mid(listOfNotNull("Made-up headset, sample data".takeIf { s.sample }, s.deviceName.takeIf { !s.sample }, s.batteryPercent?.let { "battery $it%" }, NowWords.more(r).takeIf { on }).joinToString(", "), Type.label)
+        Mid(listOfNotNull("Made-up headset, sample data".takeIf { s.sample }, s.deviceName.takeIf { !s.sample }, s.batteryPercent?.let { "Battery $it%" }, NowWords.more(r).takeIf { on }).joinToString(". "), Type.label)
         s.message?.takeIf { s.phase == StreamPhase.ERROR }?.let { T(it, Type.label, Modifier.padding(top = 10.dp)) }
         if (on && r.why != NowWhy.UNTAUGHT) { Between(r.level); Row(Modifier.flush()) { Word("Rest again", act::restAgain, strong = false, enabled = r.why != NowWhy.SETTLING) } }
 
@@ -55,12 +55,12 @@ fun RecorderPage(s: StreamState, n: NowHub.State, kept: NowStore.Kept, /** Apps 
         Line(if (taught) "Teach it again" else "Teach it yours", { act.go(Place.Teach) }, hint = kept.own?.takeIf { !s.sample }?.let { "Told apart ${percent(it.told)} of the time" } ?: if (s.sample) "The made-up headset's own" else "Until then it can't tell", value = "6 min")
 
         Part("Where it shows")
-        Switch(kept.bubble && floats, "Floating bubble", act::bubble, hint = if (kept.bubble && !floats) "Android doesn't allow it" else if (!on) "While a headset records" else null)
+        Switch(kept.bubble && floats, "Floating bubble", act::bubble, hint = if (kept.bubble && !floats) "Android doesn't allow it" else "Over other apps, while a headset records")
         if (follow != null) Line("Apps that follow it", { act.go(Place.Sharing) }, value = if (follow > 0) "$follow on" else "Off")
 
         if (on) {
             Part("Signal")
-            s.usableChannelsFraction?.let { Line("Good", null, value = percent(it)) }
+            s.usableChannelsFraction?.let { Line("Usable", null, value = percent(it)) }
             if (s.latestChannelsUv.isNotEmpty()) Channels(s.latestChannelsUv)
             s.clippedSamplesFraction?.let { Line("Clipped", null, value = "%.1f%%".format(it * 100)) }; s.flatlineChannelsFraction?.let { Line("Flat", null, value = percent(it)) }; Line("Lost on the way", null, value = "%.1f%%".format(s.errorRatePercent))
         }
