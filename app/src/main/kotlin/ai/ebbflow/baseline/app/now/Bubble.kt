@@ -26,6 +26,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.asystemofcells.hyle.RadiantHues
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -33,7 +34,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * The reading, floating over whatever else is open while a headset records. Drag it to either side, tap it for the headset
+ * The reading, floating over other apps while a headset records. Drag it to either side, tap it for the headset
  * page, or drop it on the cross to switch it off.
  *
  * It is an overlay, which the person allows on Android's own page. Android's notification bubbles only take conversations,
@@ -136,7 +137,7 @@ class Bubble(private val context: Context) {
             val d = resources.displayMetrics.density; val r = minOf(width, height) / 2f - 2 * d; val x = width / 2f; val y = height / 2f
             fill.color = GROUND; c.drawPath(cell(x, y, r, .16f), fill)
             line.color = WHITE; line.alpha = 70; line.strokeWidth = d; line.pathEffect = null; c.drawPath(one, line)
-            val up = if (sample) y - r * .16f else y; val far = r * (.60f - .25f * together); val size = r * (.13f + .10f * together)
+            val fit = if (sample) .82f else 1f; val up = if (sample) y - r * .22f else y; val far = r * fit * (.60f - .25f * together); val size = r * fit * (.13f + .10f * together)
             val ink = mix(WHITE, RADIUM, if (known) together else 0f)
             if (known && together > .55f) { fill.color = RADIUM; fill.alpha = ((together - .55f) * 130).roundToInt(); c.drawPath(cell(x, up, far + size * 1.7f), fill) }
             for (i in 0..6) {
@@ -173,6 +174,9 @@ class Bubble(private val context: Context) {
         private const val GROUND = 0xF207070A.toInt(); private const val WHITE = 0xFFF4F4F7.toInt()
         private val RADIUM = RadiantHues.RADIUM.toInt()
         private val MOVE = View.generateViewId(); private val OFF = View.generateViewId()
+
+        /** Ebbflow itself is in front, where the page says it and a bubble would only cover it. */
+        val inApp = MutableStateFlow(false)
 
         fun allowed(context: Context): Boolean = Settings.canDrawOverlays(context)
     }
