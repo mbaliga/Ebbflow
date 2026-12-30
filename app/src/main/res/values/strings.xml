@@ -45,7 +45,7 @@
     <string name="w_unread">Not read</string>
     <string name="w_unread_more">Open Ebbflow to fill this in.</string>
     <string name="w_unstarted">Off</string>
-    <string name="w_unstarted_more">Nothing is read before you press Start in Ebbflow.</string>
+    <string name="w_unstarted_more">Press Start in Ebbflow first.</string>
     <string name="w_samples">Samples</string>
     <string name="w_samples_more">Made-up samples stay in the app.</string>
     <string name="w_trouble">Trouble</string>
@@ -73,7 +73,7 @@
     <string name="w_since">since %1$s</string>
     <string name="w_battery">%1$d%% left</string>
     <string name="w_battery_says">Battery %1$d%%, read %2$s</string>
-    <string name="w_no_battery">It tells its battery when it links.</string>
+    <string name="w_no_battery">Battery not read</string>
     <string name="w_recording_more">How long it was shows when it ends.</string>
     <string name="w_no_recording">None yet</string>
     <string name="w_no_recording_more">Record with the headset and it shows here.</string>
