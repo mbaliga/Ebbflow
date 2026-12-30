@@ -1,0 +1,50 @@
+--------- beginning of main
+12-30 09:21:21.002  4594  4724 W HOLD    : readers [(com.bos.sphere, Liftoff Launcher), (com.runout.app, Runout)]
+12-30 09:21:21.035  4594  4724 W HOLD    : com.runout.app allowed true
+12-30 09:21:21.077  4594  4724 W HOLD    : com.bos.sphere allowed true
+12-30 09:21:24.981  4594  4724 W HOLD    : started
+12-30 09:21:26.982  4594  4724 W HOLD    : reading null null OFF
+12-30 09:21:28.982  4594  4724 W HOLD    : reading null null OFF
+12-30 09:21:30.982  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:32.983  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:34.983  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:36.985  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:38.986  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:40.986  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:42.986  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:44.987  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:46.987  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:48.987  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:50.987  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:52.988  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:54.988  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:56.989  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:21:58.989  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:22:00.989  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:22:02.990  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:22:04.990  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:22:06.995  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:22:08.995  4594  4724 W HOLD    : reading null null SETTLING
+12-30 09:22:10.996  4594  4724 W HOLD    : reading RESTING 3 null
+12-30 09:22:12.996  4594  4724 W HOLD    : reading RESTING 6 null
+12-30 09:22:14.996  4594  4724 W HOLD    : reading RESTING 15 null
+12-30 09:22:16.996  4594  4724 W HOLD    : reading RESTING 26 null
+12-30 09:22:18.997  4594  4724 W HOLD    : reading RESTING 38 null
+12-30 09:22:20.997  4594  4724 W HOLD    : reading RESTING 49 null
+12-30 09:22:22.997  4594  4724 W HOLD    : reading RESTING 58 null
+12-30 09:22:24.998  4594  4724 W HOLD    : reading RESTING 64 null
+12-30 09:22:27.001  4594  4724 W HOLD    : reading BETWEEN 70 null
+12-30 09:22:29.001  4594  4724 W HOLD    : reading BETWEEN 75 null
+12-30 09:22:31.002  4594  4724 W HOLD    : reading BETWEEN 81 null
+12-30 09:22:33.002  4594  4724 W HOLD    : reading CONCENTRATING 88 null
+12-30 09:22:35.002  4594  4724 W HOLD    : reading CONCENTRATING 89 null
+12-30 09:22:37.003  4594  4724 W HOLD    : reading CONCENTRATING 92 null
+12-30 09:22:39.003  4594  4724 W HOLD    : reading CONCENTRATING 97 null
+12-30 09:22:41.005  4594  4724 W HOLD    : reading CONCENTRATING 97 null
+12-30 09:22:43.005  4594  4724 W HOLD    : reading CONCENTRATING 98 null
+12-30 09:22:45.005  4594  4724 W HOLD    : reading CONCENTRATING 99 null
+12-30 09:22:47.005  4594  4724 W HOLD    : reading CONCENTRATING 100 null
+12-30 09:22:49.006  4594  4724 W HOLD    : reading CONCENTRATING 100 null
+12-30 09:22:51.006  4594  4724 W HOLD    : reading CONCENTRATING 100 null
+12-30 09:22:53.006  4594  4724 W HOLD    : reading CONCENTRATING 100 null
+12-30 09:22:55.007  4594  4724 W HOLD    : reading CONCENTRATING 100 null
