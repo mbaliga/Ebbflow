@@ -71,6 +71,9 @@ class MainActivity : ComponentActivity() {
         when { to.startsWith(EVENING) -> { vm.home(); vm.eveningDay = to.substringAfter(':', "").toLongOrNull(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.toToday.value++; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) } }
     }
 
+    override fun onStart() { super.onStart(); Bubble.inApp.value = true }
+    override fun onStop() { Bubble.inApp.value = false; super.onStop() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
