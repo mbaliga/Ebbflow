@@ -45,7 +45,7 @@
     <string name="w_unread">Not read</string>
     <string name="w_unread_more">Open Ebbflow to fill this in.</string>
     <string name="w_unstarted">Off</string>
-    <string name="w_unstarted_more">Press Start in Ebbflow first.</string>
+    <string name="w_unstarted_more">Press Start first.</string>
     <string name="w_samples">Samples</string>
     <string name="w_samples_more">Made-up samples stay in the app.</string>
     <string name="w_trouble">Trouble</string>
