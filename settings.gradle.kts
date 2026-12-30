@@ -38,6 +38,8 @@ if (androidSdkAvailable) {
     // `git submodule update --init` fetches it; CI checks it out with submodules.
     includeBuild("hyle")
     include(":app")
+    // The home screen widgets' drawing: a copy, see widget-kit/README.md.
+    include(":widget-kit")
 } else {
     println("[ebbflow] No sdk.dir in local.properties — skipping :app.")
 }

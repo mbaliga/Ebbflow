@@ -80,6 +80,7 @@ tasks.matching { it.name == "kspReleaseKotlin" }.configureEach { mustRunAfter("k
 dependencies {
     implementation(project(":core-eeg-community"))
     implementation(project(":core-rhythm"))
+    implementation(project(":widget-kit"))
     implementation(libs.hyle)
 
     implementation(libs.androidx.core.ktx)

@@ -7,6 +7,7 @@ import ai.ebbflow.baseline.app.ingest.FeedSource
 import ai.ebbflow.baseline.app.ingest.HealthConnectSource
 import ai.ebbflow.baseline.app.ingest.PhoneWatcher
 import ai.ebbflow.baseline.app.ingest.UsageSource
+import ai.ebbflow.baseline.app.widget.Widgets
 import ai.ebbflow.rhythm.Age
 import ai.ebbflow.rhythm.Analysis
 import ai.ebbflow.rhythm.DayLines
@@ -529,7 +530,7 @@ class RhythmRepository private constructor(private val context: Context) {
         _state.value = RhythmState(a, habits, now.firstLook, SourceNames.of(context, l.store.bodySeen(0, Long.MAX_VALUE).map { it.ref }.distinct()),
             prefs.getLong(K_SYNC, 0L).takeIf { it > 0 }, now.syncing, sources(), started(), sampleMode)
         if (!sampleMode) { runCatching { keepLook(a.views.today()) }; if (plan) Reminders.plan(context, a); Shared.changed(context) }
-        LogWidget.refresh(context)
+        Widgets.drawn(context, _state.value)
     }
 
     suspend fun redraw(plan: Boolean = true) = work(plan = plan) { }

@@ -6,6 +6,7 @@ import ai.ebbflow.baseline.app.rhythm.SourceIds
 import ai.ebbflow.baseline.app.ui.kit.UndoBar
 import ai.ebbflow.baseline.app.ui.rooms.Shell
 import ai.ebbflow.baseline.app.ui.theme.EbbflowTheme
+import ai.ebbflow.baseline.app.widget.Speak
 import ai.ebbflow.rhythm.Analysis
 import ai.ebbflow.rhythm.Habit
 import ai.ebbflow.rhythm.Mine
@@ -63,7 +64,7 @@ class MainActivity : ComponentActivity() {
     private fun lead(to: String) {
         // Before Start there is no day to answer for.
         if (!vm.repo.state.value.started) return
-        when { to.startsWith(EVENING) -> { vm.home(); vm.eveningDay = to.substringAfter(':', "").toLongOrNull(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.toToday.value++; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) } }
+        when { to.startsWith(EVENING) -> { vm.home(); vm.eveningDay = to.substringAfter(':', "").toLongOrNull(); vm.evening.value = true }; to == TODAY -> { vm.evening.value = false; vm.toToday.value++; vm.home() }; to.startsWith(TEST) -> { vm.evening.value = false; vm.home(Room.HABITS); vm.go(Place.Test(to.removePrefix(TEST))) }; else -> SCREENS[to]?.let { (room, pages) -> vm.evening.value = false; vm.home(room); pages.forEach(vm::go) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -164,5 +165,7 @@ class MainActivity : ComponentActivity() {
         const val EVENING = "evening"
         const val TODAY = "today"
         const val TEST = "test:"
+        /** The other screens a widget opens. Any word that isn't here opens nothing. */
+        private val SCREENS: Map<String, Pair<Room, List<Place>>> = mapOf(Speak.HEADSET to (Room.TODAY to listOf(Place.Recorder)), Speak.SOURCES to (Room.TODAY to listOf(Place.Settings, Place.Sources)), Speak.TIME to (Room.TIME to emptyList()), Speak.HABITS to (Room.HABITS to emptyList()))
     }
 }
