@@ -99,9 +99,11 @@ object Speak {
         val on = phase == StreamPhase.STREAMING
         val title = v[when (phase) { StreamPhase.STREAMING -> R.string.w_linked; StreamPhase.SCANNING -> R.string.w_looking; StreamPhase.ACTIVATING, StreamPhase.CONNECTING_RFCOMM -> R.string.w_connecting; StreamPhase.ERROR -> R.string.w_no_link; StreamPhase.IDLE, StreamPhase.STOPPED -> R.string.w_not_linked }]
         // A battery is as old as its reading, so it never stands without its time.
-        val battery = l?.battery?.let { listOf(Line(v[R.string.w_battery, it], v[R.string.w_battery_read, v.at(l.readMs)], null, null)) }.orEmpty()
+        val battery = l?.battery?.let { listOf(Line(v[R.string.w_battery, it], v.at(l.readMs), null, null)) }.orEmpty()
         val body = if (phase == StreamPhase.ERROR) v[R.string.w_no_link_more] else if (battery.isEmpty()) v[R.string.w_no_battery] else ""
-        return words(v[R.string.w_headset_short], title, if (on) Mark.HEADSET else Mark.HEADSET_OPEN, Press.Open(HEADSET), body, if (on && l != null && l.live) v[R.string.w_since, v.at(l.sinceMs)] else "", battery)
+        val since = if (on && l != null && l.live) v[R.string.w_since, v.at(l.sinceMs)] else ""; val aloud = l?.battery?.let { v[R.string.w_battery_says, it, v.at(l.readMs)] }.orEmpty()
+        return words(v[R.string.w_headset_short], title, if (on) Mark.HEADSET else Mark.HEADSET_OPEN, Press.Open(HEADSET), body, since, battery)
+            .copy(says = listOf(v[R.string.w_headset], title, since, body, aloud).filter { it.isNotEmpty() }.joinToString(". "))
     }
 
     /** How long it was and how good the signal, and nothing it could be thought to say about the mind. */

@@ -81,7 +81,7 @@ class WidgetWordsTest {
     @Test fun theHeadsetSaysItsLinkAndBattery() {
         assertEquals(listOf("No link", "Looking", "Linking", "Linking", "Linked", "No link", "Failed"), StreamPhase.entries.map { Speak.headset(v, null, it).title })
         assertEquals("It tells its battery when it links.", Speak.headset(v, null, StreamPhase.IDLE).body)
-        assertEquals(listOf(Line("Battery 72%", "read 14:05", null, null)), Speak.headset(v, LinkFact(battery = 72, readMs = 1), StreamPhase.IDLE).lines); assertTrue(Speak.headset(v, null, StreamPhase.ERROR).body.contains("why"))
+        assertEquals(listOf(Line("72% left", "14:05", null, null)), Speak.headset(v, LinkFact(battery = 72, readMs = 1), StreamPhase.IDLE).lines); assertEquals("EEG headset. No link. Battery 72%, read 14:05", Speak.headset(v, LinkFact(battery = 72, readMs = 1), StreamPhase.IDLE).says); assertTrue(Speak.headset(v, null, StreamPhase.ERROR).body.contains("why"))
         val l = LinkFact().next(false, true, 80, 100).next(true, false, 80, 200); assertEquals(LinkFact(true, 200, 80, 100), l); assertEquals("since 14:05", Speak.headset(v, l, StreamPhase.STREAMING).asOf)
         assertEquals("the battery is as old as its reading", LinkFact(false, 300, 80, 100), l.next(false, false, 80, 300)); assertEquals("no reading keeps the last one", 80, l.next(true, true, null, 400).battery)
         assertEquals(l, LinkFact.parse(l.toJson())); assertNull(LinkFact.parse("nonsense"))

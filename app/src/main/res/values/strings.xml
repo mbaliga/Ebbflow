@@ -71,8 +71,8 @@
     <string name="w_no_link">Failed</string>
     <string name="w_no_link_more">It could not link. Open to see why.</string>
     <string name="w_since">since %1$s</string>
-    <string name="w_battery">Battery %1$d%%</string>
-    <string name="w_battery_read">read %1$s</string>
+    <string name="w_battery">%1$d%% left</string>
+    <string name="w_battery_says">Battery %1$d%%, read %2$s</string>
     <string name="w_no_battery">It tells its battery when it links.</string>
     <string name="w_recording_more">How long it was shows when it ends.</string>
     <string name="w_no_recording">None yet</string>
