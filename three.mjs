@@ -1,9 +1,9 @@
 import { execSync } from 'node:child_process'; import { writeFileSync } from 'node:fs';
-const sh = (c) => { try { return execSync(c, { encoding: 'utf8' }).trim(); } catch (e) { return String(e.stdout || '') + String(e.stderr || ''); } };
+const sh = (c) => { try { return execSync(c, { encoding: 'utf8', timeout: 30000, maxBuffer: 1 << 28 }).trim(); } catch (e) { return String(e.stdout || '') + String(e.stderr || ''); } };
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000)); const shot = (n) => sh(`adb exec-out screencap -p > out/three-${n}.png`); const log = (...a) => { const l = [new Date().toISOString().slice(11, 19), ...a].join(' '); console.log(l); writeFileSync('out/three.txt', l + '\n', { flag: 'a' }); };
-sh('adb shell am start -n com.runout.app/.MainActivity'); await wait(12);
-const pid = sh('adb shell pidof com.runout.app').split(/\s/)[0]; sh(`adb forward tcp:9222 localabstract:webview_devtools_remote_${pid}`);
-let page; for (let i = 0; i < 15 && !page; i++) { try { page = (await (await fetch('http://127.0.0.1:9222/json')).json()).find((p) => p.type === 'page'); } catch { await wait(2); } }
+sh('adb shell am start -n com.runout.app/.MainActivity'); await wait(12); shot('runout-first');
+let page; for (let i = 0; i < 25 && !page; i++) { const pid = sh('adb shell pidof com.runout.app').split(/\s/)[0]; sh(`adb forward tcp:9222 localabstract:webview_devtools_remote_${pid}`); try { const all = await (await fetch('http://127.0.0.1:9222/json')).json(); page = all.find((p) => p.webSocketDebuggerUrl); if (!page) log('pid', pid, JSON.stringify(all).slice(0, 300)); } catch (e) { log('pid', pid, String(e.cause || e)); } if (!page) await wait(3); }
+if (!page) { shot('no-page'); process.exit(1); }
 log('runout page', page && page.url);
 const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; }); let id = 0; const open = new Map(); ws.onmessage = (m) => { const d = JSON.parse(m.data); if (open.has(d.id)) { open.get(d.id)(d.result); open.delete(d.id); } };
 const ev = (e) => new Promise((r) => { const i = ++id; open.set(i, r); ws.send(JSON.stringify({ id: i, method: 'Runtime.evaluate', params: { expression: e, awaitPromise: true, returnByValue: true } })); }).then((r) => (r.exceptionDetails ? JSON.stringify(r.exceptionDetails).slice(0, 400) : r.result.value));

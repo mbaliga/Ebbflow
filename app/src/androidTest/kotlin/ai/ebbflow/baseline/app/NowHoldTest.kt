@@ -23,7 +23,7 @@ class NowHoldTest {
         for (p in listOf("com.runout.app", "com.bos.sphere")) { store.share(p, true); Log.w("HOLD", "$p allowed ${store.allowed(p)}") }
         store.bubble(true)
         ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra(MainActivity.OPEN, MainActivity.HEADSET))
-        device.wait(Until.findObject(By.text("No headset? Try one")), 15_000).click(); Log.w("HOLD", "started")
+        device.wait(Until.findObject(By.text("No headset? Try one")), 90_000).click(); Log.w("HOLD", "started")
         val start = System.currentTimeMillis(); var off = false
         while (System.currentTimeMillis() - start < 430_000) {
             Thread.sleep(2000); val r = NowHub.state.value.reading; Log.w("HOLD", "reading ${r.state} ${r.level} ${r.why}")

@@ -1,11 +1,11 @@
 name: Now (throwaway)
 on: { push: { branches: ["ci/now-three"] } }
 permissions: { contents: write }
-concurrency: { group: now, cancel-in-progress: true }
+concurrency: { group: now3, cancel-in-progress: true }
 jobs:
   now:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
@@ -29,6 +29,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          cores: 4
+          ram-size: 5120M
+          heap-size: 512M
+          disk-size: 6000M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: bash now-ci.sh
