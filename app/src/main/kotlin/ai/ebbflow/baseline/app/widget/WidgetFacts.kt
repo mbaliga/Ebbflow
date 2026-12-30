@@ -119,7 +119,7 @@ object Recordings {
 
     /** Longer without a row than this and it was another recording. */
     const val GAP_MS = 30_000L
-    const val SLICES = 16
+    const val SLICES = 10
 
     /** [minutes] in order of time. */
     fun last(minutes: List<Minute>, lastRow: Long): RecordingFact? {

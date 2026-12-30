@@ -20,11 +20,12 @@
     <string name="w_headset">EEG headset</string>
     <string name="w_headset_about">Whether it is linked, and its battery</string>
     <string name="w_last">Last recording</string>
+    <string name="w_last_short">Recording</string>
     <string name="w_last_about">How long it was and how good the signal</string>
     <string name="w_start">Quick start</string>
     <string name="w_start_about">Log, Time and the headset, one press away</string>
 
-    <!-- What they say. -->
+    <!-- What they say. Titles stay short: one line of 102 dp has to hold them at the largest text a small widget allows. -->
     <string name="w_hidden">Hidden</string>
     <string name="w_show">Show</string>
     <string name="w_hide">Hide</string>
@@ -41,42 +42,44 @@
     <string name="w_as_of">As of %1$s</string>
     <string name="w_more">+%d more</string>
 
-    <string name="w_unread">Not read yet</string>
+    <string name="w_unread">Not read</string>
     <string name="w_unread_more">Open Ebbflow to fill this in.</string>
-    <string name="w_unstarted">Not started</string>
+    <string name="w_unstarted">Off</string>
     <string name="w_unstarted_more">Nothing is read before you press Start in Ebbflow.</string>
-    <string name="w_samples">Samples on</string>
+    <string name="w_samples">Samples</string>
     <string name="w_samples_more">Made-up samples stay in the app.</string>
-    <string name="w_trouble">Not drawn</string>
+    <string name="w_trouble">Trouble</string>
     <string name="w_trouble_more">Open Ebbflow and it is drawn again.</string>
 
-    <string name="w_no_habits">No habits</string>
-    <string name="w_no_habits_more">Add one, and log it from here.</string>
-    <string name="w_none_logged">Nothing yet</string>
+    <string name="w_no_habits">None yet</string>
+    <string name="w_no_habits_more">Add a habit, and log it from here.</string>
     <string name="w_logged">%1$d logged</string>
     <string name="w_not_yet">Not yet</string>
-    <string name="w_no_readings">Nothing yet</string>
-    <string name="w_no_sleep">No nights</string>
+    <string name="w_no_readings">No data</string>
+    <string name="w_no_sleep">No data</string>
     <string name="w_no_sleep_more">Sleep comes from Health Connect. Allow it under Sources.</string>
-    <string name="w_no_night">No night yet</string>
+    <string name="w_no_night">No night</string>
     <string name="w_latest">Latest: %1$s, %2$s</string>
-    <string name="w_middle">Middle at %1$s</string>
+    <string name="w_middle">Middle %1$s</string>
     <string name="w_nights_before">Before that: %1$s</string>
 
-    <string name="w_not_linked">Not linked</string>
+    <string name="w_not_linked">No link</string>
     <string name="w_looking">Looking</string>
-    <string name="w_connecting">Connecting</string>
-    <string name="w_recording">Recording</string>
-    <string name="w_no_link">No link</string>
+    <string name="w_connecting">Linking</string>
+    <string name="w_recording">Running</string>
+    <string name="w_linked">Linked</string>
+    <string name="w_no_link">Failed</string>
+    <string name="w_no_link_more">It could not link. Open to see why.</string>
     <string name="w_since">since %1$s</string>
-    <string name="w_battery">Battery %1$d%% at %2$s</string>
+    <string name="w_battery">Battery %1$d%%</string>
+    <string name="w_battery_read">read %1$s</string>
     <string name="w_no_battery">It tells its battery when it links.</string>
     <string name="w_recording_more">How long it was shows when it ends.</string>
     <string name="w_no_recording">None yet</string>
     <string name="w_no_recording_more">Record with the headset and it shows here.</string>
     <string name="w_stopped">Stopped</string>
     <string name="w_stopped_more">You stopped headset minutes under Sources.</string>
-    <string name="w_under_minute">Under 1 min</string>
+    <string name="w_under_minute">&lt; 1 min</string>
     <string name="w_good_signal">%1$d%% good signal</string>
 
     <!-- Made up, for the pictures in the launcher's list only. -->

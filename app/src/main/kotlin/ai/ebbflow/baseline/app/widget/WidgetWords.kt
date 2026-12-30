@@ -65,7 +65,7 @@ object Speak {
         if (!shown) return hidden(v, label, Mark.CELL_OPEN, open(v, R.string.log, Mark.CELL, EVENING))
         // On a new day nothing is written down yet, whatever the record last left here.
         val rows = if (f.day == day) f.habits else f.habits.map { it.copy(done = false, text = null) }; val n = rows.count { it.done }
-        return words(label, if (n == 0) v[R.string.w_none_logged] else v[R.string.w_logged, n], if (n == 0) Mark.CELL_OPEN else Mark.CELL, Press.Switch, asOf = v[R.string.w_hide],
+        return words(label, v[R.string.w_logged, n], if (n == 0) Mark.CELL_OPEN else Mark.CELL, Press.Switch, asOf = v[R.string.w_hide],
             lines = rows.map { h -> Line(h.label, if (h.done) h.text ?: v[R.string.done] else v[R.string.w_not_yet], if (h.done) Mark.CELL else Mark.CELL_OPEN, if (h.opens) Press.Open(EVENING) else Press.Log(h.id)) },
             says = listOf(v[R.string.w_press_log], v[R.string.w_press_hide]))
     }
@@ -97,14 +97,16 @@ object Speak {
     /** Not hidden: that a headset is on says nothing about the person. Its name, which they may have chosen, is not told. */
     fun headset(v: Voice, l: LinkFact?, phase: StreamPhase): Words {
         val on = phase == StreamPhase.STREAMING
-        val title = v[when (phase) { StreamPhase.STREAMING -> R.string.w_recording; StreamPhase.SCANNING -> R.string.w_looking; StreamPhase.ACTIVATING, StreamPhase.CONNECTING_RFCOMM -> R.string.w_connecting; StreamPhase.ERROR -> R.string.w_no_link; StreamPhase.IDLE, StreamPhase.STOPPED -> R.string.w_not_linked }]
-        val battery = l?.battery?.let { v[R.string.w_battery, it, v.at(l.readMs)] } ?: v[R.string.w_no_battery]
-        return words(v[R.string.w_headset], title, if (on) Mark.HEADSET else Mark.HEADSET_OPEN, Press.Open(HEADSET), battery, if (on && l != null && l.live) v[R.string.w_since, v.at(l.sinceMs)] else "")
+        val title = v[when (phase) { StreamPhase.STREAMING -> R.string.w_linked; StreamPhase.SCANNING -> R.string.w_looking; StreamPhase.ACTIVATING, StreamPhase.CONNECTING_RFCOMM -> R.string.w_connecting; StreamPhase.ERROR -> R.string.w_no_link; StreamPhase.IDLE, StreamPhase.STOPPED -> R.string.w_not_linked }]
+        // A battery is as old as its reading, so it never stands without its time.
+        val battery = l?.battery?.let { listOf(Line(v[R.string.w_battery, it], v[R.string.w_battery_read, v.at(l.readMs)], null, null)) }.orEmpty()
+        val body = if (phase == StreamPhase.ERROR) v[R.string.w_no_link_more] else if (battery.isEmpty()) v[R.string.w_no_battery] else ""
+        return words(v[R.string.w_headset_short], title, if (on) Mark.HEADSET else Mark.HEADSET_OPEN, Press.Open(HEADSET), body, if (on && l != null && l.live) v[R.string.w_since, v.at(l.sinceMs)] else "", battery)
     }
 
     /** How long it was and how good the signal, and nothing it could be thought to say about the mind. */
     fun recording(v: Voice, f: Facts?, shown: Boolean, phase: StreamPhase): Words {
-        val label = v[R.string.w_last]; without(v, label, Mark.RECORD, f)?.let { return it }; f!!; val go = open(v, R.string.w_open, Mark.GO, HEADSET)
+        val label = v[R.string.w_last_short]; without(v, label, Mark.RECORD, f)?.let { return it }; f!!; val go = open(v, R.string.w_open, Mark.GO, HEADSET)
         if (phase == StreamPhase.STREAMING) return words(label, v[R.string.w_recording], Mark.RECORD, Press.Open(HEADSET), v[R.string.w_recording_more])
         if (f.eegOff) return words(label, v[R.string.w_stopped], Mark.RECORD, Press.Open(SOURCES), v[R.string.w_stopped_more], keys = listOf(open(v, R.string.w_sources, Mark.GO, SOURCES, true)))
         val r = f.recording ?: return words(label, v[R.string.w_no_recording], Mark.RECORD, Press.Open(HEADSET), v[R.string.w_no_recording_more])

@@ -11,6 +11,8 @@ import com.asystemofcells.widgetkit.Art
 private fun ink(night: Boolean) = if (night) 0xFFECE8E4.toInt() else 0xFF17171C.toInt()
 private fun quiet(night: Boolean) = if (night) 0xFF6E6E7A.toInt() else 0xFFA0A0AB.toInt()
 
+private fun rail(night: Boolean) = if (night) 0xFF2C2C34.toInt() else 0xFFE3E3E8.toInt()
+
 /** Seven nights side by side, each as long as the sleep was and as high or low as it lay on the clock: earlier is higher. The last is in full ink. */
 internal class NightsArt(private val nights: List<NightFact>, private val day: Long) : Art {
     override fun draw(canvas: Canvas, w: Int, h: Int, dp: Float, night: Boolean) {
@@ -29,14 +31,14 @@ internal class NightsArt(private val nights: List<NightFact>, private val day: L
     }
 }
 
-/** The share of good signal from the recording's start to its end. A full column is all of it. */
+/** The share of good signal from the recording's start to its end. The pale column behind each is all of it. */
 internal class SignalArt(private val slices: List<Int>) : Art {
     override fun aspect() = 1.25f
     override fun draw(canvas: Canvas, w: Int, h: Int, dp: Float, night: Boolean) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG); val step = w / slices.size.toFloat(); val wide = (step * .6f).coerceAtMost(8 * dp); val tall = minOf(h.toFloat(), w / aspect()); val top = (h - tall) / 2
         slices.forEachIndexed { i, s ->
             val x = step * (i + .5f); val r = wide / 2
-            p.color = quiet(night); canvas.drawCircle(x, top + r, 1f * dp, p)
+            p.color = rail(night); canvas.drawRoundRect(RectF(x - r, top, x + r, top + tall), r, r, p)
             p.color = ink(night); canvas.drawRoundRect(RectF(x - r, top + (tall - wide) * (1 - s / 100f), x + r, top + tall), r, r, p)
         }
     }

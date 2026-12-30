@@ -18,7 +18,7 @@ Six widgets, drawn by Android with Ebbflow closed. All resize both ways, from on
 - The first four say `Hidden` until Show is pressed on that very widget. A press beside the rows and keys hides it again, at every size.
 - Mood, stress, alcohol, smoking, weight and period are never on a widget, nor what was joined with them, nor names of apps. The headset's own name isn't either.
 - No comparison, no advice, no praise. The headset's signal is only ever told as length and quality. Nothing is said about the mind.
-- Samples stay in the app: the widgets say `Samples on`.
+- Samples stay in the app: the widgets say `Samples`.
 
 ## How it works
 

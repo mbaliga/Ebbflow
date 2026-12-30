@@ -137,7 +137,7 @@ object Widgets {
         if (art != null) f.art(art)
         w.lines.forEach { l -> f.row(Face.Row(l.title, l.sub, "", l.mark?.let(::icon) ?: 0, l.press?.let { press(c, id, it) })) }
         w.keys.forEach { k -> f.pad(Face.Pad(icon(k.mark), k.name, k.main, press(c, id, k.press))) }
-        return if (w.lines.isEmpty()) f else f.more(w.inAll, c.getString(R.string.w_more))
+        return if (w.lines.size < 2) f else f.more(w.inAll, c.getString(R.string.w_more))
     }
 
     private fun press(c: Context, id: Int, p: Press): PendingIntent = when (p) {
@@ -210,6 +210,6 @@ internal object Made {
             habits = listOf(HabitFact("a", v[R.string.w_sample_water], true, Say.value("water.ml", 750.0), false), HabitFact("b", v[R.string.w_sample_walk], true, null, false), HabitFact("c", v[R.string.w_sample_reading], false, null, false), HabitFact("d", v[R.string.w_sample_stretch], false, null, false)),
             today = listOf(row("hr.resting", R.string.w_sample_heart, Say.value("hr.resting", 58.0)), row("steps", R.string.w_sample_steps, Say.value("steps", 6240.0)), row("exercise.minutes", R.string.w_sample_exercise, Say.minutes(32.0)), row("phone.screen.minutes", R.string.w_sample_screen, Say.minutes(94.0))),
             nights = nights.mapIndexed { i, (min, mid) -> NightFact(DAY - 6 + i, min, mid) },
-            recording = RecordingFact(at(9, 10), at(9, 52), 91, listOf(62, 88, 94, 96, 97, 95, 90, 71, 86, 95, 98, 97, 96, 97, 95, 93), 0))
+            recording = RecordingFact(at(9, 10), at(9, 52), 91, listOf(62, 90, 96, 97, 93, 74, 95, 98, 97, 95), 0))
     }
 }

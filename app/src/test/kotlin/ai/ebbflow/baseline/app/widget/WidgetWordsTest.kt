@@ -25,7 +25,7 @@ import java.io.File
 
 /** What each widget says when there is nothing, something, and something that is hidden. The words are the app's own strings. */
 class WidgetWordsTest {
-    private val strings = Regex("<string name=\"(\\w+)\">(.*?)</string>").findAll(File("src/main/res/values/strings.xml").readText()).associate { it.groupValues[1] to it.groupValues[2] }
+    private val strings = Regex("<string name=\"(\\w+)\">(.*?)</string>").findAll(File("src/main/res/values/strings.xml").readText()).associate { it.groupValues[1] to it.groupValues[2].replace("&lt;", "<") }
     private val names = R.string::class.java.fields.associate { it.getInt(null) to it.name }
     private val v = Voice({ id, with -> strings.getValue(names.getValue(id)).let { if (with.isEmpty()) it else it.format(*with) } }, { "14:05" })
 
@@ -45,10 +45,10 @@ class WidgetWordsTest {
     }
 
     @Test fun beforeThereIsAnythingToHide() {
-        each(null, true).forEach { assertEquals("Not read yet", it.title) }
-        each(Facts(day, started = false), true).forEach { assertEquals("Not started", it.title) }
-        each(full.copy(sample = true), true).forEach { w -> assertEquals("Samples on", w.title); assertTrue(w.lines.isEmpty()) }
-        assertEquals(listOf("No habits", "Hidden", "No nights", "None yet"), each(Facts(day), false).map { it.title })
+        each(null, true).forEach { assertEquals("Not read", it.title) }
+        each(Facts(day, started = false), true).forEach { assertEquals("Off", it.title) }
+        each(full.copy(sample = true), true).forEach { w -> assertEquals("Samples", w.title); assertTrue(w.lines.isEmpty()) }
+        assertEquals(listOf("None yet", "Hidden", "No data", "None yet"), each(Facts(day), false).map { it.title })
         assertEquals(Press.Open(Speak.SOURCES), Speak.night(v, Facts(day), false, day).press)
         assertEquals("Stopped", Speak.recording(v, full.copy(eegOff = true, recording = null), true, StreamPhase.IDLE).title)
     }
@@ -62,9 +62,9 @@ class WidgetWordsTest {
 
     @Test fun yesterdayNeverStandsForToday() {
         val next = each(full, true, day + 1)
-        assertEquals("Nothing yet", next[0].title); assertTrue(next[0].lines.all { it.sub == "Not yet" && it.mark == Mark.CELL_OPEN })
-        assertEquals("Nothing yet", next[1].title); assertTrue(next[1].lines.isEmpty())
-        assertEquals("No night yet", next[2].title); assertEquals("Latest: Yesterday, 6 h 40", next[2].body)
+        assertEquals("0 logged", next[0].title); assertTrue(next[0].lines.all { it.sub == "Not yet" && it.mark == Mark.CELL_OPEN })
+        assertEquals("No data", next[1].title); assertTrue(next[1].lines.isEmpty())
+        assertEquals("No night", next[2].title); assertEquals("Latest: Yesterday, 6 h 40", next[2].body)
         // A recording was when it was.
         assertEquals("42 min", next[3].title)
     }
@@ -72,16 +72,16 @@ class WidgetWordsTest {
     @Test fun shown() {
         val (_, today, night, rec) = each(full, true)
         assertEquals("6,240 steps", today.title); assertEquals(listOf("58 bpm", "32 min"), today.lines.map { it.title }); assertEquals("14:05", today.asOf); assertTrue(today.says.contains("Exercise, 32 minutes"))
-        assertEquals("6 h 40", night.title); assertEquals("Middle at 03:12", night.body); assertTrue(night.says, night.says.contains("6 hours 40 minutes") && night.says.contains("Yesterday 7 hours 10 minutes"))
+        assertEquals("6 h 40", night.title); assertEquals("Middle 03:12", night.body); assertTrue(night.says, night.says.contains("6 hours 40 minutes") && night.says.contains("Yesterday 7 hours 10 minutes"))
         assertEquals("42 min", rec.title); assertEquals("91% good signal", rec.body)
-        assertEquals("Under 1 min", Speak.recording(v, full.copy(recording = full.recording!!.copy(untilMs = 20_000)), true, StreamPhase.IDLE).title)
-        assertEquals("Recording", Speak.recording(v, full, true, StreamPhase.STREAMING).title)
+        assertEquals("< 1 min", Speak.recording(v, full.copy(recording = full.recording!!.copy(untilMs = 20_000)), true, StreamPhase.IDLE).title)
+        assertEquals("Running", Speak.recording(v, full, true, StreamPhase.STREAMING).title)
     }
 
     @Test fun theHeadsetSaysItsLinkAndBattery() {
-        assertEquals(listOf("Not linked", "Looking", "Connecting", "Connecting", "Recording", "Not linked", "No link"), StreamPhase.entries.map { Speak.headset(v, null, it).title })
+        assertEquals(listOf("No link", "Looking", "Linking", "Linking", "Linked", "No link", "Failed"), StreamPhase.entries.map { Speak.headset(v, null, it).title })
         assertEquals("It tells its battery when it links.", Speak.headset(v, null, StreamPhase.IDLE).body)
-        assertEquals("Battery 72% at 14:05", Speak.headset(v, LinkFact(battery = 72, readMs = 1), StreamPhase.IDLE).body)
+        assertEquals(listOf(Line("Battery 72%", "read 14:05", null, null)), Speak.headset(v, LinkFact(battery = 72, readMs = 1), StreamPhase.IDLE).lines); assertTrue(Speak.headset(v, null, StreamPhase.ERROR).body.contains("why"))
         val l = LinkFact().next(false, true, 80, 100).next(true, false, 80, 200); assertEquals(LinkFact(true, 200, 80, 100), l); assertEquals("since 14:05", Speak.headset(v, l, StreamPhase.STREAMING).asOf)
         assertEquals("the battery is as old as its reading", LinkFact(false, 300, 80, 100), l.next(false, false, 80, 300)); assertEquals("no reading keeps the last one", 80, l.next(true, true, null, 400).battery)
         assertEquals(l, LinkFact.parse(l.toJson())); assertNull(LinkFact.parse("nonsense"))
